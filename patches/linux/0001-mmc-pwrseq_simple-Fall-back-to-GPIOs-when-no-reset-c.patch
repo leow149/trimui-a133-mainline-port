@@ -31,7 +31,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/mmc/core/pwrseq_simple.c b/drivers/mmc/core/pwrseq_simple.c
-index 4b47e6c3b04b..0e25fc9571c1 100644
+index c95cf16628ac..acc49906cb3c 100644
 --- a/drivers/mmc/core/pwrseq_simple.c
 +++ b/drivers/mmc/core/pwrseq_simple.c
 @@ -137,7 +137,13 @@ static int mmc_pwrseq_simple_probe(struct platform_device *pdev)

@@ -107,7 +107,7 @@ index 60478bf733d4..fa740cb9450a 100644
  			s8 nibble, txed_idx;
  			if(likely(!arg->rate_try[i])) continue;
 diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
-index 5606836f4b76..8adae886e608 100644
+index 08020f6a3936..99c0d342dd25 100644
 --- a/drivers/net/wireless/xradio/wsm.c
 +++ b/drivers/net/wireless/xradio/wsm.c
 @@ -634,7 +634,8 @@ static int wsm_tx_confirm(struct xradio_common *hw_priv,

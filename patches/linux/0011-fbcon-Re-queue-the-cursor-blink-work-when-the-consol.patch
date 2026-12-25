@@ -29,10 +29,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 11 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/video/fbdev/core/fbcon.c b/drivers/video/fbdev/core/fbcon.c
-index 9a5d50d69d00..fcdff556cb08 100644
+index d7890e119dc7..e0457ae182e1 100644
 --- a/drivers/video/fbdev/core/fbcon.c
 +++ b/drivers/video/fbdev/core/fbcon.c
-@@ -402,8 +402,18 @@ static void fb_flashcursor(struct work_struct *work)
+@@ -401,8 +401,18 @@ static void fb_flashcursor(struct work_struct *work)
  	/* instead we just fail to flash the cursor if we can't get
  	 * the lock instead of blocking fbcon deinit */
  	ret = console_trylock();

@@ -26,7 +26,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 94 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/leds/leds-sun50i-a100.c b/drivers/leds/leds-sun50i-a100.c
-index 7bd99a444de7..2d3fead35392 100644
+index 45737efb1ce6..45abe0bc33c8 100644
 --- a/drivers/leds/leds-sun50i-a100.c
 +++ b/drivers/leds/leds-sun50i-a100.c
 @@ -19,6 +19,7 @@

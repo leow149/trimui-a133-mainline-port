@@ -55,7 +55,7 @@ index 661dc80e0a1c..74a54f81a702 100644
  
     struct {
 diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
-index 540e4cd099ca..d334d000c38a 100644
+index 88eebee8f56b..0bf7cbdb346f 100644
 --- a/src/imagination/pco/pco_nir_pvfio.c
 +++ b/src/imagination/pco/pco_nir_pvfio.c
 @@ -40,6 +40,23 @@ struct pfo_state {
@@ -82,7 +82,7 @@ index 540e4cd099ca..d334d000c38a 100644
  static bool shader_may_discard(nir_shader *shader)
  {
     nir_foreach_function_impl (impl, shader) {
-@@ -880,6 +897,8 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
+@@ -879,6 +896,8 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
     if (!shader->info.internal)
        progress |= z_replicate(shader, &state);
  
@@ -92,10 +92,10 @@ index 540e4cd099ca..d334d000c38a 100644
     util_dynarray_fini(&state.loads);
  
 diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
-index 8975b1b767e9..4a9a05dda988 100644
+index 28384eea2c51..4efe985d59c5 100644
 --- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
 +++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
-@@ -7190,9 +7190,22 @@ pvr_setup_isp_faces_and_control(struct pvr_cmd_buffer *const cmd_buffer,
+@@ -7184,9 +7184,22 @@ pvr_setup_isp_faces_and_control(struct pvr_cmd_buffer *const cmd_buffer,
     pvr_csb_pack (&isp_control, TA_STATE_ISPCTL, ispctl) {
        ispctl.upass = pass_info->isp_userpass;
  

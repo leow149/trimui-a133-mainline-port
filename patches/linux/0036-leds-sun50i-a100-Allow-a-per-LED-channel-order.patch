@@ -18,7 +18,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 34 insertions(+), 5 deletions(-)
 
 diff --git a/drivers/leds/leds-sun50i-a100.c b/drivers/leds/leds-sun50i-a100.c
-index 7cfb4c7390bf..7bd99a444de7 100644
+index a806638c9211..45737efb1ce6 100644
 --- a/drivers/leds/leds-sun50i-a100.c
 +++ b/drivers/leds/leds-sun50i-a100.c
 @@ -509,6 +509,32 @@ static int sun50i_a100_ledc_probe(struct platform_device *pdev)

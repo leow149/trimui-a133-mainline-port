@@ -68,7 +68,7 @@ Cross compiler: `aarch64-linux-gnu-`.
 ```sh
 git clone https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
 cd linux
-git checkout v7.3.4
+git checkout v7.4
 git am /path/to/repo/patches/linux/*.patch
 cp /path/to/repo/patches/linux/trimui-a133-smartpro_defconfig arch/arm64/configs/
 ```
@@ -94,15 +94,15 @@ The GE8300 isn't on the `powervr` driver's list of supported cores yet: boot wit
 ### Trusted Firmware and U-Boot
 
 ```sh
-git clone https://github.com/ARM-software/arm-trusted-firmware.git
+git clone --recurse-submodules https://github.com/ARM-software/arm-trusted-firmware.git
 cd arm-trusted-firmware
-git checkout 6a164dd
+git checkout --recurse-submodules v2.16.0
 git am /path/to/repo/patches/tf-a/*.patch
 make CROSS_COMPILE=aarch64-linux-gnu- PLAT=sun50i_a133 bl31
 
 git clone https://source.denx.de/u-boot/u-boot.git
 cd u-boot
-git checkout 6073c36b2c8d39afe3ecc789b281667a3ddebc70
+git checkout v2026.10
 git am /path/to/repo/patches/u-boot/*.patch
 make trimui-smartpro_defconfig
 make CROSS_COMPILE=aarch64-linux-gnu- \
@@ -118,7 +118,7 @@ The PowerVR driver is cross-built for Alpine Linux (musl) in an `alpine:edge` co
 ```sh
 mkdir mesa-build && cd mesa-build
 git clone https://gitlab.freedesktop.org/mesa/mesa.git
-git -C mesa checkout 01bab9302a6bf0a082c7ba8c49d74427cf10b0cf
+git -C mesa checkout mesa-26.3.3
 git -C mesa am /path/to/repo/patches/mesa/*.patch
 cp /path/to/repo/patches/mesa/build_mesa.sh .
 docker run --rm -v "$PWD":/work -w /work alpine:edge sh build_mesa.sh

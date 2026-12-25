@@ -14,10 +14,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 1 insertion(+)
 
 diff --git a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
-index 664305de4986..537311f8cef5 100644
+index e2ca126d58ba..a4092cbdf603 100644
 --- a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
 +++ b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
-@@ -51,6 +51,7 @@ properties:
+@@ -60,6 +60,7 @@ properties:
            - const: renesas,rzn1-uart
        - items:
            - enum:

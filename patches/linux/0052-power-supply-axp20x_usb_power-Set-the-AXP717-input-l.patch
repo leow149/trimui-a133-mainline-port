@@ -26,7 +26,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 59 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/power/supply/axp20x_usb_power.c b/drivers/power/supply/axp20x_usb_power.c
-index e951b2b64b25..c3d2e3b8fcce 100644
+index 53e3e05c2c8c..788e480148ba 100644
 --- a/drivers/power/supply/axp20x_usb_power.c
 +++ b/drivers/power/supply/axp20x_usb_power.c
 @@ -93,6 +93,8 @@ struct axp20x_usb_power {
@@ -110,7 +110,7 @@ index e951b2b64b25..c3d2e3b8fcce 100644
  }
  
  static int axp20x_get_usb_type(struct axp20x_usb_power *power,
-@@ -1034,7 +1089,9 @@ static int axp20x_usb_power_probe(struct platform_device *pdev)
+@@ -1033,7 +1088,9 @@ static int axp20x_usb_power_probe(struct platform_device *pdev)
  			return ret;
  	}
  

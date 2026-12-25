@@ -32,10 +32,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  2 files changed, 43 insertions(+), 36 deletions(-)
 
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index 9f66bce5694a..8e5216470c3d 100644
+index e15fa83e4b72..f356cdb356c8 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
-@@ -759,9 +759,9 @@ config DRM_PANEL_ORISETECH_OTM8009A
+@@ -796,9 +796,9 @@ config DRM_PANEL_ORISETECH_OTM8009A
  	  otm8009a 480x800 dsi 2dl panel.
  
  config DRM_PANEL_ORISETECH_OTM1289A
@@ -47,7 +47,7 @@ index 9f66bce5694a..8e5216470c3d 100644
  	help
  	  Say Y here if you want to enable support for Orise Technology
  	  otm1289a 720x1280 dsi panel, as used on the TrimUI Smart Pro.
-@@ -769,6 +769,10 @@ config DRM_PANEL_ORISETECH_OTM1289A
+@@ -806,6 +806,10 @@ config DRM_PANEL_ORISETECH_OTM1289A
  	  units; the driver detects it from its ID registers at power-up
  	  and sends the matching initialisation sequence.
  

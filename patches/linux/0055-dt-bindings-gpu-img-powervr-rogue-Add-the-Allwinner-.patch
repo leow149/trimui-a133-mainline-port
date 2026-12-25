@@ -14,7 +14,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 35 insertions(+), 5 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/gpu/img,powervr-rogue.yaml b/Documentation/devicetree/bindings/gpu/img,powervr-rogue.yaml
-index e9218e0f363d..16f30976c664 100644
+index 600445cd506d..da9d9f9c585d 100644
 --- a/Documentation/devicetree/bindings/gpu/img,powervr-rogue.yaml
 +++ b/Documentation/devicetree/bindings/gpu/img,powervr-rogue.yaml
 @@ -21,6 +21,11 @@ properties:
@@ -29,7 +29,7 @@ index e9218e0f363d..16f30976c664 100644
        - items:
            - enum:
                - renesas,r8a77965-gpu
-@@ -63,11 +68,15 @@ properties:
+@@ -69,11 +74,15 @@ properties:
      maxItems: 3
  
    clock-names:
@@ -50,7 +50,7 @@ index e9218e0f363d..16f30976c664 100644
  
    interrupts:
      maxItems: 1
-@@ -158,6 +167,27 @@ allOf:
+@@ -166,6 +175,27 @@ allOf:
          - power-domains
          - power-domain-names
  

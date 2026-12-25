@@ -13,10 +13,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 30 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml b/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
-index f2b91186ed37..0ff9e9530016 100644
+index ebe35f893f8c..da4a142ecca3 100644
 --- a/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
 +++ b/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
-@@ -32,6 +32,7 @@ properties:
+@@ -33,6 +33,7 @@ properties:
        - items:
            - enum:
                - allwinner,sun20i-d1-rtc
@@ -24,7 +24,7 @@ index f2b91186ed37..0ff9e9530016 100644
                - allwinner,sun55i-a523-rtc
                - allwinner,sun60i-a733-rtc
            - const: allwinner,sun50i-r329-rtc
-@@ -129,11 +130,40 @@ allOf:
+@@ -131,11 +132,40 @@ allOf:
          - clocks
          - clock-names
  

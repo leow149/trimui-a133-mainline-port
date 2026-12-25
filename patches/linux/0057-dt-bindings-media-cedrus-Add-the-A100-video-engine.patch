@@ -9,14 +9,14 @@ H.265 decode bit-exact compared to FFmpeg's software decoders.
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
- .../allwinner,sun4i-a10-video-engine.yaml     | 28 +++++++++++--------
- 1 file changed, 16 insertions(+), 12 deletions(-)
+ .../allwinner,sun4i-a10-video-engine.yaml     | 30 +++++++++++--------
+ 1 file changed, 17 insertions(+), 13 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/media/allwinner,sun4i-a10-video-engine.yaml b/Documentation/devicetree/bindings/media/allwinner,sun4i-a10-video-engine.yaml
-index 01f2afa023f0..62ad2ff5adfa 100644
+index 20c430795134..435c3a031ba0 100644
 --- a/Documentation/devicetree/bindings/media/allwinner,sun4i-a10-video-engine.yaml
 +++ b/Documentation/devicetree/bindings/media/allwinner,sun4i-a10-video-engine.yaml
-@@ -12,18 +12,22 @@ maintainers:
+@@ -12,19 +12,23 @@ maintainers:
  
  properties:
    compatible:
@@ -32,6 +32,7 @@ index 01f2afa023f0..62ad2ff5adfa 100644
 -      - allwinner,sun50i-a64-video-engine
 -      - allwinner,sun50i-h5-video-engine
 -      - allwinner,sun50i-h6-video-engine
+-      - allwinner,sun50i-h616-video-engine
 +    oneOf:
 +      - enum:
 +          - allwinner,sun4i-a10-video-engine
@@ -45,6 +46,7 @@ index 01f2afa023f0..62ad2ff5adfa 100644
 +          - allwinner,sun50i-a64-video-engine
 +          - allwinner,sun50i-h5-video-engine
 +          - allwinner,sun50i-h6-video-engine
++          - allwinner,sun50i-h616-video-engine
 +      - items:
 +          - const: allwinner,sun50i-a100-video-engine
 +          - const: allwinner,sun50i-h6-video-engine

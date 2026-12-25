@@ -20,7 +20,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 46 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index 999d8e67492a..17fde0d85eed 100644
+index 6cb7303521f9..425964d2ff8e 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
 @@ -74,6 +74,7 @@

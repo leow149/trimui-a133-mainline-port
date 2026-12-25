@@ -28,10 +28,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  3 files changed, 20 insertions(+), 1 deletion(-)
 
 diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
-index f79ce2fa1d1d..e132a1a9c8c7 100644
+index 0de19b3951c0..656d12e90a90 100644
 --- a/src/gallium/drivers/zink/zink_resource.c
 +++ b/src/gallium/drivers/zink/zink_resource.c
-@@ -3111,6 +3111,22 @@ destroy_transfer(struct zink_context *ctx, struct zink_transfer *trans)
+@@ -2667,6 +2667,22 @@ destroy_transfer(struct zink_context *ctx, struct zink_transfer *trans)
     }
  }
  
@@ -54,7 +54,7 @@ index f79ce2fa1d1d..e132a1a9c8c7 100644
  static void *
  zink_buffer_map(struct pipe_context *pctx,
                      struct pipe_resource *pres,
-@@ -3254,7 +3270,7 @@ zink_buffer_map(struct pipe_context *pctx,
+@@ -2810,7 +2826,7 @@ zink_buffer_map(struct pipe_context *pctx,
           goto success;
        usage |= PIPE_MAP_UNSYNCHRONIZED;
     } else if (((usage & PIPE_MAP_READ) && !(usage & PIPE_MAP_PERSISTENT) &&
@@ -64,10 +64,10 @@ index f79ce2fa1d1d..e132a1a9c8c7 100644
        /* any read, non-HV write, or unmappable that reaches this point needs staging */
        if ((usage & PIPE_MAP_READ) || !res->obj->host_visible || res->base.b.flags & PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY || force_staging) {
 diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
-index c648181e2fd3..19f137780de6 100644
+index d05df40e6ebf..716cfd075a7d 100644
 --- a/src/gallium/drivers/zink/zink_screen.c
 +++ b/src/gallium/drivers/zink/zink_screen.c
-@@ -3914,6 +3914,7 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
+@@ -3632,6 +3632,7 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
           assert(i == ZINK_HEAP_HOST_VISIBLE_COHERENT_CACHED || i == ZINK_HEAP_DEVICE_LOCAL_LAZY ||
                  i == ZINK_HEAP_DEVICE_LOCAL_VISIBLE);
           if (i == ZINK_HEAP_HOST_VISIBLE_COHERENT_CACHED) {
@@ -76,10 +76,10 @@ index c648181e2fd3..19f137780de6 100644
              screen->heap_count[i] = screen->heap_count[ZINK_HEAP_HOST_VISIBLE_COHERENT];
           } else {
 diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
-index 48a734b25c31..7968c7b6b595 100644
+index a6cddaeec4ad..ae624668948e 100644
 --- a/src/gallium/drivers/zink/zink_types.h
 +++ b/src/gallium/drivers/zink/zink_types.h
-@@ -1618,6 +1618,8 @@ struct zink_screen {
+@@ -1522,6 +1522,8 @@ struct zink_screen {
     } pb;
     uint8_t heap_map[ZINK_HEAP_MAX][VK_MAX_MEMORY_TYPES];  // mapping from zink heaps to memory type indices
     uint8_t heap_count[ZINK_HEAP_MAX];  // number of memory types per zink heap
@@ -87,4 +87,4 @@ index 48a734b25c31..7968c7b6b595 100644
 +   bool no_cached_host_mem;
     bool resizable_bar;
     bool vis_vram_full;
-    bool vis_vram_coherent; //resizable_bar and all host-visible VRAM memory types are coherent
+ 

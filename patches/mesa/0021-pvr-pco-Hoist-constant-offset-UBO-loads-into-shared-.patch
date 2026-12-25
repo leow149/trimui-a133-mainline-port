@@ -92,10 +92,10 @@ index 74a54f81a702..53b7c596fe11 100644
  
  /** PCO descriptor set data. */
 diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
-index 8e46c9851d6e..48071ebe85e9 100644
+index 831184957871..fa9d5536d657 100644
 --- a/src/imagination/pco/pco_nir.c
 +++ b/src/imagination/pco/pco_nir.c
-@@ -910,6 +910,185 @@ bool pco_nir_ubo_load_const_offset(const nir_intrinsic_instr *intr,
+@@ -907,6 +907,185 @@ bool pco_nir_ubo_load_const_offset(const nir_intrinsic_instr *intr,
     return true;
  }
  
@@ -281,7 +281,7 @@ index 8e46c9851d6e..48071ebe85e9 100644
  static bool robustness_filter(const nir_intrinsic_instr *intr, const void *data)
  {
     const pco_common_data *common = data;
-@@ -1040,6 +1219,12 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+@@ -1037,6 +1216,12 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
              NULL,
              NULL);
  
@@ -295,10 +295,10 @@ index 8e46c9851d6e..48071ebe85e9 100644
        NIR_PASS(_,
                 nir,
 diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
-index 931fc7acbf12..6ee0bf7784ba 100644
+index bf4e39c56092..79ffc4855319 100644
 --- a/src/imagination/pco/pco_trans_nir.c
 +++ b/src/imagination/pco/pco_trans_nir.c
-@@ -2755,6 +2755,24 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
+@@ -2725,6 +2725,24 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
        instr = trans_atomic_shared(tctx, intr, dest, src[0], src[1], src[2]);
        break;
  
@@ -351,7 +351,7 @@ index 0b58cbab52d2..f3d297836c1c 100644
              break;
           }
 diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
-index 4a9a05dda988..f1375c315446 100644
+index 4efe985d59c5..54dee5fc26b1 100644
 --- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
 +++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
 @@ -5892,6 +5892,47 @@ static VkResult pvr_setup_descriptor_mappings(
@@ -403,7 +403,7 @@ index 4a9a05dda988..f1375c315446 100644
              unsigned desc_set = special_buff_entry->data;
              const struct pvr_descriptor_set *descriptor_set;
 diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
-index 5a4211837657..4e310772550e 100644
+index 0d1b4f8d1262..2071ece4e31b 100644
 --- a/src/imagination/vulkan/pvr_arch_pipeline.c
 +++ b/src/imagination/vulkan/pvr_arch_pipeline.c
 @@ -544,6 +544,31 @@ static VkResult pvr_pds_descriptor_program_create_and_upload(
@@ -438,7 +438,7 @@ index 5a4211837657..4e310772550e 100644
     if (stage == MESA_SHADER_FRAGMENT && data->fs.blend_consts.count > 0) {
        program.buffers[program.buffer_count++] = (struct pvr_pds_buffer){
           .type = PVR_BUFFER_TYPE_BLEND_CONSTS,
-@@ -2499,6 +2524,12 @@ static void pvr_init_descriptors(pco_data *data,
+@@ -2505,6 +2530,12 @@ static void pvr_init_descriptors(pco_data *data,
  
           binding_data->is_inline_ubo = layout_binding->type ==
                                         VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK;
@@ -451,7 +451,7 @@ index 5a4211837657..4e310772550e 100644
        }
     }
  }
-@@ -2632,6 +2663,24 @@ static void pvr_setup_descriptors(pco_data *data,
+@@ -2638,6 +2669,24 @@ static void pvr_setup_descriptors(pco_data *data,
        data->common.shareds += count;
     }
  
@@ -476,7 +476,7 @@ index 5a4211837657..4e310772550e 100644
     if (data->common.uses.point_sampler) {
        data->common.shareds = ALIGN_POT(data->common.shareds, 4);
        data->common.point_sampler = (pco_range){
-@@ -2669,6 +2718,16 @@ static void pvr_setup_descriptors(pco_data *data,
+@@ -2675,6 +2724,16 @@ static void pvr_setup_descriptors(pco_data *data,
  
        data->common.shareds += 3;
     }

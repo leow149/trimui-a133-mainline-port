@@ -25,7 +25,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 37 insertions(+), 20 deletions(-)
 
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index 972cb9861ecc..03d517ceb6f4 100644
+index a3ef3b3945ad..d717ff86923d 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
 @@ -76,6 +76,7 @@ struct sunxi_musb_cfg {

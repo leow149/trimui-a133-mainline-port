@@ -24,7 +24,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  5 files changed, 177 insertions(+), 12 deletions(-)
 
 diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
-index a029859e4a9f..e15e3a1e28ea 100644
+index f2651435a94c..b2222791ae1d 100644
 --- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
 +++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
 @@ -109,7 +109,7 @@ struct pvr_compute_kernel_info {

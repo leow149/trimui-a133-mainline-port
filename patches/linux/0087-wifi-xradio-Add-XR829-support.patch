@@ -535,7 +535,7 @@ index fbda430b97ae..4ad5e1118dce 100644
  	sta = rcu_dereference(control->sta);
  
 diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
-index 7c8bb9d9b76c..a61f8db5eb08 100644
+index 208b806a9f28..c67f58f7d599 100644
 --- a/drivers/net/wireless/xradio/wsm.c
 +++ b/drivers/net/wireless/xradio/wsm.c
 @@ -433,6 +433,82 @@ static int wsm_write_mib_confirm(struct xradio_common *hw_priv,
@@ -743,7 +743,7 @@ index 7c8bb9d9b76c..a61f8db5eb08 100644
  	WSM_PUT8(buf, arg->probeDelay);
  	WSM_PUT8(buf, arg->ssidLength);
  	WSM_PUT(buf, arg->ssid, sizeof(arg->ssid));
-@@ -1336,7 +1462,16 @@ static int wsm_receive_indication(struct xradio_common *hw_priv,
+@@ -1333,7 +1459,16 @@ static int wsm_receive_indication(struct xradio_common *hw_priv,
  
  		rx.status = WSM_GET32(buf);
  		rx.channelNumber = WSM_GET16(buf);

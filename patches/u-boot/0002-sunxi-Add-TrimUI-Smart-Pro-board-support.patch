@@ -42,7 +42,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  create mode 100644 configs/trimui-smartpro_defconfig
 
 diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
-index a02dad22f274..f1b1f51cbf0e 100644
+index 37d3b6fd3cce..5a3f5c1ff4e5 100644
 --- a/arch/arm/dts/Makefile
 +++ b/arch/arm/dts/Makefile
 @@ -641,6 +641,8 @@ dtb-$(CONFIG_MACH_SUN50I_H6) += \

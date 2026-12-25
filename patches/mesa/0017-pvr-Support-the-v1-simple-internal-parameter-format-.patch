@@ -90,7 +90,7 @@ index 1c55ae96a8fa..df3606fad273 100644
      <doc>Labelling of fields within Scissor Word 0.</doc>
      <field name="scw0_xmin" start="16" end="31" type="uint">
 diff --git a/src/imagination/vulkan/pvr_arch_job_transfer.c b/src/imagination/vulkan/pvr_arch_job_transfer.c
-index df05efe7e2e5..e786ac403135 100644
+index 0e8fc4137895..6438017efefa 100644
 --- a/src/imagination/vulkan/pvr_arch_job_transfer.c
 +++ b/src/imagination/vulkan/pvr_arch_job_transfer.c
 @@ -28,6 +28,7 @@
@@ -101,7 +101,7 @@ index df05efe7e2e5..e786ac403135 100644
  #include "pvr_cmd_buffer.h"
  #include "pvr_csb.h"
  #include "pvr_csb_enum_helpers.h"
-@@ -3422,6 +3423,12 @@ static void pvr_isp_prim_block_pds_state(const struct pvr_device_info *dev_info,
+@@ -3314,6 +3315,12 @@ static void pvr_isp_prim_block_pds_state(const struct pvr_device_info *dev_info,
     *cs_ptr_out = cs_ptr;
  }
  
@@ -114,7 +114,7 @@ index df05efe7e2e5..e786ac403135 100644
  static void pvr_isp_prim_block_isp_state(const struct pvr_device_info *dev_info,
                                           UNUSED uint32_t tsp_comp_format_in_dw,
                                           uint32_t tsp_data_size_in_bytes,
-@@ -3433,6 +3440,32 @@ static void pvr_isp_prim_block_isp_state(const struct pvr_device_info *dev_info,
+@@ -3325,6 +3332,32 @@ static void pvr_isp_prim_block_isp_state(const struct pvr_device_info *dev_info,
        PVR_HAS_FEATURE(dev_info, simple_internal_parameter_format_v2);
     uint32_t *cs_ptr = *cs_ptr_out;
  
@@ -147,7 +147,7 @@ index df05efe7e2e5..e786ac403135 100644
     if (has_simple_internal_parameter_format_v2) {
        const uint32_t tsp_data_per_vrx_in_bytes =
           tsp_data_size_in_bytes / num_isp_vertices;
-@@ -4011,8 +4044,18 @@ pvr_transfer_prim_blocks_per_alloc(const struct pvr_device_info *dev_info)
+@@ -3903,8 +3936,18 @@ pvr_transfer_prim_blocks_per_alloc(const struct pvr_device_info *dev_info)
  static inline uint32_t
  pvr_transfer_max_quads_per_pb(const struct pvr_device_info *dev_info)
  {
@@ -168,7 +168,7 @@ index df05efe7e2e5..e786ac403135 100644
  }
  
  static inline uint8_t *pvr_isp_ctrl_stream_sipf_write_aligned(uint8_t *stream,
-@@ -4062,6 +4105,8 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
+@@ -3954,6 +3997,8 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
     uint32_t num_region_arrays;
     uint32_t total_stream_size;
     bool was_linked = false;
@@ -177,7 +177,7 @@ index df05efe7e2e5..e786ac403135 100644
     uint32_t rem_mappings;
     uint32_t num_sources;
     uint32_t *blk_cs_ptr;
-@@ -4124,11 +4169,20 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
+@@ -4016,11 +4061,20 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
        }
     }
  
@@ -203,7 +203,7 @@ index df05efe7e2e5..e786ac403135 100644
     total_stream_size = region_arrays_size + prim_blk_size;
  
     /* Allocate space for IPF control stream. */
-@@ -4494,6 +4548,37 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
+@@ -4386,6 +4440,37 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
  
                 cs_ptr = (uint32_t *)cs_byte_ptr;
  
@@ -241,7 +241,7 @@ index df05efe7e2e5..e786ac403135 100644
                 free_ctrl_stream_words -= 2;
              } else {
                 pvr_csb_pack (cs_ptr, IPF_PRIMITIVE_FORMAT, word) {
-@@ -4547,6 +4632,20 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
+@@ -4439,6 +4524,20 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
        cs_byte_ptr = pvr_isp_ctrl_stream_sipf_write_aligned(cs_byte_ptr, tmp, 1);
  
        cs_ptr = (uint32_t *)cs_byte_ptr;
@@ -262,7 +262,7 @@ index df05efe7e2e5..e786ac403135 100644
     } else {
        pvr_csb_pack (cs_ptr, IPF_CONTROL_STREAM, word) {
           word.cs_type = ROGUE_IPF_CS_TYPE_TERM;
-@@ -4572,6 +4671,14 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
+@@ -4464,6 +4563,14 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
            */
           isp_rgn.cs_size_ipf_creq_pf = was_linked;
        }

@@ -9,10 +9,10 @@ MESA=${MESA:-$TOP/../rocknix_a133_port/mesa-r4}; FORK=${FORK:-$TOP/../rocknix_a1
 CHECK=0; [ "${1:-}" = --check ] && CHECK=1
 RX=$FORK/projects/ROCKNIX
 # name | tree | base (see README.md) | directory in the fork
-SERIES="linux|$LINUX|v7.3.4|$RX/devices/A133/patches/linux
-u-boot|$UBOOT|6073c36b2c8d39afe3ecc789b281667a3ddebc70|$RX/devices/A133/packages/u-boot/patches
-tf-a|$TFA|6a164dd|$RX/packages/tools/atf/patches/A133
-mesa|$MESA|01bab9302a6bf0a082c7ba8c49d74427cf10b0cf|$RX/packages/graphics/mesa/patches/A133"
+SERIES="linux|$LINUX|v7.4|$RX/devices/A133/patches/linux
+u-boot|$UBOOT|v2026.10|$RX/devices/A133/packages/u-boot/patches
+tf-a|$TFA|v2.16.0|$RX/packages/tools/atf/patches/A133
+mesa|$MESA|mesa-26.3.3|$RX/packages/graphics/mesa/patches/A133"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT; bad=0
 
 sync() { # name, target directory

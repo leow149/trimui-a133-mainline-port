@@ -16,7 +16,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 36 insertions(+)
 
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index f7f11c400e6d..972cb9861ecc 100644
+index 1c5d27abc616..a3ef3b3945ad 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
 @@ -979,6 +979,34 @@ static const struct musb_hdrc_config sunxi_musb_hdrc_config_4eps = {

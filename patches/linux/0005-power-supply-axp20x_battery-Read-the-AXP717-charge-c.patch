@@ -28,7 +28,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/power/supply/axp20x_battery.c b/drivers/power/supply/axp20x_battery.c
-index ee8701a6e907..23825cbb74fd 100644
+index 4af1a209c9cf..463ad3e23ea3 100644
 --- a/drivers/power/supply/axp20x_battery.c
 +++ b/drivers/power/supply/axp20x_battery.c
 @@ -100,6 +100,7 @@ struct axp_data {
@@ -71,7 +71,7 @@ index ee8701a6e907..23825cbb74fd 100644
  };
  
  static const struct of_device_id axp20x_battery_ps_id[] = {
-@@ -1137,7 +1142,7 @@ static int axp20x_power_probe(struct platform_device *pdev)
+@@ -1133,7 +1138,7 @@ static int axp20x_power_probe(struct platform_device *pdev)
  	 * Update max CCC to a valid value if battery info is present or set it
  	 * to current register value by default.
  	 */

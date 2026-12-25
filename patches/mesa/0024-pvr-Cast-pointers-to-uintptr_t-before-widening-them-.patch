@@ -24,7 +24,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  4 files changed, 15 insertions(+), 15 deletions(-)
 
 diff --git a/src/imagination/vulkan/winsys/powervr/pvr_drm.c b/src/imagination/vulkan/winsys/powervr/pvr_drm.c
-index c45a5385e628..4b1ab0c510ec 100644
+index 646dee18e092..271f628e3dd3 100644
 --- a/src/imagination/vulkan/winsys/powervr/pvr_drm.c
 +++ b/src/imagination/vulkan/winsys/powervr/pvr_drm.c
 @@ -128,7 +128,7 @@ static VkResult pvr_drm_override_quirks(struct pvr_drm_winsys *drm_ws,

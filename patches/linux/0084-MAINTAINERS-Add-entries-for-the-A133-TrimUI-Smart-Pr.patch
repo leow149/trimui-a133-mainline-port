@@ -15,10 +15,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 28 insertions(+)
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index 782389bd5cd3..fa4fb256d0c5 100644
+index 108f16c465a4..26470542777e 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -866,6 +866,20 @@ T:	git git://linuxtv.org/media.git
+@@ -895,6 +895,20 @@ T:	git git://linuxtv.org/media.git
  F:	Documentation/devicetree/bindings/media/allwinner,sun4i-a10-csi.yaml
  F:	drivers/media/platform/sunxi/sun4i-csi/
  
@@ -39,7 +39,7 @@ index 782389bd5cd3..fa4fb256d0c5 100644
  ALLWINNER A31 CSI DRIVER
  M:	Yong Deng <yong.deng@magewell.com>
  M:	Paul Kocialkowski <paulk@sys-base.io>
-@@ -20585,6 +20599,13 @@ T:	git git://git.kernel.org/pub/scm/linux/kernel/git/hubcap/linux.git
+@@ -21180,6 +21194,13 @@ T:	git git://git.kernel.org/pub/scm/linux/kernel/git/hubcap/linux.git
  F:	Documentation/filesystems/orangefs.rst
  F:	fs/orangefs/
  
@@ -53,7 +53,7 @@ index 782389bd5cd3..fa4fb256d0c5 100644
  OV2659 OMNIVISION SENSOR DRIVER
  M:	"Lad, Prabhakar" <prabhakar.csengg@gmail.com>
  L:	linux-media@vger.kernel.org
-@@ -27804,6 +27825,13 @@ M:	David Lechner <dlechner@baylibre.com>
+@@ -28554,6 +28575,13 @@ M:	David Lechner <dlechner@baylibre.com>
  S:	Maintained
  F:	Documentation/devicetree/bindings/trigger-source/*
  
@@ -65,5 +65,5 @@ index 782389bd5cd3..fa4fb256d0c5 100644
 +F:	drivers/input/joystick/trimui-smartpro-pad.c
 +
  TRUSTED EXECUTION ENVIRONMENT SECURITY MANAGER (TSM)
- M:	Dan Williams <djbw@kernel.org>
- L:	linux-coco@lists.linux.dev
+ M:	Alexey Kardashevskiy <aik@amd.com>
+ M:	Aneesh Kumar K.V <aneesh.kumar@kernel.org>

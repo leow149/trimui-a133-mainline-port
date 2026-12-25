@@ -13,7 +13,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 16 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/gpu/drm/sun4i/sun8i_tcon_top.c b/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
-index e254d5fc7b15..b2b0231227aa 100644
+index 30fe507ff587..39266054e2db 100644
 --- a/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
 +++ b/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
 @@ -16,6 +16,7 @@
@@ -24,7 +24,7 @@ index e254d5fc7b15..b2b0231227aa 100644
  	bool has_tcon_tv1;
  	bool has_dsi;
  	/* Clock consumers that need the clocks in their probe (DSI) */
-@@ -247,10 +248,11 @@ static int sun8i_tcon_top_init(struct platform_device *pdev)
+@@ -246,10 +247,11 @@ static int sun8i_tcon_top_init(struct platform_device *pdev)
  	 * to TVE clock parent.
  	 */
  	i = 0;
@@ -40,7 +40,7 @@ index e254d5fc7b15..b2b0231227aa 100644
  
  	if (quirks->has_tcon_tv1)
  		clk_data->hws[CLK_TCON_TOP_TV1] =
-@@ -367,6 +369,12 @@ static const struct sun8i_tcon_top_quirks sun20i_d1_tcon_top_quirks = {
+@@ -366,6 +368,12 @@ static const struct sun8i_tcon_top_quirks sun20i_d1_tcon_top_quirks = {
  	.has_dsi	= true,
  };
  
@@ -53,7 +53,7 @@ index e254d5fc7b15..b2b0231227aa 100644
  static const struct sun8i_tcon_top_quirks sun50i_h6_tcon_top_quirks = {
  	/* Nothing special */
  };
-@@ -381,6 +389,10 @@ const struct of_device_id sun8i_tcon_top_of_table[] = {
+@@ -380,6 +388,10 @@ const struct of_device_id sun8i_tcon_top_of_table[] = {
  		.compatible = "allwinner,sun20i-d1-tcon-top",
  		.data = &sun20i_d1_tcon_top_quirks
  	},
