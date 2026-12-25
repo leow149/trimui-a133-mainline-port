@@ -1,0 +1,377 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Mon, 2 Nov 2026 09:53:12 +0100
+Subject: [PATCH] pvr: Add a device cache for generated render setup state
+
+With dynamic rendering, which Zink uses, every vkCmdBeginRendering()
+sets up its render state from scratch: the load op programs, the SPM end
+of tile program and new RT datasets (with their free lists) are
+compiled, uploaded and created again for every render, and the end of
+tile program for every job whatever API is used. On a GE8300 that is
+most of the CPU time of a Zink client at 60 fps.
+
+Add a cache to the device that the following commits keep that state
+in, by the inputs it is generated from. Each table has its own size
+bound and free callback. Entries are reference counted: their users
+(command buffers until reset, load ops, SPM end of tile states, render
+states) hold a reference while they use them. When a table is full, the
+least recently used entry without references is freed; when every entry
+is in use, the insertion fails and the caller keeps its own copy, as
+before.
+
+The cache functions take the cache mutex themselves and only hold it for
+the hash table operations: callers look the state up, generate it
+without the lock on a miss and then insert it. If another thread
+inserted the same key in the meantime, the insertion returns that entry
+and the caller frees its own copy.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/vulkan/pvr_arch_device.c |   3 +
+ src/imagination/vulkan/pvr_device.c      | 220 +++++++++++++++++++++++
+ src/imagination/vulkan/pvr_device.h      |  51 ++++++
+ 3 files changed, 274 insertions(+)
+
+diff --git a/src/imagination/vulkan/pvr_arch_device.c b/src/imagination/vulkan/pvr_arch_device.c
+index 89e8139512bf..c54a0f06772e 100644
+--- a/src/imagination/vulkan/pvr_arch_device.c
++++ b/src/imagination/vulkan/pvr_arch_device.c
+@@ -914,6 +914,7 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
+       goto err_pvr_finish_graphics_static_clear_state;
+ 
+    pvr_device_init_tile_buffer_state(device);
++   pvr_device_caches_init(device);
+ 
+    result = pvr_arch_queues_create(device, pCreateInfo);
+    if (result != VK_SUCCESS)
+@@ -969,6 +970,7 @@ err_pvr_spm_finish_scratch_buffer_store:
+    pvr_arch_queues_destroy(device);
+ 
+ err_pvr_finish_tile_buffer_state:
++   pvr_device_caches_finish(device);
+    pvr_device_finish_tile_buffer_state(device);
+    pvr_arch_device_finish_spm_load_state(device);
+ 
+@@ -1052,6 +1054,7 @@ void PVR_PER_ARCH(destroy_device)(struct pvr_device *device,
+    pvr_robustness_buffer_finish(device);
+    pvr_spm_finish_scratch_buffer_store(device);
+    pvr_arch_queues_destroy(device);
++   pvr_device_caches_finish(device);
+    pvr_device_finish_tile_buffer_state(device);
+    pvr_arch_device_finish_spm_load_state(device);
+    pvr_device_finish_graphics_static_clear_state(device);
+diff --git a/src/imagination/vulkan/pvr_device.c b/src/imagination/vulkan/pvr_device.c
+index 7ba4fb89f4b1..fed478758faf 100644
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -59,6 +59,7 @@
+ #include "pvr_util.h"
+ #include "pvr_winsys.h"
+ #include "pvr_wsi.h"
++#include "util/hash_table.h"
+ #include "util/log.h"
+ #include "util/macros.h"
+ #include "util/mesa-blake3.h"
+@@ -820,6 +821,225 @@ VkResult pvr_gpu_upload(struct pvr_device *device,
+    return VK_SUCCESS;
+ }
+ 
++struct pvr_device_cache_key {
++   uint32_t size;
++   const void *data;
++};
++
++/* Header of each cached payload; the payload follows it. */
++struct pvr_device_cache_entry {
++   struct pvr_device_cache_key *key;
++   uint32_t refs;
++   uint64_t last_use;
++   uint64_t pad;
++};
++
++static struct pvr_device_cache_entry *
++pvr_device_cache_entry(const void *payload)
++{
++   return (struct pvr_device_cache_entry *)payload - 1;
++}
++
++static uint32_t pvr_device_cache_key_hash(const void *key)
++{
++   const struct pvr_device_cache_key *k = key;
++
++   return _mesa_hash_data(k->data, k->size);
++}
++
++static bool pvr_device_cache_key_equal(const void *a, const void *b)
++{
++   const struct pvr_device_cache_key *ka = a;
++   const struct pvr_device_cache_key *kb = b;
++
++   return ka->size == kb->size && !memcmp(ka->data, kb->data, ka->size);
++}
++
++static void pvr_device_cache_entry_free(struct pvr_device *device,
++                                        struct pvr_device_cache *cache,
++                                        struct pvr_device_cache_entry *e)
++{
++   cache->free_payload(device, e + 1);
++   vk_free(&device->vk.alloc, e->key);
++   vk_free(&device->vk.alloc, e);
++}
++
++void pvr_device_cache_finish(struct pvr_device *device,
++                             struct pvr_device_cache *cache)
++{
++   if (!cache->table)
++      return;
++
++   hash_table_foreach (cache->table, entry) {
++      struct pvr_device_cache_entry *e = entry->data;
++
++      assert(!e->refs);
++      pvr_device_cache_entry_free(device, cache, e);
++   }
++   _mesa_hash_table_destroy(cache->table, NULL);
++   cache->table = NULL;
++}
++
++/* Evicts the least recently used unreferenced entry; false if there is none. */
++static bool pvr_device_cache_evict(struct pvr_device *device,
++                                   struct pvr_device_cache *cache)
++{
++   struct pvr_device_cache_entry *victim = NULL;
++   struct hash_entry *victim_entry = NULL;
++
++   hash_table_foreach (cache->table, entry) {
++      struct pvr_device_cache_entry *e = entry->data;
++
++      if (e->refs)
++         continue;
++      if (!victim || e->last_use < victim->last_use) {
++         victim = e;
++         victim_entry = entry;
++      }
++   }
++
++   if (!victim)
++      return false;
++
++   _mesa_hash_table_remove(cache->table, victim_entry);
++   pvr_device_cache_entry_free(device, cache, victim);
++
++   return true;
++}
++
++void pvr_device_cache_put(struct pvr_device *device, const void *payload)
++{
++   simple_mtx_lock(&device->caches.mtx);
++   assert(pvr_device_cache_entry(payload)->refs);
++   pvr_device_cache_entry(payload)->refs--;
++   simple_mtx_unlock(&device->caches.mtx);
++}
++
++/* Must be called with caches.mtx held. */
++static const void *pvr_device_cache_find(struct pvr_device *device,
++                                         struct pvr_device_cache *cache,
++                                         const struct pvr_device_cache_key *k)
++{
++   struct pvr_device_cache_entry *e;
++   struct hash_entry *entry;
++
++   if (!cache->table)
++      return NULL;
++
++   entry = _mesa_hash_table_search(cache->table, k);
++   if (!entry)
++      return NULL;
++
++   e = entry->data;
++   e->refs++;
++   e->last_use = ++device->caches.clock;
++
++   return e + 1;
++}
++
++const void *pvr_device_cache_lookup(struct pvr_device *device,
++                                    struct pvr_device_cache *cache,
++                                    const void *key,
++                                    uint32_t key_size)
++{
++   const struct pvr_device_cache_key k = { .size = key_size, .data = key };
++   const void *payload;
++
++   simple_mtx_lock(&device->caches.mtx);
++   payload = pvr_device_cache_find(device, cache, &k);
++   simple_mtx_unlock(&device->caches.mtx);
++
++   return payload;
++}
++
++const void *pvr_device_cache_insert(struct pvr_device *device,
++                                    struct pvr_device_cache *cache,
++                                    const void *key,
++                                    uint32_t key_size,
++                                    const void *payload,
++                                    size_t payload_size,
++                                    bool *taken)
++{
++   const struct pvr_device_cache_key lookup_key = {
++      .size = key_size,
++      .data = key,
++   };
++   struct pvr_device_cache_entry *e = NULL;
++   struct pvr_device_cache_key *k = NULL;
++   const void *cached;
++
++   *taken = false;
++
++   simple_mtx_lock(&device->caches.mtx);
++
++   /* Another thread may have inserted the same state since our lookup. */
++   cached = pvr_device_cache_find(device, cache, &lookup_key);
++   if (cached)
++      goto out_unlock;
++
++   if (!cache->table) {
++      cache->table = _mesa_hash_table_create(NULL,
++                                             pvr_device_cache_key_hash,
++                                             pvr_device_cache_key_equal);
++      if (!cache->table)
++         goto out_unlock;
++   }
++
++   if (cache->table->entries >= cache->max_entries &&
++       !pvr_device_cache_evict(device, cache)) {
++      goto out_unlock;
++   }
++
++   k = vk_alloc(&device->vk.alloc,
++                sizeof(*k) + key_size,
++                8,
++                VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
++   e = vk_alloc(&device->vk.alloc,
++                sizeof(*e) + payload_size,
++                8,
++                VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
++   if (!k || !e)
++      goto err_free;
++
++   /* The key data is stored right after the key. */
++   k->size = key_size;
++   k->data = memcpy(k + 1, key, key_size);
++   e->key = k;
++   e->refs = 1;
++   e->last_use = ++device->caches.clock;
++   memcpy(e + 1, payload, payload_size);
++
++   if (!_mesa_hash_table_insert(cache->table, k, e))
++      goto err_free;
++
++   cached = e + 1;
++   *taken = true;
++
++out_unlock:
++   simple_mtx_unlock(&device->caches.mtx);
++
++   return cached;
++
++err_free:
++   vk_free(&device->vk.alloc, k);
++   vk_free(&device->vk.alloc, e);
++   simple_mtx_unlock(&device->caches.mtx);
++
++   return NULL;
++}
++
++void pvr_device_caches_init(struct pvr_device *device)
++{
++   simple_mtx_init(&device->caches.mtx, mtx_plain);
++   device->caches.clock = 0;
++
++}
++
++void pvr_device_caches_finish(struct pvr_device *device)
++{
++   simple_mtx_destroy(&device->caches.mtx);
++}
++
+ VkResult pvr_gpu_upload_usc(struct pvr_device *device,
+                             const void *code,
+                             size_t code_size,
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index 5b9e96d94e21..068bdb70e01e 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -53,6 +53,13 @@ struct pvr_compute_query_shader {
+    struct pvr_pds_upload pds_sec_code;
+ };
+ 
++/* A table of cached render setup state, see pvr_device_cache_lookup(). */
++struct pvr_device_cache {
++   struct hash_table *table; /* Created on the first insertion. */
++   uint32_t max_entries;
++   void (*free_payload)(struct pvr_device *device, void *payload);
++};
++
+ struct pvr_device {
+    struct vk_device vk;
+    struct pvr_instance *instance;
+@@ -136,6 +143,16 @@ struct pvr_device {
+       uint32_t buffer_count;
+    } tile_buffer_state;
+ 
++   /* Render setup state that the driver generates while recording command
++    * buffers, shared through the device by the inputs it is generated from.
++    * With dynamic rendering it would otherwise be generated again for every
++    * render. See pvr_device_cache_lookup().
++    */
++   struct {
++      simple_mtx_t mtx;
++      uint64_t clock; /* for the LRU eviction */
++   } caches;
++
+    struct pvr_spm_scratch_buffer_store spm_scratch_buffer_store;
+ 
+    struct pvr_bo_store *bo_store;
+@@ -230,6 +247,40 @@ VkResult pvr_gpu_upload_usc(struct pvr_device *device,
+                             uint64_t code_alignment,
+                             struct pvr_suballoc_bo **const pvr_bo_out);
+ 
++void pvr_device_caches_init(struct pvr_device *device);
++void pvr_device_caches_finish(struct pvr_device *device);
++void pvr_device_cache_finish(struct pvr_device *device,
++                             struct pvr_device_cache *cache);
++
++/* Cache of render setup state (programs, render targets) by the inputs it is
++ * generated from. The functions take caches.mtx themselves, so a caller
++ * generates the state without it held: look it up, generate it on a miss and
++ * then insert it.
++ *
++ * Lookups and insertions return the cached payload with a reference held by
++ * the caller, which drops it with pvr_device_cache_put() once it no longer
++ * uses the state, e.g. when its command buffer is reset.
++ *
++ * pvr_device_cache_insert() sets *taken when the cache took ownership of the
++ * given payload. If another thread inserted the same key first, it returns
++ * that entry instead and the caller frees its own copy. When the table is
++ * full, the least recently used entry without references is freed; if every
++ * entry is in use (or on allocation failure) it returns NULL and the caller
++ * keeps using (and owning) its own copy.
++ */
++const void *pvr_device_cache_lookup(struct pvr_device *device,
++                                    struct pvr_device_cache *cache,
++                                    const void *key,
++                                    uint32_t key_size);
++const void *pvr_device_cache_insert(struct pvr_device *device,
++                                    struct pvr_device_cache *cache,
++                                    const void *key,
++                                    uint32_t key_size,
++                                    const void *payload,
++                                    size_t payload_size,
++                                    bool *taken);
++void pvr_device_cache_put(struct pvr_device *device, const void *payload);
++
+ void pvr_rstate_entry_add(struct pvr_device *device,
+                           struct pvr_render_state *rstate);
+ 

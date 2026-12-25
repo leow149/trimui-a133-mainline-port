@@ -1,8 +1,8 @@
-From d7b2d04d78accca50f7c2cc408363b09013e82c6 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 15 Nov 2026 16:39:31 +0100
-Subject: [PATCH 045/100] dt-bindings: usb: sun4i-a10-musb: Allow DMA channels
- on the A100
+Subject: [PATCH] dt-bindings: usb: sun4i-a10-musb: Allow DMA channels on the
+ A100
 
 The A100/A133 MUSB can use the general purpose DMA controller, with one
 request line per endpoint and direction.
@@ -14,7 +14,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 44 insertions(+), 12 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/usb/allwinner,sun4i-a10-musb.yaml b/Documentation/devicetree/bindings/usb/allwinner,sun4i-a10-musb.yaml
-index 7ffcd236d..5cbff350f 100644
+index 7ffcd236d7bb..5cbff350f930 100644
 --- a/Documentation/devicetree/bindings/usb/allwinner,sun4i-a10-musb.yaml
 +++ b/Documentation/devicetree/bindings/usb/allwinner,sun4i-a10-musb.yaml
 @@ -65,6 +65,25 @@ properties:

@@ -1,0 +1,212 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Mon, 9 Nov 2026 07:24:38 +0100
+Subject: [PATCH] pvr, pco: Keep hidden surface removal for shaders that can't
+ discard
+
+Every application fragment shader got an injected sample mask check (a
+conditional discard) and with it ISP feedback, so every opaque draw was
+punch-through (or translucent with early fragment tests) and hidden
+surface removal never worked.
+
+Leave the check out when the multisample state is static and makes it
+a no-op: single-sampled, full sample mask, no alpha to coverage and no
+sample shading. Only emit the ISP feedback (and the store guard for
+early fragment tests) if the shader can really demote or terminate.
+Leave the alpha-to-one emulation out when alpha-to-one is statically
+disabled.
+
+Measured on the GE8300 (TrimUI Smart Pro, 696 MHz) together with the
+previous commits (null descriptors, vec shrinking) and the next one,
+as one change: vkmark 207 -> 246; a full-screen textured pass
+9.0 -> 2.4 ms; cage composite 18.7 -> 7.3 ms; RetroArch mGBA under a
+rotated cage 29 -> 58.5 fps (Vulkan) and 29 -> 56.5 fps (glcore via
+Zink).
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/pco/pco_data.h             |  6 +++
+ src/imagination/pco/pco_internal.h         |  2 +-
+ src/imagination/pco/pco_nir.c              |  7 +++-
+ src/imagination/pco/pco_nir_pvfio.c        | 44 +++++++++++++++++++---
+ src/imagination/vulkan/pvr_arch_pipeline.c | 17 +++++++++
+ 5 files changed, 67 insertions(+), 9 deletions(-)
+
+diff --git a/src/imagination/pco/pco_data.h b/src/imagination/pco/pco_data.h
+index fb57374a2a8a..661dc80e0a1c 100644
+--- a/src/imagination/pco/pco_data.h
++++ b/src/imagination/pco/pco_data.h
+@@ -123,6 +123,12 @@ typedef struct _pco_fs_data {
+       bool sample_locations;
+       bool alpha_to_coverage;
+       bool olchk_skip;
++      /** Whether the sample mask/alpha-to-coverage check can be left out:
++       * single-sampled, full static sample mask, no A2C, no sample shading.
++       */
++      bool sample_check_skip;
++      /** Whether alpha-to-one is statically disabled. */
++      bool alpha_to_one_skip;
+    } uses;
+ 
+    struct {
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index 96a647c314f7..e84f204ad6d1 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -1830,7 +1830,7 @@ bool pco_nir_lower_interpolation(nir_shader *shader, pco_fs_data *fs);
+ bool pco_nir_lower_io(nir_shader *shader, pco_data *data);
+ bool pco_nir_ubo_load_const_offset(const nir_intrinsic_instr *intr,
+                                    unsigned *offset);
+-bool pco_nir_lower_sample_mask_out(nir_shader *shader);
++bool pco_nir_lower_sample_mask_out(nir_shader *shader, bool insert_check);
+ bool pco_nir_lower_shared_io_to_global(nir_shader *shader, unsigned usc_slots);
+ bool pco_nir_lower_subgroups(nir_shader *shader);
+ bool pco_nir_lower_tex(nir_shader *shader, pco_data *data, pco_ctx *ctx);
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index e5249c4785c5..8e46c9851d6e 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -1110,7 +1110,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+    NIR_PASS(_, nir, pco_nir_lower_tex, data, ctx);
+ 
+    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
+-      if (!internal)
++      if (!internal && !data->fs.uses.sample_check_skip)
+          NIR_PASS(_, nir, pco_nir_lower_alpha_to_coverage);
+ 
+       NIR_PASS(_, nir, nir_lower_blend, &data->fs.blend_opts);
+@@ -1122,7 +1122,10 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+       NIR_PASS(_, nir, nir_opt_peephole_select, &peep_opts);
+       NIR_PASS(_, nir, pco_nir_lower_interpolation, &data->fs);
+       if (!internal)
+-         NIR_PASS(_, nir, pco_nir_lower_sample_mask_out);
++         NIR_PASS(_,
++                  nir,
++                  pco_nir_lower_sample_mask_out,
++                  !data->fs.uses.sample_check_skip);
+       NIR_PASS(_, nir, pco_nir_pfo, &data->fs);
+       NIR_PASS(_, nir, nir_lower_is_helper_invocation);
+       NIR_PASS(_, nir, pco_nir_lower_fs_intrinsics);
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index e28d2b0d9604..540e4cd099ca 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -36,8 +36,35 @@ struct pfo_state {
+    nir_def *depth_feedback_src;
+ 
+    pco_fs_data *fs; /** Fragment-specific data. */
++
++   bool may_discard; /** Whether the shader contains a demote/terminate. */
+ };
+ 
++static bool shader_may_discard(nir_shader *shader)
++{
++   nir_foreach_function_impl (impl, shader) {
++      nir_foreach_block (block, impl) {
++         nir_foreach_instr (instr, block) {
++            if (instr->type != nir_instr_type_intrinsic)
++               continue;
++
++            switch (nir_instr_as_intrinsic(instr)->intrinsic) {
++            case nir_intrinsic_demote:
++            case nir_intrinsic_demote_if:
++            case nir_intrinsic_demote_samples:
++            case nir_intrinsic_terminate:
++            case nir_intrinsic_terminate_if:
++               return true;
++            default:
++               break;
++            }
++         }
++      }
++   }
++
++   return false;
++}
++
+ /** Per-vertex input pass state. */
+ struct pvi_state {
+    nir_def *attribs[MAX_VERTEX_GENERIC_ATTRIBS]; /** Loaded vertex attribs. */
+@@ -500,11 +527,11 @@ static bool lower_sample_mask_out(nir_builder *b, nir_intrinsic_instr *intr, UNU
+    return true;
+ }
+ 
+-bool pco_nir_lower_sample_mask_out(nir_shader *shader)
++bool pco_nir_lower_sample_mask_out(nir_shader *shader, bool insert_check)
+ {
+    bool progress = nir_shader_intrinsics_pass(shader, lower_sample_mask_out, nir_metadata_control_flow, NULL);
+-   if (progress)
+-      return true;
++   if (progress || !insert_check)
++      return progress;
+ 
+    /* If the sample check isn't present, then add one ourselves. */
+    nir_builder b = nir_builder_at(
+@@ -554,7 +581,11 @@ static bool lower_isp_fb(nir_builder *b, struct pfo_state *state)
+ 
+    nir_def *undef = nir_undef(b, 1, 32);
+ 
+-   nir_def *discard_cond = nir_is_helper_invocation(b, 1);
++   /* Only shaders that can discard need the ISP feedback; with it, every
++    * object becomes punch-through and loses hidden surface removal.
++    */
++   nir_def *discard_cond =
++      state->may_discard ? nir_is_helper_invocation(b, 1) : NULL;
+ 
+    /* Drop depth writes and discard cond if early fragment tests. */
+    if (shader->info.fs.early_fragment_tests) {
+@@ -612,7 +643,7 @@ static void cond_disable_frag_store(nir_builder *b,
+  */
+ static bool handle_early_frag(nir_shader *shader, struct pfo_state *state)
+ {
+-   if (!state->stores.size)
++   if (!state->stores.size || !state->may_discard)
+       return false;
+ 
+    nir_builder b = nir_builder_create(nir_shader_get_entrypoint(shader));
+@@ -805,6 +836,7 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
+ 
+    struct pfo_state state = {
+       .fs = fs,
++      .may_discard = shader_may_discard(shader),
+    };
+ 
+    state.loads = UTIL_DYNARRAY_INIT;
+@@ -815,7 +847,7 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
+    /* TODO: instead of doing multiple passes, probably better to just cache all
+     * the stores
+     */
+-   if (!shader->info.internal) {
++   if (!shader->info.internal && !fs->uses.alpha_to_one_skip) {
+       progress |= nir_shader_intrinsics_pass(shader,
+                                              lower_alpha_to_one,
+                                              nir_metadata_control_flow,
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 2e5db2f540d7..5a4211837657 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -2715,6 +2715,23 @@ pvr_preprocess_shader_data(pco_data *data,
+       if (state->ms)
+          data->fs.uses.alpha_to_coverage = state->ms->alpha_to_coverage_enable;
+ 
++      /* Without a sample check the fragment shader needs no ISP feedback, so
++       * opaque draws stay opaque and get hidden surface removal.
++       */
++      data->fs.uses.sample_check_skip =
++         state->ms && !state->ms->alpha_to_coverage_enable &&
++         !state->ms->sample_shading_enable &&
++         state->ms->rasterization_samples == VK_SAMPLE_COUNT_1_BIT &&
++         (state->ms->sample_mask & 1) &&
++         !BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_MS_SAMPLE_MASK) &&
++         !BITSET_TEST(state->dynamic,
++                      MESA_VK_DYNAMIC_MS_ALPHA_TO_COVERAGE_ENABLE) &&
++         !BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_MS_RASTERIZATION_SAMPLES);
++
++      data->fs.uses.alpha_to_one_skip =
++         state->ms && !state->ms->alpha_to_one_enable &&
++         !BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_MS_ALPHA_TO_ONE_ENABLE);
++
+       if (BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_CB_COLOR_WRITE_ENABLES) ||
+           (state->cb && state->cb->color_write_enables !=
+                            BITFIELD_MASK(MESA_VK_MAX_COLOR_ATTACHMENTS))) {

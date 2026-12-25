@@ -1,8 +1,8 @@
-From d8663ef98c704a5f4ed526ead4810b6744fcbb65 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 02:15:10 +0100
-Subject: [PATCH 003/100] phy: sun4i-usb: Don't let host controllers force phy0
- into host mode
+Subject: [PATCH] phy: sun4i-usb: Don't let host controllers force phy0 into
+ host mode
 
 usb_add_hcd() sets PHY_MODE_USB_HOST_SS on the PHYs of every host
 controller and falls back to PHY_MODE_USB_HOST when that fails.
@@ -29,7 +29,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 13 insertions(+)
 
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index 839856c09..7fb18ec4c 100644
+index 839856c09e30..7fb18ec4c225 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
 @@ -521,6 +521,19 @@ static int sun4i_usb_phy_set_mode(struct phy *_phy,

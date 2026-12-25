@@ -1,8 +1,7 @@
-From eef2c5b2efe4a987e6c48e3089330fd50b201b9c Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Mon, 2 Nov 2026 00:23:17 +0100
-Subject: [PATCH 04/10] pvr: Make signals wait for waits not consumed by any
- job
+Subject: [PATCH] pvr: Make signals wait for waits not consumed by any job
 
 Waits are parked per stage for the next job, and signals only depended on
 jobs of the same submission. A submission without command buffers, as WSI
@@ -11,14 +10,14 @@ signalled immediately (a stub fence on the dma-buf), and the display
 flipped buffers before the GPU had finished them. Also wait on the parked
 waits when processing the signals.
 
-Signed-off-by: leow149 <leow149@lucidmail.xyz>
 Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
  src/imagination/vulkan/pvr_arch_queue.c | 28 ++++++++++++++++++-------
  1 file changed, 20 insertions(+), 8 deletions(-)
 
 diff --git a/src/imagination/vulkan/pvr_arch_queue.c b/src/imagination/vulkan/pvr_arch_queue.c
-index cb6203eade7..74752751469 100644
+index cb6203eade75..747527514694 100644
 --- a/src/imagination/vulkan/pvr_arch_queue.c
 +++ b/src/imagination/vulkan/pvr_arch_queue.c
 @@ -950,7 +950,7 @@ static VkResult pvr_process_queue_signals(struct pvr_queue *queue,

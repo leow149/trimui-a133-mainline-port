@@ -1,0 +1,279 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Mon, 9 Nov 2026 07:24:39 +0100
+Subject: [PATCH] pvr: Support the v1 simple internal parameter format in the
+ transfer queue
+
+Clip blits (custom-mapping multi-pass copies, e.g. buffer->image uploads
+of 3x1/159x1/17x13 into twiddled images, depth/stencil aspect copies,
+some scaled blits and clears) build an ISP control stream and primitive
+blocks in software and only knew the non-simple format and SIPF v2. On
+v1 cores (GE8300) this asserted in debug builds and hung the GPU
+otherwise; Xwayland (glamor) and moonlight-qt died on it.
+
+The v1 layouts were taken from the vendor driver on the same GPU
+(captures of its transfer submissions) and from TA-written parameter
+memory, and are added to the IPF definitions as
+IPF_VERTEX_FORMAT_WORD_SIPF1 and IPF_CONTROL_STREAM_PRIM_SIPF1:
+- primitive block: a 64-bit format word (vertex count, TSP vertex size),
+  ISPA and a pad word; then index words, vertices, PDS state and TSP
+  data as for v2.
+- fast 2D control stream: 64-bit entries with the block header size,
+  the number of index words, a coverage mask with one bit per primitive
+  and the block address. There is no terminate entry: the last entry is
+  flagged and CR_ISP_RGN_SIPF.cs_size_ipf_creq_pf holds the entry count.
+- all entries in one array, so no link entries are needed.
+
+The coverage mask has 24 bits, so v1 primitive blocks hold at most 12
+quads; the transfer code uses 4. An entry that would need more fails
+the transfer instead of writing a corrupt control stream.
+
+Tested with 125 transfer cases (buffer/image copies, blits, clears,
+depth/stencil aspects, at odd sizes into twiddled images): 80 passed
+and 45 crashed before, all pass after. Xwayland clients (glxgears,
+es2gears_x11) and moonlight-qt run.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/csbgen/rogue/ipf.xml          |  38 ++++++
+ .../vulkan/pvr_arch_job_transfer.c            | 121 +++++++++++++++++-
+ 2 files changed, 152 insertions(+), 7 deletions(-)
+
+diff --git a/src/imagination/csbgen/rogue/ipf.xml b/src/imagination/csbgen/rogue/ipf.xml
+index 1c55ae96a8fa..df3606fad273 100644
+--- a/src/imagination/csbgen/rogue/ipf.xml
++++ b/src/imagination/csbgen/rogue/ipf.xml
+@@ -147,6 +147,44 @@ SOFTWARE.
+     </field>
+   </struct>
+ 
++  <!-- Version 1 of the simple internal parameter format (e.g. GE8300). These
++       layouts were derived from the transfer submissions of the vendor
++       driver and from TA-written parameter memory on a GE8300; only the
++       fields that the transfer queue uses are known.
++  -->
++  <struct name="VERTEX_FORMAT_WORD_SIPF1" length="2">
++    <doc>Primitive block format word. It is followed by the ISP state words.</doc>
++    <field name="vf_tsp_vertex_size" start="12" end="22" type="uint">
++      <doc>TSP data per vertex in 32-bit words.</doc>
++    </field>
++    <field name="vf_vertex_total" start="5" end="9" type="uint">
++      <doc>The number of vertices in the primitive block minus 1 i.e. 0 means 1 vertex.</doc>
++    </field>
++  </struct>
++
++  <struct name="CONTROL_STREAM_PRIM_SIPF1" length="2">
++    <doc>Fast 2D render control stream entry for one primitive block. There is no terminate entry: the last entry is flagged and CR_ISP_RGN_SIPF.cs_size_ipf_creq_pf holds the number of entries.</doc>
++    <field name="cs_prim_base" start="33" end="63" shift="3" type="address">
++      <doc>A 64-bit aligned address of the primitive block.</doc>
++    </field>
++    <field name="cs_prim_base_valid" start="32" end="32" type="bool">
++      <doc>Set in every entry the vendor driver writes.</doc>
++    </field>
++    <field name="cs_mask" start="8" end="31" type="uint">
++      <doc>One bit per primitive of the block, in primitive order.</doc>
++      <define name="MAX_PRIMS" value="24"/>
++    </field>
++    <field name="cs_index_words" start="5" end="7" type="uint">
++      <doc>The number of index data words (INDEX_DATA_WORDS_SIPF, 4 triangles each) in the primitive block minus 1.</doc>
++    </field>
++    <field name="cs_header_size" start="2" end="4" type="uint">
++      <doc>Size of the primitive block header (format word and ISP state) in 64-bit words.</doc>
++    </field>
++    <field name="cs_last" start="1" end="1" type="bool">
++      <doc>Set in the last entry of the control stream.</doc>
++    </field>
++  </struct>
++
+   <struct name="SCISSOR_WORD_0" length="1">
+     <doc>Labelling of fields within Scissor Word 0.</doc>
+     <field name="scw0_xmin" start="16" end="31" type="uint">
+diff --git a/src/imagination/vulkan/pvr_arch_job_transfer.c b/src/imagination/vulkan/pvr_arch_job_transfer.c
+index df05efe7e2e5..e786ac403135 100644
+--- a/src/imagination/vulkan/pvr_arch_job_transfer.c
++++ b/src/imagination/vulkan/pvr_arch_job_transfer.c
+@@ -28,6 +28,7 @@
+ #include <string.h>
+ #include <vulkan/vulkan.h>
+ 
++#include "hwdef/rogue_hw_utils.h"
+ #include "pvr_cmd_buffer.h"
+ #include "pvr_csb.h"
+ #include "pvr_csb_enum_helpers.h"
+@@ -3422,6 +3423,12 @@ static void pvr_isp_prim_block_pds_state(const struct pvr_device_info *dev_info,
+    *cs_ptr_out = cs_ptr;
+ }
+ 
++/* Version 1 of the simple internal parameter format (GE8300 and other Series
++ * 8XE cores). Its primitive blocks start with a 64-bit format word, and its
++ * control stream for fast 2D renders consists of 64-bit primitive entries
++ * without a terminate entry: CR_ISP_RGN gives the entry count and the last
++ * entry is flagged.
++ */
+ static void pvr_isp_prim_block_isp_state(const struct pvr_device_info *dev_info,
+                                          UNUSED uint32_t tsp_comp_format_in_dw,
+                                          uint32_t tsp_data_size_in_bytes,
+@@ -3433,6 +3440,32 @@ static void pvr_isp_prim_block_isp_state(const struct pvr_device_info *dev_info,
+       PVR_HAS_FEATURE(dev_info, simple_internal_parameter_format_v2);
+    uint32_t *cs_ptr = *cs_ptr_out;
+ 
++   if (rogue_has_sipf_v1(dev_info)) {
++      /* The format word is followed by the ISP state (ISPA) and a pad word
++       * to 64 bits; the control stream entry gives the header size.
++       */
++      pvr_csb_pack ((uint64_t *)cs_ptr, IPF_VERTEX_FORMAT_WORD_SIPF1, vert_fmt) {
++         vert_fmt.vf_vertex_total = num_isp_vertices - 1U;
++         vert_fmt.vf_tsp_vertex_size =
++            tsp_data_size_in_bytes / num_isp_vertices / sizeof(uint32_t);
++      }
++      cs_ptr += pvr_cmd_length(IPF_VERTEX_FORMAT_WORD_SIPF1);
++
++      pvr_csb_pack (cs_ptr, TA_STATE_ISPA, ispa) {
++         ispa.objtype = ROGUE_TA_OBJTYPE_TRIANGLE;
++         ispa.passtype = read_bgnd ? ROGUE_TA_PASSTYPE_TRANSLUCENT
++                                   : ROGUE_TA_PASSTYPE_OPAQUE;
++         ispa.dcmpmode = ROGUE_TA_CMPMODE_ALWAYS;
++         ispa.dwritedisable = true;
++      }
++      cs_ptr += pvr_cmd_length(TA_STATE_ISPA);
++
++      *cs_ptr++ = 0U;
++
++      *cs_ptr_out = cs_ptr;
++      return;
++   }
++
+    if (has_simple_internal_parameter_format_v2) {
+       const uint32_t tsp_data_per_vrx_in_bytes =
+          tsp_data_size_in_bytes / num_isp_vertices;
+@@ -4011,8 +4044,18 @@ pvr_transfer_prim_blocks_per_alloc(const struct pvr_device_info *dev_info)
+ static inline uint32_t
+ pvr_transfer_max_quads_per_pb(const struct pvr_device_info *dev_info)
+ {
+-   return PVR_HAS_FEATURE(dev_info, simple_internal_parameter_format) ? 4U
+-                                                                      : 16U;
++   if (!PVR_HAS_FEATURE(dev_info, simple_internal_parameter_format))
++      return 16U;
++
++   /* On v1, each control stream entry has a coverage mask with one bit per
++    * primitive (two per quad).
++    */
++   if (rogue_has_sipf_v1(dev_info)) {
++      return MIN2(4U,
++                  ROGUE_IPF_CONTROL_STREAM_PRIM_SIPF1_CS_MASK_MAX_PRIMS / 2U);
++   }
++
++   return 4U;
+ }
+ 
+ static inline uint8_t *pvr_isp_ctrl_stream_sipf_write_aligned(uint8_t *stream,
+@@ -4062,6 +4105,8 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
+    uint32_t num_region_arrays;
+    uint32_t total_stream_size;
+    bool was_linked = false;
++   uint32_t *v1_last_entry = NULL;
++   uint32_t v1_num_entries = 0U;
+    uint32_t rem_mappings;
+    uint32_t num_sources;
+    uint32_t *blk_cs_ptr;
+@@ -4124,11 +4169,20 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
+       }
+    }
+ 
+-   num_region_arrays =
+-      (num_prim_blks + (pvr_transfer_prim_blocks_per_alloc(dev_info) - 1U)) /
+-      pvr_transfer_prim_blocks_per_alloc(dev_info);
+-   region_arrays_size = ROGUE_IPF_CONTROL_STREAM_SIZE_DWORDS *
+-                        sizeof(uint32_t) * num_region_arrays;
++   if (rogue_has_sipf_v1(dev_info)) {
++      /* All entries in one array, so no link entries are needed. */
++      num_region_arrays = 1U;
++      region_arrays_size =
++         ALIGN_POT(PVR_DW_TO_BYTES(2U * num_prim_blks),
++                   PVR_DW_TO_BYTES(ROGUE_IPF_CONTROL_STREAM_SIZE_DWORDS));
++      free_ctrl_stream_words = region_arrays_size / sizeof(uint32_t);
++   } else {
++      num_region_arrays =
++         (num_prim_blks + (pvr_transfer_prim_blocks_per_alloc(dev_info) - 1U)) /
++         pvr_transfer_prim_blocks_per_alloc(dev_info);
++      region_arrays_size = ROGUE_IPF_CONTROL_STREAM_SIZE_DWORDS *
++                           sizeof(uint32_t) * num_region_arrays;
++   }
+    total_stream_size = region_arrays_size + prim_blk_size;
+ 
+    /* Allocate space for IPF control stream. */
+@@ -4494,6 +4548,37 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
+ 
+                cs_ptr = (uint32_t *)cs_byte_ptr;
+ 
++               free_ctrl_stream_words -= 2;
++            } else if (rogue_has_sipf_v1(dev_info)) {
++               const uint32_t num_prims = 2U * num_mappings;
++
++               /* pvr_transfer_max_quads_per_pb() keeps this within the
++                * coverage mask; don't write a corrupt control stream if it
++                * ever doesn't.
++                */
++               if (num_prims >
++                   ROGUE_IPF_CONTROL_STREAM_PRIM_SIPF1_CS_MASK_MAX_PRIMS) {
++                  return vk_error(transfer_cmd->cmd_buffer,
++                                  VK_ERROR_UNKNOWN);
++               }
++
++               assert(!(prim_blk_addr.addr & 0x7U));
++               v1_last_entry = cs_ptr;
++               pvr_csb_pack ((uint64_t *)cs_ptr,
++                             IPF_CONTROL_STREAM_PRIM_SIPF1,
++                             entry) {
++                  entry.cs_prim_base = prim_blk_addr;
++                  entry.cs_prim_base_valid = true;
++                  entry.cs_mask = BITFIELD_MASK(num_prims);
++                  entry.cs_index_words = (num_prims - 1U) / 4U;
++                  /* Format word and ISPA plus pad, see
++                   * pvr_isp_prim_block_isp_state().
++                   */
++                  entry.cs_header_size = 2U;
++               }
++               cs_ptr += pvr_cmd_length(IPF_CONTROL_STREAM_PRIM_SIPF1);
++               v1_num_entries++;
++
+                free_ctrl_stream_words -= 2;
+             } else {
+                pvr_csb_pack (cs_ptr, IPF_PRIMITIVE_FORMAT, word) {
+@@ -4547,6 +4632,20 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
+       cs_byte_ptr = pvr_isp_ctrl_stream_sipf_write_aligned(cs_byte_ptr, tmp, 1);
+ 
+       cs_ptr = (uint32_t *)cs_byte_ptr;
++   } else if (rogue_has_sipf_v1(dev_info)) {
++      /* No terminate entry: the last entry is flagged and CR_ISP_RGN holds
++       * the number of entries.
++       */
++      assert(v1_last_entry);
++      struct ROGUE_IPF_CONTROL_STREAM_PRIM_SIPF1 last =
++         pvr_csb_unpack((uint64_t *)v1_last_entry,
++                        IPF_CONTROL_STREAM_PRIM_SIPF1);
++      last.cs_last = true;
++      pvr_csb_pack ((uint64_t *)v1_last_entry,
++                    IPF_CONTROL_STREAM_PRIM_SIPF1,
++                    entry) {
++         entry = last;
++      }
+    } else {
+       pvr_csb_pack (cs_ptr, IPF_CONTROL_STREAM, word) {
+          word.cs_type = ROGUE_IPF_CS_TYPE_TERM;
+@@ -4572,6 +4671,14 @@ static VkResult pvr_isp_ctrl_stream(const struct pvr_device_info *dev_info,
+           */
+          isp_rgn.cs_size_ipf_creq_pf = was_linked;
+       }
++   } else if (rogue_has_sipf_v1(dev_info)) {
++      pvr_csb_pack (&regs->isp_rgn, CR_ISP_RGN_SIPF, isp_rgn) {
++         /* Number of primitive entries; all ones if unknown/too many, the
++          * last entry is flagged either way.
++          */
++         isp_rgn.cs_size_ipf_creq_pf =
++            MIN2(v1_num_entries, ROGUE_CR_ISP_RGN_SIPF_CS_SIZE_IPF_CREQ_PF_MAX);
++      }
+    } else {
+       /* clang-format off */
+       pvr_csb_pack(&regs->isp_rgn, CR_ISP_RGN, isp_rgn);

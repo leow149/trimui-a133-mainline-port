@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 22 Nov 2026 06:30:00 +0100
+Subject: [PATCH] zink: Map buffers for reading directly without cached memory
+
+A non-persistent read mapping of a buffer whose memory is not
+HOST_CACHED goes through a staging buffer: zink records a copy into
+it and waits for that, i.e. flushes and waits for all the work queued
+so far, even if the buffer itself was written long ago. That is meant
+to read from cached rather than uncached memory, but when the device
+has no HOST_CACHED memory at all (e.g. PowerVR, one coherent write-
+combined memory type), the staging buffer is the same kind of memory,
+so the copy and the full wait buy nothing.
+
+Map such buffers directly when they are host coherent: the map then
+only waits for the GPU writes to that buffer.
+
+GE8300, mupen64plus-next/GLideN64 (asynchronous color buffer readback
+through PBOs, which are mapped one frame later): every readback waited
+for the frame in flight. Super Mario 64: 37.7 -> 40.8 fps.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/gallium/drivers/zink/zink_resource.c | 18 +++++++++++++++++-
+ src/gallium/drivers/zink/zink_screen.c   |  1 +
+ src/gallium/drivers/zink/zink_types.h    |  2 ++
+ 3 files changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index f79ce2fa1d1d..e132a1a9c8c7 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -3111,6 +3111,22 @@ destroy_transfer(struct zink_context *ctx, struct zink_transfer *trans)
+    }
+ }
+ 
++/* Whether a buffer can be read back by mapping it directly, rather than through a staging
++ * copy in cached memory: reading uncached memory is slow, but the staging copy has to
++ * wait for the GPU. Without cached memory, the staging buffer would be no faster to read.
++ */
++static bool
++buffer_read_is_direct(struct zink_screen *screen, struct zink_resource *res)
++{
++   VkMemoryPropertyFlags flags =
++      screen->info.mem_props.memoryTypes[res->obj->bo->base.placement].propertyFlags;
++
++   if ((flags & VK_STAGING_RAM) == VK_STAGING_RAM)
++      return true;
++
++   return screen->no_cached_host_mem && (flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
++}
++
+ static void *
+ zink_buffer_map(struct pipe_context *pctx,
+                     struct pipe_resource *pres,
+@@ -3254,7 +3270,7 @@ zink_buffer_map(struct pipe_context *pctx,
+          goto success;
+       usage |= PIPE_MAP_UNSYNCHRONIZED;
+    } else if (((usage & PIPE_MAP_READ) && !(usage & PIPE_MAP_PERSISTENT) &&
+-               ((screen->info.mem_props.memoryTypes[res->obj->bo->base.placement].propertyFlags & VK_STAGING_RAM) != VK_STAGING_RAM)) ||
++               !buffer_read_is_direct(screen, res)) ||
+               !res->obj->host_visible || force_staging) {
+       /* any read, non-HV write, or unmappable that reaches this point needs staging */
+       if ((usage & PIPE_MAP_READ) || !res->obj->host_visible || res->base.b.flags & PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY || force_staging) {
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index c648181e2fd3..19f137780de6 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -3914,6 +3914,7 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
+          assert(i == ZINK_HEAP_HOST_VISIBLE_COHERENT_CACHED || i == ZINK_HEAP_DEVICE_LOCAL_LAZY ||
+                 i == ZINK_HEAP_DEVICE_LOCAL_VISIBLE);
+          if (i == ZINK_HEAP_HOST_VISIBLE_COHERENT_CACHED) {
++            screen->no_cached_host_mem = true;
+             memcpy(screen->heap_map[i], screen->heap_map[ZINK_HEAP_HOST_VISIBLE_COHERENT], screen->heap_count[ZINK_HEAP_HOST_VISIBLE_COHERENT]);
+             screen->heap_count[i] = screen->heap_count[ZINK_HEAP_HOST_VISIBLE_COHERENT];
+          } else {
+diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
+index 48a734b25c31..7968c7b6b595 100644
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -1618,6 +1618,8 @@ struct zink_screen {
+    } pb;
+    uint8_t heap_map[ZINK_HEAP_MAX][VK_MAX_MEMORY_TYPES];  // mapping from zink heaps to memory type indices
+    uint8_t heap_count[ZINK_HEAP_MAX];  // number of memory types per zink heap
++   /* no HOST_CACHED memory: staging buffers use the same memory as everything else */
++   bool no_cached_host_mem;
+    bool resizable_bar;
+    bool vis_vram_full;
+    bool vis_vram_coherent; //resizable_bar and all host-visible VRAM memory types are coherent

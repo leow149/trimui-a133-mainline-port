@@ -1,8 +1,8 @@
-From cdd717bdeb5b2eb2300f9143b59f47af086171c9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 00:21:26 +0100
-Subject: [PATCH 020/100] dt-bindings: display: sun4i: Add the A100 TCON LCD,
- TCON TOP and DE2 mixer
+Subject: [PATCH] dt-bindings: display: sun4i: Add the A100 TCON LCD, TCON TOP
+ and DE2 mixer
 
 Add A100 compatibles for the LCD TCON, the TCON TOP (no TV/HDMI path, but
 a gated MIPI DSI clock) and the first DE2 mixer. As for the rest of the
@@ -22,7 +22,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  3 files changed, 37 insertions(+), 2 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/display/allwinner,sun4i-a10-tcon.yaml b/Documentation/devicetree/bindings/display/allwinner,sun4i-a10-tcon.yaml
-index 724d93b91..f9738b426 100644
+index 724d93b9193b..f9738b426480 100644
 --- a/Documentation/devicetree/bindings/display/allwinner,sun4i-a10-tcon.yaml
 +++ b/Documentation/devicetree/bindings/display/allwinner,sun4i-a10-tcon.yaml
 @@ -45,6 +45,7 @@ properties:
@@ -34,7 +34,7 @@ index 724d93b91..f9738b426 100644
  
        - items:
 diff --git a/Documentation/devicetree/bindings/display/allwinner,sun8i-a83t-de2-mixer.yaml b/Documentation/devicetree/bindings/display/allwinner,sun8i-a83t-de2-mixer.yaml
-index cbd18fd83..e32853088 100644
+index cbd18fd83e52..e32853088b35 100644
 --- a/Documentation/devicetree/bindings/display/allwinner,sun8i-a83t-de2-mixer.yaml
 +++ b/Documentation/devicetree/bindings/display/allwinner,sun8i-a83t-de2-mixer.yaml
 @@ -23,6 +23,7 @@ properties:
@@ -46,7 +46,7 @@ index cbd18fd83..e32853088 100644
        - allwinner,sun50i-h616-de33-mixer-0
  
 diff --git a/Documentation/devicetree/bindings/display/allwinner,sun8i-r40-tcon-top.yaml b/Documentation/devicetree/bindings/display/allwinner,sun8i-r40-tcon-top.yaml
-index 7d849c409..96c8adfc2 100644
+index 7d849c4095a3..96c8adfc2062 100644
 --- a/Documentation/devicetree/bindings/display/allwinner,sun8i-r40-tcon-top.yaml
 +++ b/Documentation/devicetree/bindings/display/allwinner,sun8i-r40-tcon-top.yaml
 @@ -42,6 +42,7 @@ properties:

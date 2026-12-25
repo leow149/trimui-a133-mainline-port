@@ -1,7 +1,7 @@
-From 9366df9495d91fb4a7554a50bacb1d026ff3b0cd Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 00:21:26 +0100
-Subject: [PATCH 024/100] drm/sun4i: tcon-top: Add A100 support
+Subject: [PATCH] drm/sun4i: tcon-top: Add A100 support
 
 The A100 TCON TOP has no TV path and exposes the MIPI DSI clock gate. The
 A100 has no TCON TV, so no TV0 gate is registered for it.
@@ -13,7 +13,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 16 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/gpu/drm/sun4i/sun8i_tcon_top.c b/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
-index e254d5fc7..b2b023122 100644
+index e254d5fc7b15..b2b0231227aa 100644
 --- a/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
 +++ b/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
 @@ -16,6 +16,7 @@

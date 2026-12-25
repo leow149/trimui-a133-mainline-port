@@ -1,7 +1,7 @@
-From d304a383105cd967c6d53f17429ac44942c882f3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 00:21:24 +0100
-Subject: [PATCH 019/100] pwm: Add an Allwinner A100 PWM driver
+Subject: [PATCH] pwm: Add an Allwinner A100 PWM driver
 
 Add a driver for the PWM controller of the Allwinner A100/A133: plain PWM
 output (cycle mode) on its 4 channels, clocked from the 24 MHz oscillator,
@@ -33,7 +33,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  create mode 100644 drivers/pwm/pwm-sun50i-a100.c
 
 diff --git a/drivers/pwm/Kconfig b/drivers/pwm/Kconfig
-index 729776086..4d4c457fe 100644
+index 729776086879..4d4c457fe766 100644
 --- a/drivers/pwm/Kconfig
 +++ b/drivers/pwm/Kconfig
 @@ -748,6 +748,18 @@ config PWM_SUN4I
@@ -56,7 +56,7 @@ index 729776086..4d4c457fe 100644
  	tristate "Sunplus PWM support"
  	depends on ARCH_SUNPLUS || COMPILE_TEST
 diff --git a/drivers/pwm/Makefile b/drivers/pwm/Makefile
-index 5630a521a..0222ad7dc 100644
+index 5630a521a7cf..0222ad7dc4e8 100644
 --- a/drivers/pwm/Makefile
 +++ b/drivers/pwm/Makefile
 @@ -68,6 +68,7 @@ obj-$(CONFIG_PWM_STM32)		+= pwm-stm32.o
@@ -69,7 +69,7 @@ index 5630a521a..0222ad7dc 100644
  obj-$(CONFIG_PWM_TH1520)	+= pwm_th1520.o
 diff --git a/drivers/pwm/pwm-sun50i-a100.c b/drivers/pwm/pwm-sun50i-a100.c
 new file mode 100644
-index 000000000..0c0fc6f31
+index 000000000000..0c0fc6f316b6
 --- /dev/null
 +++ b/drivers/pwm/pwm-sun50i-a100.c
 @@ -0,0 +1,331 @@

@@ -1,7 +1,7 @@
-From ca8e453b8929c8dcea8b0dd861f4c7caea913b94 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 19:02:33 +0100
-Subject: [PATCH 3/3] sunxi: a133: dram: Set the NSI port priorities
+Subject: [PATCH] sunxi: a133: dram: Set the NSI port priorities
 
 Since the A133 the DRAM port arbitration is done by a separate block,
 the NSI, which nothing programmed: all masters had the same priority,
@@ -29,7 +29,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  2 files changed, 100 insertions(+)
 
 diff --git a/arch/arm/include/asm/arch-sunxi/cpu_sun50i_h6.h b/arch/arm/include/asm/arch-sunxi/cpu_sun50i_h6.h
-index 2a9b0869..7f4b7da4 100644
+index 2a9b086991c3..7f4b7da4cb51 100644
 --- a/arch/arm/include/asm/arch-sunxi/cpu_sun50i_h6.h
 +++ b/arch/arm/include/asm/arch-sunxi/cpu_sun50i_h6.h
 @@ -33,6 +33,7 @@
@@ -41,7 +41,7 @@ index 2a9b0869..7f4b7da4 100644
  
  #define SUNXI_TWI0_BASE			0x05002000
 diff --git a/arch/arm/mach-sunxi/dram_sun50i_a133.c b/arch/arm/mach-sunxi/dram_sun50i_a133.c
-index ca3e2513..e3b48833 100644
+index ca3e2513c69a..e3b488334871 100644
 --- a/arch/arm/mach-sunxi/dram_sun50i_a133.c
 +++ b/arch/arm/mach-sunxi/dram_sun50i_a133.c
 @@ -1202,6 +1202,103 @@ static const struct dram_para para = {
@@ -156,6 +156,3 @@ index ca3e2513..e3b48833 100644
 +
  	return calculate_dram_size(&config);
  }
--- 
-2.56.1
-

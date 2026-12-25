@@ -1,0 +1,341 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 16:33:28 +0100
+Subject: [PATCH] wifi: xradio: Optional GRO in the receive thread
+
+---
+ drivers/net/wireless/xradio/ap.c     |   2 +-
+ drivers/net/wireless/xradio/bh.c     | 129 +++++++++++++++++++++------
+ drivers/net/wireless/xradio/bh.h     |   2 +
+ drivers/net/wireless/xradio/rx.c     |   4 +-
+ drivers/net/wireless/xradio/sta.c    |   2 +-
+ drivers/net/wireless/xradio/wsm.c    |  10 +--
+ drivers/net/wireless/xradio/xradio.h |   5 ++
+ 7 files changed, 118 insertions(+), 36 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/ap.c b/drivers/net/wireless/xradio/ap.c
+index b7e38ce87bed..870f53dae4a9 100644
+--- a/drivers/net/wireless/xradio/ap.c
++++ b/drivers/net/wireless/xradio/ap.c
+@@ -73,7 +73,7 @@ int xradio_sta_add(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 	}
+ 	entry->status = XRADIO_LINK_HARD;
+ 	while ((skb = skb_dequeue(&entry->rx_queue)))
+-		ieee80211_rx_irqsafe(priv->hw, skb);
++		xradio_rx_to_mac(xrwl_vifpriv_to_hwpriv(priv), skb);
+ 	spin_unlock_bh(&priv->ps_state_lock);
+ 
+ #ifdef AP_AGGREGATE_FW_FIX
+diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
+index b9b1d7cd2d60..2651c693c3cb 100644
+--- a/drivers/net/wireless/xradio/bh.c
++++ b/drivers/net/wireless/xradio/bh.c
+@@ -38,6 +38,20 @@ static bool xradio_use_rx_thread;
+ module_param_named(rx_thread, xradio_use_rx_thread, bool, 0644);
+ MODULE_PARM_DESC(rx_thread, "Process received frames in a second thread (applied at probe)");
+ 
++static bool xradio_use_rx_gro;
++module_param_named(rx_gro, xradio_use_rx_gro, bool, 0644);
++MODULE_PARM_DESC(rx_gro, "Merge received TCP segments in the rx thread (needs rx_thread, applied at probe)");
++
++/* rx_kick: process the queue / the chip has no more data, pass GRO's on */
++#define XRADIO_RX_RUN	BIT(0)
++#define XRADIO_RX_FLUSH	BIT(1)
++
++static void xradio_rx_kick(struct xradio_common *hw_priv, int what)
++{
++	atomic_or(what, &hw_priv->rx_kick);
++	wake_up(&hw_priv->rx_wq);
++}
++
+ static bool xradio_bh_rt;
+ module_param_named(bh_rt, xradio_bh_rt, bool, 0644);
+ MODULE_PARM_DESC(bh_rt, "Run the bus thread with realtime priority (applied at probe)");
+@@ -58,13 +72,22 @@ int xradio_register_bh(struct xradio_common *hw_priv)
+ 	atomic_set(&hw_priv->rx_pending, 0);
+ 	init_waitqueue_head(&hw_priv->rx_wq);
+ 	init_waitqueue_head(&hw_priv->rx_idle_wq);
++	atomic_set(&hw_priv->rx_kick, 0);
++	skb_queue_head_init(&hw_priv->mac_queue);
+ 	hw_priv->rx_thread = NULL;
++	hw_priv->rx_gro = xradio_use_rx_thread && xradio_use_rx_gro;
++	if (hw_priv->rx_gro)
++		gro_init(&hw_priv->gro);
+ 	if (xradio_use_rx_thread) {
+ 		struct task_struct *rx;
+ 
+ 		rx = kthread_run(&xradio_rx_thread, hw_priv, "xradio_rx");
+ 		if (!IS_ERR(rx))
+ 			hw_priv->rx_thread = rx;
++		else if (hw_priv->rx_gro) {
++			gro_cleanup(&hw_priv->gro);
++			hw_priv->rx_gro = false;
++		}
+ 	}
+ 
+ 	hw_priv->bh_thread = kthread_run(&xradio_bh, hw_priv, XRADIO_BH_THREAD);
+@@ -97,6 +120,11 @@ void xradio_unregister_bh(struct xradio_common *hw_priv)
+ 		hw_priv->rx_thread = NULL;
+ 	}
+ 	skb_queue_purge(&hw_priv->rx_queue);
++	skb_queue_purge(&hw_priv->mac_queue);
++	if (hw_priv->rx_gro) {
++		gro_cleanup(&hw_priv->gro);
++		hw_priv->rx_gro = false;
++	}
+ #ifdef HAS_PUT_TASK_STRUCT
+ 	put_task_struct(thread);
+ #endif
+@@ -514,41 +542,78 @@ static int xradio_bh_rx_availlen(struct xradio_common *hw_priv){
+ 	return READLEN(ctrl_reg);
+ }
+ 
++/* Hand a frame to mac80211, directly from the rx thread if that uses GRO. */
++void xradio_rx_to_mac(struct xradio_common *hw_priv, struct sk_buff *skb)
++{
++	if (!hw_priv->rx_gro) {
++		ieee80211_rx_irqsafe(hw_priv->hw, skb);
++		return;
++	}
++
++	skb_queue_tail(&hw_priv->mac_queue, skb);
++	if (current != hw_priv->rx_thread)
++		xradio_rx_kick(hw_priv, XRADIO_RX_RUN | XRADIO_RX_FLUSH);
++}
++
++static void xradio_rx_mac_queue(struct xradio_common *hw_priv)
++{
++	struct sk_buff *skb, *tmp;
++	LIST_HEAD(list);
++
++	rcu_read_lock();
++	while ((skb = skb_dequeue(&hw_priv->mac_queue)))
++		ieee80211_rx_list(hw_priv->hw, NULL, skb, &list);
++	rcu_read_unlock();
++
++	list_for_each_entry_safe(skb, tmp, &list, list) {
++		skb_list_del_init(skb);
++		gro_receive_skb(&hw_priv->gro, skb);
++	}
++}
++
+ static int xradio_rx_thread(void *arg)
+ {
+ 	struct xradio_common *hw_priv = arg;
+ 	struct sk_buff *skb;
+ 	struct wsm_hdr *wsm;
++	bool stop;
++	int kick;
+ 	int n;
+ 
+-	for (;;) {
++	do {
+ 		wait_event_interruptible(hw_priv->rx_wq,
+-				!skb_queue_empty(&hw_priv->rx_queue) ||
++				atomic_read(&hw_priv->rx_kick) ||
+ 				kthread_should_stop());
+-		if (skb_queue_empty(&hw_priv->rx_queue)) {
+-			if (kthread_should_stop())
+-				break;
+-			continue;
+-		}
++		stop = kthread_should_stop();
++		kick = atomic_xchg(&hw_priv->rx_kick, 0);
+ 
+-		/* mac80211's tasklet then runs here, once per batch */
+-		local_bh_disable();
+-		for (n = 0; n < 16; n++) {
+-			skb = skb_dequeue(&hw_priv->rx_queue);
+-			if (!skb)
+-				break;
+-			wsm = (struct wsm_hdr *)skb->data;
+-			if (wsm_handle_rx(hw_priv, __le32_to_cpu(wsm->id) & 0xFFF,
+-					  wsm, &skb))
+-				dev_err(hw_priv->pdev, "rx frame not handled\n");
+-			if (skb && xradio_put_resv_skb(hw_priv, skb))
+-				xradio_put_skb(hw_priv, skb);
+-		}
+-		local_bh_enable();
+-		if (atomic_sub_and_test(n, &hw_priv->rx_pending))
+-			wake_up(&hw_priv->rx_idle_wq);
+-		cond_resched();
+-	}
++		do {
++			/* BHs stay off per batch, as mac80211 and GRO need */
++			local_bh_disable();
++			for (n = 0; n < 16; n++) {
++				skb = skb_dequeue(&hw_priv->rx_queue);
++				if (!skb)
++					break;
++				wsm = (struct wsm_hdr *)skb->data;
++				if (wsm_handle_rx(hw_priv,
++						  __le32_to_cpu(wsm->id) & 0xFFF,
++						  wsm, &skb))
++					dev_err(hw_priv->pdev,
++						"rx frame not handled\n");
++				if (skb && xradio_put_resv_skb(hw_priv, skb))
++					xradio_put_skb(hw_priv, skb);
++			}
++			if (hw_priv->rx_gro) {
++				xradio_rx_mac_queue(hw_priv);
++				if (n < 16 && (stop || (kick & XRADIO_RX_FLUSH)))
++					gro_flush_normal(&hw_priv->gro, false);
++			}
++			local_bh_enable();
++			if (n && atomic_sub_and_test(n, &hw_priv->rx_pending))
++				wake_up(&hw_priv->rx_idle_wq);
++			cond_resched();
++		} while (n == 16);
++	} while (!stop);
+ 
+ 	return 0;
+ }
+@@ -569,12 +634,17 @@ static int xradio_bh_deliver(struct xradio_common *hw_priv, int id,
+ 			atomic_inc(&hw_priv->rx_pending);
+ 			skb_queue_tail(&hw_priv->rx_queue, *skb);
+ 			*skb = NULL;
+-			wake_up(&hw_priv->rx_wq);
++			/* The end of the burst wakes it at the latest. */
++			if (skb_queue_len(&hw_priv->rx_queue) >= 8)
++				xradio_rx_kick(hw_priv, XRADIO_RX_RUN);
+ 			return 0;
+ 		}
+-		if (type != 0x0404 && type != 0x041E)
++		if (type != 0x0404 && type != 0x041E &&
++		    atomic_read(&hw_priv->rx_pending)) {
++			xradio_rx_kick(hw_priv, XRADIO_RX_RUN | XRADIO_RX_FLUSH);
+ 			wait_event(hw_priv->rx_idle_wq,
+ 				   !atomic_read(&hw_priv->rx_pending));
++		}
+ 	}
+ 
+ 	return wsm_handle_rx(hw_priv, id, (struct wsm_hdr *)(*skb)->data, skb);
+@@ -878,10 +948,15 @@ static int xradio_bh_exchange(struct xradio_common *hw_priv) {
+ 			break;
+ 		}
+ 		rxdone = xradio_bh_rx(hw_priv, &nextlen);
++		/* End of a burst: let the rx thread finish it. */
++		if (hw_priv->rx_thread && rxdone > 0 && !nextlen)
++			xradio_rx_kick(hw_priv, XRADIO_RX_RUN | XRADIO_RX_FLUSH);
+ 		if (rxdone < 0) {
+ 			break;
+ 		}
+ 	} while ((txdone > 0 || rxdone > 0) && !kthread_should_stop());
++	if (hw_priv->rx_thread && !skb_queue_empty(&hw_priv->rx_queue))
++		xradio_rx_kick(hw_priv, XRADIO_RX_RUN | XRADIO_RX_FLUSH);
+ 	return 0;
+ }
+ 
+diff --git a/drivers/net/wireless/xradio/bh.h b/drivers/net/wireless/xradio/bh.h
+index cdb7e682a0b3..160706db5839 100644
+--- a/drivers/net/wireless/xradio/bh.h
++++ b/drivers/net/wireless/xradio/bh.h
+@@ -45,4 +45,6 @@ int xradio_realloc_resv_skb(struct xradio_common *hw_priv,
+ #define WSM_CAP_MULTI_RX	0x8000
+ extern bool xradio_multi_rx;
+ 
++void xradio_rx_to_mac(struct xradio_common *hw_priv, struct sk_buff *skb);
++
+ #endif /* XRADIO_BH_H */
+diff --git a/drivers/net/wireless/xradio/rx.c b/drivers/net/wireless/xradio/rx.c
+index eaaa471cd95c..4ea69a89aea5 100644
+--- a/drivers/net/wireless/xradio/rx.c
++++ b/drivers/net/wireless/xradio/rx.c
+@@ -401,10 +401,10 @@ void xradio_rx_cb(struct xradio_vif *priv,
+ 			skb_queue_tail(&entry->rx_queue, skb);
+ 			dev_warn(priv->hw_priv->pdev, "***skb_queue_tail\n");
+ 		} else
+-			ieee80211_rx_irqsafe(priv->hw, skb);
++			xradio_rx_to_mac(xrwl_vifpriv_to_hwpriv(priv), skb);
+ 		spin_unlock_bh(&priv->ps_state_lock);
+ 	} else {
+-		ieee80211_rx_irqsafe(priv->hw, skb);
++		xradio_rx_to_mac(xrwl_vifpriv_to_hwpriv(priv), skb);
+ 	}
+ 	*skb_p = NULL;
+ 
+diff --git a/drivers/net/wireless/xradio/sta.c b/drivers/net/wireless/xradio/sta.c
+index 57086db45bb4..0ca437919d8a 100644
+--- a/drivers/net/wireless/xradio/sta.c
++++ b/drivers/net/wireless/xradio/sta.c
+@@ -1161,7 +1161,7 @@ void xradio_event_handler(struct work_struct *work)
+ 	                                                                    IEEE80211_FCTL_TODS);
+ 	                        deauth->u.deauth.reason_code = WLAN_REASON_DEAUTH_LEAVING;
+ 	                        deauth->seq_ctrl = 0;
+-	                        ieee80211_rx_irqsafe(priv->hw, skb);
++	                        xradio_rx_to_mac(xrwl_vifpriv_to_hwpriv(priv), skb);
+ 				sta_printk(XRADIO_DBG_WARN, " Inactivity Deauth Frame sent for MAC SA %pM \t and DA %pM\n", deauth->sa, deauth->da);
+ 				queue_work(priv->hw_priv->workqueue, &priv->set_tim_work);
+ 				break;
+diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
+index af6e1eb53358..4e34b2cd83aa 100644
+--- a/drivers/net/wireless/xradio/wsm.c
++++ b/drivers/net/wireless/xradio/wsm.c
+@@ -1407,7 +1407,7 @@ void wms_send_deauth_to_self(struct xradio_common *hw_priv, struct xradio_vif *p
+ 				memcpy(deauth->bssid, priv->vif->addr, ETH_ALEN);
+ 				deauth->seq_ctrl = 0;
+ 				deauth->u.deauth.reason_code = WLAN_REASON_DEAUTH_LEAVING;
+-				ieee80211_rx_irqsafe(priv->hw, skb);
++				xradio_rx_to_mac(xrwl_vifpriv_to_hwpriv(priv), skb);
+ 			}
+ 		}
+ 	} else if (priv->join_status == XRADIO_JOIN_STATUS_STA) {
+@@ -1429,7 +1429,7 @@ void wms_send_deauth_to_self(struct xradio_common *hw_priv, struct xradio_vif *p
+ 		memcpy(deauth->bssid, priv->join_bssid, ETH_ALEN);
+ 		deauth->seq_ctrl = 0;
+ 		deauth->u.deauth.reason_code = WLAN_REASON_DEAUTH_LEAVING;
+-		ieee80211_rx_irqsafe(priv->hw, skb);
++		xradio_rx_to_mac(xrwl_vifpriv_to_hwpriv(priv), skb);
+ 	}
+ }
+ 
+@@ -1459,7 +1459,7 @@ void wms_send_disassoc_to_self(struct xradio_common *hw_priv, struct xradio_vif
+ 				memcpy(disassoc->bssid, priv->vif->addr, ETH_ALEN);
+ 				disassoc->seq_ctrl = 0;
+ 				disassoc->u.disassoc.reason_code = WLAN_REASON_DISASSOC_STA_HAS_LEFT;
+-				ieee80211_rx_irqsafe(priv->hw, skb);
++				xradio_rx_to_mac(xrwl_vifpriv_to_hwpriv(priv), skb);
+ 			}
+ 		}
+ 	} else if (priv->join_status == XRADIO_JOIN_STATUS_STA) {
+@@ -1481,7 +1481,7 @@ void wms_send_disassoc_to_self(struct xradio_common *hw_priv, struct xradio_vif
+ 		memcpy(disassoc->bssid, priv->join_bssid, ETH_ALEN);
+ 		disassoc->seq_ctrl = 0;
+ 		disassoc->u.disassoc.reason_code = WLAN_REASON_DISASSOC_DUE_TO_INACTIVITY;
+-		ieee80211_rx_irqsafe(priv->hw, skb);
++		xradio_rx_to_mac(xrwl_vifpriv_to_hwpriv(priv), skb);
+ 	}
+ }
+ 
+@@ -2488,7 +2488,7 @@ int wsm_handle_rx(struct xradio_common *hw_priv, int id,
+ 					if (!hw_priv->beacon_bkp)
+ 						hw_priv->beacon_bkp = \
+ 						skb_copy(hw_priv->beacon, GFP_ATOMIC);
+-					ieee80211_rx_irqsafe(hw_priv->hw, hw_priv->beacon);
++					xradio_rx_to_mac(hw_priv, hw_priv->beacon);
+ 					hw_priv->beacon = hw_priv->beacon_bkp;
+ 
+ 					hw_priv->beacon_bkp = NULL;
+diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
+index 4704f3d1484d..0bd2f8a25382 100644
+--- a/drivers/net/wireless/xradio/xradio.h
++++ b/drivers/net/wireless/xradio/xradio.h
+@@ -19,6 +19,7 @@
+ #include <linux/sched.h>
+ #include <linux/atomic.h>
+ #include <net/mac80211.h>
++#include <net/gro.h>
+ 
+ //Macroses for Driver parameters.
+ #define XRWL_MAX_QUEUE_SZ    (128)
+@@ -226,6 +227,10 @@ struct xradio_common {
+ 	struct task_struct		*rx_thread;
+ 	struct sk_buff_head		rx_queue;
+ 	atomic_t			rx_pending;
++	atomic_t			rx_kick;	/* XRADIO_RX_* */
++	bool				rx_gro;
++	struct gro_node			gro;
++	struct sk_buff_head		mac_queue;	/* for mac80211, if rx_gro */
+ 	wait_queue_head_t		rx_wq;
+ 	wait_queue_head_t		rx_idle_wq;
+ 	struct dentry			*debugfs_dir;

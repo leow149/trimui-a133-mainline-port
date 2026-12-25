@@ -1,7 +1,7 @@
-From bad774c18de7f6b9d4a4ab517fdfb92b7f12ae89 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 20:13:10 +0100
-Subject: [PATCH 050/100] mfd: axp20x: Add the AXP717 VBUS OTG control register
+Subject: [PATCH] mfd: axp20x: Add the AXP717 VBUS OTG control register
 
 Register 0x13 of the AXP717 holds the switch that routes the boost
 converter's output to the VBUS pin (bit 0). Define it and make it
@@ -15,7 +15,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  2 files changed, 2 insertions(+)
 
 diff --git a/drivers/mfd/axp20x.c b/drivers/mfd/axp20x.c
-index 50df66de2..78375cb8f 100644
+index 50df66de24e0..78375cb8f185 100644
 --- a/drivers/mfd/axp20x.c
 +++ b/drivers/mfd/axp20x.c
 @@ -220,6 +220,7 @@ static const struct regmap_access_table axp313a_volatile_table = {
@@ -27,7 +27,7 @@ index 50df66de2..78375cb8f 100644
  	regmap_reg_range(AXP717_VSYS_V_POWEROFF, AXP717_VSYS_V_POWEROFF),
  	regmap_reg_range(AXP717_IRQ0_EN, AXP717_IRQ4_EN),
 diff --git a/include/linux/mfd/axp20x.h b/include/linux/mfd/axp20x.h
-index b352661d9..13b3d7dbe 100644
+index b352661d99a1..13b3d7dbee6e 100644
 --- a/include/linux/mfd/axp20x.h
 +++ b/include/linux/mfd/axp20x.h
 @@ -121,6 +121,7 @@ enum axp20x_variants {

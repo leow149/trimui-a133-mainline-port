@@ -1,8 +1,7 @@
-From b20af0f2c97706bf4393bd4af8b7b4c578589c00 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 00:21:23 +0100
-Subject: [PATCH 018/100] dt-bindings: pwm: Add the Allwinner A100 PWM
- controller
+Subject: [PATCH] dt-bindings: pwm: Add the Allwinner A100 PWM controller
 
 Add a binding for the PWM controller of the Allwinner A100/A133
 (sun50iw10): 4 channels in 2 pairs, with the register layout of the D1/T113
@@ -20,7 +19,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
 
 diff --git a/Documentation/devicetree/bindings/pwm/allwinner,sun50i-a100-pwm.yaml b/Documentation/devicetree/bindings/pwm/allwinner,sun50i-a100-pwm.yaml
 new file mode 100644
-index 000000000..c88d40398
+index 000000000000..c88d403985dc
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/pwm/allwinner,sun50i-a100-pwm.yaml
 @@ -0,0 +1,69 @@

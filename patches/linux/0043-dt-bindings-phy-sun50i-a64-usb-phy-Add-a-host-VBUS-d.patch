@@ -1,8 +1,7 @@
-From 1e9ddfbc69c2ab3c607efbf8cf35f352d9378d9f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 19:14:12 +0100
-Subject: [PATCH 043/100] dt-bindings: phy: sun50i-a64-usb-phy: Add a host VBUS
- delay
+Subject: [PATCH] dt-bindings: phy: sun50i-a64-usb-phy: Add a host VBUS delay
 
 On some boards the USB OTG ID pin is not wired to a micro-AB receptacle
 but derived from the USB-C CC lines. It then also reports host mode when a
@@ -20,7 +19,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 9 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/phy/allwinner,sun50i-a64-usb-phy.yaml b/Documentation/devicetree/bindings/phy/allwinner,sun50i-a64-usb-phy.yaml
-index 5103eef0d..93ecaf3cb 100644
+index 5103eef0d97e..93ecaf3cbbb7 100644
 --- a/Documentation/devicetree/bindings/phy/allwinner,sun50i-a64-usb-phy.yaml
 +++ b/Documentation/devicetree/bindings/phy/allwinner,sun50i-a64-usb-phy.yaml
 @@ -67,6 +67,15 @@ properties:

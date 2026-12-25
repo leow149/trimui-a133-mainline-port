@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 13:37:37 +0100
+Subject: [PATCH] arm64: dts: allwinner: a133: trimui-smartpro: Raise the
+ thermal limits
+
+The A133 datasheet recommends a junction temperature of up to 110 degrees, with
+an absolute maximum of 125. Start throttling at 90 instead of 80 degrees, which
+leaves room for the sensor accuracy of 3 to 5 degrees and for overshoot. Keep
+the critical trip points at 110 degrees, as in the stock firmware.
+---
+ .../dts/allwinner/sun50i-a133-trimui-smartpro.dts     | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+index 826d5d5745fc..ae52e75007b0 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+@@ -145,13 +145,13 @@ thermal-zones {
+ 		cpu-thermal {
+ 			trips {
+ 				cpu_hot: cpu-hot {
+-					temperature = <88000>;
++					temperature = <97000>;
+ 					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+ 
+ 				cpu_very_hot: cpu-very-hot {
+-					temperature = <95000>;
++					temperature = <103000>;
+ 					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+@@ -187,7 +187,7 @@ gpu-thermal {
+ 
+ 			trips {
+ 				gpu_hot: gpu-hot {
+-					temperature = <88000>;
++					temperature = <97000>;
+ 					hysteresis = <2000>;
+ 					type = "passive";
+ 				};
+@@ -223,6 +223,11 @@ &codec {
+ 	status = "okay";
+ };
+ 
++/* The datasheet allows a junction temperature of up to 110 degrees */
++&cpu_alert {
++	temperature = <90000>;
++};
++
+ &cpu0 {
+ 	cpu-supply = <&reg_vdd_cpu>;
+ };

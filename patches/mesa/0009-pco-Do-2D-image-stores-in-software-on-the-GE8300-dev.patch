@@ -1,36 +1,39 @@
-From d2c0f8fcf549ff886bb24e4a571fa9f05bc52bb9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 14:30:00 +0100
-Subject: [PATCH 06/10] pco: Do 2D RGBA8 and 32-bit-per-channel image stores in
- software
+Subject: [PATCH] pco: Do 2D image stores in software on the GE8300
+ (device-local workaround)
 
-On the GE8300 (BVNC 22.102.54.38) the TPU write path (smp.wrt) only lands
-texel (0, 0): every imageStore() at another coordinate is silently
-dropped. RetroArch converts RGB565 frames to RGBA8 with a compute shader
-that does exactly that, so the game picture stayed black. On that core, do
-what the image atomics already do: twiddle the coordinates in software and
-write the texel with a bounds-checked global store, followed by a DMA flush
-so TPU reads of the image see it. Covered: 2D, non-MSAA, identity-swizzle
-RGBA8 and 32-bit-per-channel formats; anything else still uses the TPU.
-Other cores are not affected.
+Device-local workaround, keyed on the GE8300 BVNC (22.102.54.38); not
+meant for upstream in this form.
 
-Out-of-range coordinates and array layers are discarded (robust image
-access). The address is the one of the image's first mip level, so stores
-to another level (view base level or lod not 0) are dropped instead of
-corrupting level 0; BGRA8 storage images still take the TPU path.
+On the GE8300 the TPU write path (smp.wrt) only lands texel (0, 0):
+every imageStore() at another coordinate is silently dropped. The root
+cause is not known: it may be a hardware erratum (no BRN is known to
+us) or a driver bug in the smp.wrt coordinate or texture state encoding
+for this core. RetroArch converts RGB565 frames to RGBA8 with a compute
+shader that does exactly that, so the game picture stayed black.
 
-Tested: an earlier version without the TEXTYPE dispatch with
-tools/gpu/vklinear (compute mode) at 240x160, 256x224, 320x240, 241x161,
-and RetroArch (Vulkan) with mGBA, which shows the game; vkmark unchanged.
-This version: tools/gpu/vkstore (a compute pipeline with 2D and 2D-array
-rgba8 imageStore) compiles on the noop DRM shim with the GE8300 BVNC;
-without the in-place lowering of the TPU branch it crashed the compiler.
-Details: docs/pvr-linear-texture.md.
+On that core, do what the image atomics already do: twiddle the
+coordinates in software and write the texel with a bounds-checked
+global store, followed by a DMA flush so that TPU reads of the image
+see it. Covered: 2D, non-MSAA, identity-swizzle RGBA8 and
+32-bit-per-channel formats; anything else still uses the TPU.
 
 The software path is only taken at run time for twiddled 2D images
 (texture state TEXTYPE_2D): linear images (e.g. legacy scanout WSI
-images) and 3D twiddled ones take the TPU store, which is lowered in place
-in the else branch of that run-time check.
+images) and 3D twiddled ones take the TPU store, which is lowered in
+place in the else branch of that run-time check. Out-of-range
+coordinates and array layers are discarded (robust image access). The
+address is the one of the image's first mip level, so stores to
+another level (view base level or lod not 0) are dropped instead of
+corrupting level 0; BGRA8 storage images still take the TPU path.
+
+Tested on the GE8300: RetroArch (Vulkan) with mGBA shows the game,
+vkmark is unchanged.
+
+For upstream this needs the root cause: if it is an erratum, a BRN in
+the device info tables, gated on PVR_HAS_QUIRK() instead of the BVNC.
 
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
@@ -40,7 +43,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  2 files changed, 154 insertions(+)
 
 diff --git a/src/imagination/pco/pco_nir_tex.c b/src/imagination/pco/pco_nir_tex.c
-index 19addc4a745..c000fcde446 100644
+index 19addc4a7459..c000fcde4463 100644
 --- a/src/imagination/pco/pco_nir_tex.c
 +++ b/src/imagination/pco/pco_nir_tex.c
 @@ -1380,6 +1380,145 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, void *cb_data)
@@ -200,7 +203,7 @@ index 19addc4a745..c000fcde446 100644
     return true;
  }
 diff --git a/src/imagination/pco/usclib/tex.cl b/src/imagination/pco/usclib/tex.cl
-index 58ada4d0b4e..e3f74cf9a01 100644
+index 58ada4d0b4ed..e3f74cf9a015 100644
 --- a/src/imagination/pco/usclib/tex.cl
 +++ b/src/imagination/pco/usclib/tex.cl
 @@ -93,6 +93,18 @@ usclib_tex_state_size(uint4 tex_state, uint num_comps, enum glsl_sampler_dim dim

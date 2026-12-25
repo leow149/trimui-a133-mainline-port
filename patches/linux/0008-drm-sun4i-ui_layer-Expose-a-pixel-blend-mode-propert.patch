@@ -1,8 +1,7 @@
-From f1792c97ee844c3ebd1296e6efb5f712d7594d97 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 00:21:27 +0100
-Subject: [PATCH 008/100] drm/sun4i: ui_layer: Expose a pixel blend mode
- property
+Subject: [PATCH] drm/sun4i: ui_layer: Expose a pixel blend mode property
 
 The UI planes advertise formats with alpha but had no pixel blend mode
 property, so DRM assumed premultiplied alpha, which the blender is never
@@ -21,7 +20,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 12 insertions(+)
 
 diff --git a/drivers/gpu/drm/sun4i/sun8i_ui_layer.c b/drivers/gpu/drm/sun4i/sun8i_ui_layer.c
-index 00756ab78..36db63277 100644
+index 00756ab78b4e..36db63277eae 100644
 --- a/drivers/gpu/drm/sun4i/sun8i_ui_layer.c
 +++ b/drivers/gpu/drm/sun4i/sun8i_ui_layer.c
 @@ -283,6 +283,18 @@ struct sun8i_layer *sun8i_ui_layer_init_one(struct drm_device *drm,

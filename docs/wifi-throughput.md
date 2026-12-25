@@ -1,5 +1,36 @@
 # XR829 Wi-Fi throughput (2026-11-07)
 
+> **Current state (2026-12-25):** WPA3 is fixed and faster than WPA2 was. The sections below are the
+> history; patch numbers and "open" points in them are from their date.
+
+## WPA3 A-MPDU and driver throughput (2026-12-25)
+
+TCP over WPA3 (SAE, MFP), 40 MHz AP, Mbit/s:
+
+| | receive | send |
+|---|---|---|
+| Before | 21-23 | 24-25 |
+| Patched firmware (A-MPDU) | 56 | 58 |
+| + driver patches 0112, 0114, 0115 | 79-85 | 64-70 |
+
+- **Root cause:** the firmware (52.73) handles ADDBA/DELBA itself, but looks for the action category
+  directly behind the 802.11 header. With MFP the CCMP header is in between, so it never recognised
+  them, and it sent its own unprotected. No block ack session, no A-MPDU.
+- **Firmware patch** (`tools/wifi/`): finds the category in protected frames, and sends its own through the
+  crypto engine. The driver detects the patch by a marker in the file (`0116`); with the original firmware
+  it doesn't offer A-MPDU on MFP links, as before.
+- **Driver:** the bus was only about half busy, the rest was one thread doing everything in turn. Now
+  `rx_thread` hands frames to mac80211 in a second thread, with GRO (`rx_gro`); the bus thread runs
+  with realtime priority (`bh_rt`) and sends up to 16 frames per receive check (`tx_burst`).
+- **"missed interrupt":** the port L pins sampled interrupts at 32 kHz; `input-debounce = <1>` (`0109`).
+- **SDIO:** 50 MHz, 4 bit is the limit. The card reports no UHS modes, 60 MHz brings nothing and 75 MHz
+  hangs the chip.
+- **Limit now:** air time. UDP reaches 85-87 Mbit/s receive and 83-84 send with 26-28 % channel load
+  from other traffic.
+- **Tests:** 10 minutes in both directions with checksums, reconnects, suspend while sending, restarts.
+  Not tested: other access points, use over many hours.
+- Sending while receiving at full speed is slower (about 19 + 65 Mbit/s).
+
 Setup: iperf3 to the wired laptop (192.168.1.132), 2.4 GHz ch1, 20 MHz, MCS7, -36 dBm.
 
 ## Bottleneck

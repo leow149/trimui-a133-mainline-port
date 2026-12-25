@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 13:42:32 +0100
+Subject: [PATCH] mfd: axp20x: Restart the system through the AXP717
+
+A reset of the SoC alone doesn't reset the other chips on the board. An SD card
+stays in 1.8 V signaling mode if its supply can't be switched off, and the boot
+ROM may then not be able to read it. An external CPU regulator keeps its
+voltage, which may be too low for the frequency the next kernel starts with.
+
+The PMIC can restart the system with a power cycle of its rails. Use this, with
+a higher priority than the PSCI reset, which remains as the fallback.
+---
+ drivers/mfd/axp20x.c       | 23 +++++++++++++++++++++++
+ include/linux/mfd/axp20x.h |  1 +
+ 2 files changed, 24 insertions(+)
+
+diff --git a/drivers/mfd/axp20x.c b/drivers/mfd/axp20x.c
+index 78375cb8f185..358d11be5b99 100644
+--- a/drivers/mfd/axp20x.c
++++ b/drivers/mfd/axp20x.c
+@@ -29,6 +29,7 @@
+ #include <linux/regulator/consumer.h>
+ 
+ #define AXP20X_OFF	BIT(7)
++#define AXP717_RESTART	BIT(1)
+ 
+ #define AXP806_REG_ADDR_EXT_ADDR_MASTER_MODE	0
+ #define AXP806_REG_ADDR_EXT_ADDR_SLAVE_MODE	BIT(4)
+@@ -223,6 +224,7 @@ static const struct regmap_range axp717_writeable_ranges[] = {
+ 	regmap_reg_range(AXP717_VBUS_OTG_CONTROL, AXP717_VBUS_OTG_CONTROL),
+ 	regmap_reg_range(AXP717_MIN_SYS_V_CONTROL, AXP717_BOOST_CONTROL),
+ 	regmap_reg_range(AXP717_VSYS_V_POWEROFF, AXP717_VSYS_V_POWEROFF),
++	regmap_reg_range(AXP717_SOFT_POWEROFF, AXP717_SOFT_POWEROFF),
+ 	regmap_reg_range(AXP717_IRQ0_EN, AXP717_IRQ4_EN),
+ 	regmap_reg_range(AXP717_IRQ0_STATE, AXP717_IRQ4_STATE),
+ 	regmap_reg_range(AXP717_TS_PIN_CFG, AXP717_TS_PIN_CFG),
+@@ -1239,6 +1241,22 @@ static const struct mfd_cell axp_regulator_only_cells[] = {
+ 	MFD_CELL_BASIC("axp20x-regulator", NULL, NULL, 0, 1),
+ };
+ 
++/*
++ * Power cycle all the rails, as a reset of the SoC alone leaves other chips in
++ * the state the kernel put them in, like an SD card in 1.8 V signaling mode.
++ */
++static int axp717_restart(struct sys_off_data *data)
++{
++	struct axp20x_dev *axp20x = data->cb_data;
++
++	regmap_set_bits(axp20x->regmap, AXP717_SOFT_POWEROFF, AXP717_RESTART);
++
++	/* If this didn't work, let the next handler try */
++	mdelay(500);
++
++	return NOTIFY_DONE;
++}
++
+ static int axp20x_power_off(struct sys_off_data *data)
+ {
+ 	struct axp20x_dev *axp20x = data->cb_data;
+@@ -1462,6 +1480,11 @@ int axp20x_device_probe(struct axp20x_dev *axp20x)
+ 	if (axp20x->variant != AXP288_ID)
+ 		devm_register_power_off_handler(axp20x->dev, axp20x_power_off, axp20x);
+ 
++	if (axp20x->variant == AXP717_ID)
++		devm_register_sys_off_handler(axp20x->dev, SYS_OFF_MODE_RESTART,
++					      SYS_OFF_PRIO_HIGH, axp717_restart,
++					      axp20x);
++
+ 	dev_info(axp20x->dev, "AXP20X driver loaded\n");
+ 
+ 	return 0;
+diff --git a/include/linux/mfd/axp20x.h b/include/linux/mfd/axp20x.h
+index 13b3d7dbee6e..a7ffd4cb6704 100644
+--- a/include/linux/mfd/axp20x.h
++++ b/include/linux/mfd/axp20x.h
+@@ -128,6 +128,7 @@ enum axp20x_variants {
+ #define AXP717_MODULE_EN_CONTROL_2	0x19
+ #define AXP717_BOOST_CONTROL		0x1e
+ #define AXP717_VSYS_V_POWEROFF		0x24
++#define AXP717_SOFT_POWEROFF		0x27
+ #define AXP717_IRQ0_EN			0x40
+ #define AXP717_IRQ1_EN			0x41
+ #define AXP717_IRQ2_EN			0x42

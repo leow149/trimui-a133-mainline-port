@@ -1,7 +1,7 @@
-From a517528258c58dbce84447331017de887f49713d Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 19:19:00 +0100
-Subject: [PATCH 100/100] MAINTAINERS: Add an entry for the xradio driver
+Subject: [PATCH] MAINTAINERS: Add an entry for the xradio driver
 
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
@@ -10,7 +10,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 7 insertions(+)
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index fa4fb256d..8e7fbc805 100644
+index fa4fb256d0c5..8e7fbc805163 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
 @@ -30078,6 +30078,13 @@ S:	Supported

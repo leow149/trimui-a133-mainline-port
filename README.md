@@ -4,27 +4,28 @@ Mainline Linux, U-Boot and Trusted Firmware for the **TrimUI Smart Pro** handhel
 Allwinner **A133 Plus**). No vendor kernel or vendor boot loader: upstream code plus a series of
 board and SoC patches, kept small and in upstream style so it can be submitted.
 
-The device: 4x Cortex-A53 at up to 1.46 GHz, 1 GB RAM, a 720x1280 MIPI DSI panel mounted in
+The device: 4x Cortex-A53 at up to 1.8 GHz, 1 GB RAM, a 720x1280 MIPI DSI panel mounted in
 landscape, PowerVR GE8300 GPU, Allwinner Cedar video engine, AXP717 PMIC, XR829 Wi-Fi/Bluetooth,
 two analog sticks, RGB LEDs, two USB-C ports.
 
 ## Status
 
-Not submitted upstream yet.
+Not submitted upstream yet. A ROCKNIX image for the device is built from the same patches in the
+[`a133` branch of a ROCKNIX fork](https://github.com/leow149/distribution/tree/a133).
 
 | Area | Status |
 |---|---|
 | Boot | ✅ Mainline U-Boot + TF-A, blob-free boot chain, DRAM at the stock timings |
 | Display | ✅ MIPI DSI panel (ER68576, detected by its panel ID; other IDs get the OTM1289A init), backlight, console rotated to landscape |
 | GPU | ✅ PowerVR GE8300 at 696 MHz: Vulkan (Mesa, patched), OpenGL 3.2 / OpenGL ES 3.1 through Zink. vkmark 265; RetroArch (mgba, gambatte, fceumm) at full rate under the cage compositor in Vulkan and OpenGL mode. PPSSPP's Qt frontend doesn't start (it requires desktop OpenGL 4.6) |
-| Video decoding | ✅ H.264 and H.265 (bit-exact, up to 4K), MPEG-2; behind the IOMMU, zero-copy to the display |
+| Video decoding | ✅ H.264 and 8-bit H.265 (bit-exact, up to 4K), MPEG-2; behind the IOMMU, zero-copy to the display. The video engine can't decode 10-bit H.265 |
 | Input | ✅ Buttons and both sticks (two UART microcontrollers) as one gamepad, power and volume keys, slider switch |
-| Wi-Fi | ✅ XR829, 2.4 GHz, HT40 + short GI: ~35-39 Mbit/s receive, ~30-32 Mbit/s send (iperf3, 40 MHz AP); stable MAC address. Station, access point (hotspot, `rootfs/root/ap-up.sh`) and station + AP at the same time. WPA2 recommended: WPA3 (SAE) works but is slow (management frame protection in the firmware), see docs/wifi-throughput.md |
+| Wi-Fi | ✅ XR829, 2.4 GHz, HT40 + short GI, WPA2 and WPA3. TCP over WPA3: 79-85 Mbit/s receive, 64-70 Mbit/s send (ROCKNIX, 40 MHz AP). Fast WPA3 needs a small firmware patch, see [Building](#building) and docs/wifi-throughput.md. Stable MAC address. Station, access point (hotspot, `rootfs/root/ap-up.sh`) and station + AP at the same time |
 | Bluetooth | ✅ XR829 (H4 on UART1): firmware loaded at boot by a userspace uploader, classic and LE scanning work; stable BD address. Works alongside Wi-Fi at normal scan duty cycles (see docs/wifi-bt-coexistence.md) |
 | Audio | ✅ Stereo speakers and headphones, jack detection mutes the speakers |
-| Power | ✅ Battery level and charging (AXP717): 2.5 A input limit, 1.92 A charge current, battery current reading. No USB-PD or Type-C negotiation: the board has no PD chip and the PMIC's CC pins aren't connected (docs/axp717-typec-bc-re.md). CPU frequency scaling 408-1464 MHz, thermal throttling (CPU trips at 80, 88 and 95 °C; GPU at 88 °C, critical at 110 °C), suspend (s2idle) |
+| Power | ✅ Battery level and charging (AXP717): 2.5 A input limit, 1.92 A charge current, battery current reading. No USB-PD or Type-C negotiation: the board has no PD chip and the PMIC's CC pins aren't connected (docs/axp717-typec-bc-re.md). CPU frequency scaling up to 1.8 GHz (A133P), thermal throttling (CPU trips at 90, 97 and 103 °C, critical at 110 °C), see docs/cpu-power-sd.md, suspend (s2idle) |
 | USB | ✅ Data port: OTG by ID pin. Device mode with DMA (NCM network: ~310 Mbit/s to the host, ~155 from it, survives suspend); host mode with 5 V VBUS from the AXP717 (bus-powered hubs, sticks ~33 MB/s, Ethernet adapters), switched by the ID pin; no back-feed into a USB-C charger (docs/usb-otg.md). Second port: host only |
-| Other | ✅ SD card, eMMC, RTC, RGB LEDs (23), UART console, reboot, hardware watchdog |
+| Other | ✅ SD card (UHS-I SDR104: 63 MB/s read, 45 MB/s write), eMMC, RTC, RGB LEDs (23), UART console, reboot, hardware watchdog |
 | Not working yet | ❌ video encoding. GPU frequency scaling isn't implemented (the GPU runs at a fixed 696 MHz). VP9 hardware decode is not possible: the A133 has no Hantro G2 (see docs/vp9-bringup.md); VP9 decodes in software. |
 
 Suspend (s2idle) re-tested 2026-11-07 with the GPU, video engine and WiFi active (the xradio and sunxi watchdog suspend patches fixed a resume hang in the XR829 driver and a watchdog reset). Wake by RTC alarm and by the power, volume up and volume down keys is verified. The USB gadget re-enumerates after resume (musb "Preserve the session" patch) and the GPU survives suspend (powervr "system sleep PM ops" patch).
@@ -35,10 +36,10 @@ Suspend (s2idle) re-tested 2026-11-07 with the GPU, video engine and WiFi active
 
 ```
 patches/
-  linux/         Kernel series (94 patches) and defconfig
-  u-boot/        Board support, DRAM arbiter priorities, Wi-Fi MAC alias (3 patches)
+  linux/         Kernel series (117 patches) and defconfig
+  u-boot/        Board support, DRAM arbiter priorities, Wi-Fi MAC alias, PMIC recovery (4 patches)
   tf-a/          Watchdog fix for system reset (1 patch)
-  mesa/          PowerVR Vulkan driver fixes (9 patches) and build_mesa.sh
+  mesa/          PowerVR Vulkan driver fixes (25 patches) and build_mesa.sh
 rootfs/          Files installed on the device
   etc/inittab           busybox init: mounts, watchdog, the scripts below, serial shell
   etc/usb-net.sh        USB network gadget (10.55.0.2) and SSH server at boot
@@ -65,9 +66,9 @@ Cross compiler: `aarch64-linux-gnu-`.
 ### Linux
 
 ```sh
-git clone https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
+git clone https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
 cd linux
-git checkout 26260251022fbc2f248a3d747a9b2b961b18d2d8
+git checkout v7.3.4
 git am /path/to/repo/patches/linux/*.patch
 cp /path/to/repo/patches/linux/trimui-a133-smartpro_defconfig arch/arm64/configs/
 ```
@@ -79,6 +80,8 @@ The config builds the GPU and Wi-Fi firmware into the kernel, from `firmware/` i
   branch `powervr`.
 - `firmware/xr829/boot_xr829.bin`, `fw_xr829.bin` and `sdd_xr829.bin` from `/lib/firmware` of
   the stock firmware. They aren't redistributable, so take them from your own device.
+  `tools/wifi/patch-xr829-mfp-ba.py firmware/xr829/fw_xr829.bin` adds block ack for WPA3 links;
+  without it, WPA3 works but is slow. It only accepts firmware version 52.73.
 
 ```sh
 make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- trimui-a133-smartpro_defconfig
@@ -169,6 +172,8 @@ conformant Vulkan implementation yet.
 | `tools/push_kernel.sh` | Installs kernel/DTB on the device's SD card over the USB network (UART as fallback) |
 | `tools/uboot_test_boot.py` | Boots a test kernel/DTB once from U-Boot over the UART; the next reboot uses the default again |
 | `tools/uart_session.py`, `uart_push.py` | Holds the UART console open behind a FIFO; md5-verified transfers over it |
+| `tools/sync_patches.sh` | Exports `patches/` from the source trees, here and into the ROCKNIX fork; `--check` reports differences |
+| `tools/wifi/` | Patch for the XR829 firmware: block ack with management frame protection (script and source) |
 | `tools/reboot_loop.sh` | Reboot reliability test |
 | `tools/padview/` | Framebuffer gamepad viewer |
 | `tools/rainbow.sh` | Colour cycle on the stick and logo LEDs |
@@ -208,5 +213,5 @@ BSD-3-Clause for TF-A, MIT for Mesa. Everything else in this repo is GPL-2.0-or-
 This builds on the work of the linux-sunxi community, in particular the `sun4i` DRM driver
 family, the `sunxi-ng` clock drivers and Cedrus, on Imagination's open-source `powervr` kernel
 driver and Mesa PowerVR driver, on fifteenhex's [xradio](https://github.com/fifteenhex/xradio) driver for the XR819 (imported in
-`0042` and extended for the XR829), and on Paul Kocialkowski's U-Boot series for the A133 NSI arbiter,
+`0086` and extended for the XR829), and on Paul Kocialkowski's U-Boot series for the A133 NSI arbiter,
 which `patches/u-boot/0003` ports.

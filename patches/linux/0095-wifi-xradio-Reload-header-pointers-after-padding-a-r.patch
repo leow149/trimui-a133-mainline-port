@@ -1,7 +1,7 @@
-From ff83cf6482b1ede26bd5df19219b09472bf24ec3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sat, 21 Nov 2026 21:15:21 +0100
-Subject: [PATCH 095/100] wifi: xradio: Reload header pointers after padding a
+Subject: [PATCH] wifi: xradio: Reload header pointers after padding a
  reallocated skb
 
 xradio_tx_h_skb_pad() pads the frame with skb_padto(). For a frame without
@@ -31,7 +31,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 32 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/tx.c b/drivers/net/wireless/xradio/tx.c
-index fa740cb94..90578e00a 100644
+index fa740cb9450a..90578e00a31a 100644
 --- a/drivers/net/wireless/xradio/tx.c
 +++ b/drivers/net/wireless/xradio/tx.c
 @@ -882,18 +882,41 @@ xradio_tx_h_ht40(struct xradio_common *hw_priv, struct xradio_txinfo *t,

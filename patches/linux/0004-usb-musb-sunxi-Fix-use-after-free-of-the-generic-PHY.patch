@@ -1,8 +1,8 @@
-From 5a41e33229ea58110400c37eb3dde681f2ffd256 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 00:43:16 +0100
-Subject: [PATCH 004/100] usb: musb: sunxi: Fix use-after-free of the generic
- PHY on unbind
+Subject: [PATCH] usb: musb: sunxi: Fix use-after-free of the generic PHY on
+ unbind
 
 probe() registers a generic usb_phy device and then takes a devres-managed
 reference to it with devm_usb_get_phy(). remove() unregistered the generic
@@ -29,7 +29,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 18 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index a6bd3e968..11c5ac2e1 100644
+index a6bd3e968cc7..11c5ac2e1a17 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
 @@ -674,6 +674,11 @@ static const struct musb_hdrc_config sunxi_musb_hdrc_config_4eps = {

@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 15:28:44 +0100
+Subject: [PATCH] wifi: xradio: Allow sending several frames per rx check
+
+---
+ drivers/net/wireless/xradio/bh.c | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
+index d50c44393cca..83d6f7ae3f44 100644
+--- a/drivers/net/wireless/xradio/bh.c
++++ b/drivers/net/wireless/xradio/bh.c
+@@ -696,10 +696,15 @@ static int xradio_bh_tx(struct xradio_common *hw_priv){
+ 		return 0;
+ }
+ 
++static int xradio_tx_burst = 1;
++module_param_named(tx_burst, xradio_tx_burst, int, 0644);
++MODULE_PARM_DESC(tx_burst, "Frames to send between two checks for received data (1-16)");
++
+ static int xradio_bh_exchange(struct xradio_common *hw_priv) {
+ 	int rxdone;
+ 	int txdone;
+ 	u16 nextlen = 0;
++	int n;
+ 
+ 	/* query stuck frames in firmware. */
+ 	if (atomic_xchg(&hw_priv->query_cnt, 0)) {
+@@ -710,7 +715,14 @@ static int xradio_bh_exchange(struct xradio_common *hw_priv) {
+ 	/* keep doing tx and rx until they both stop or we are told
+ 	 * to terminate */
+ 	do {
+-		txdone = xradio_bh_tx(hw_priv);
++		/*
++		 * Without a known pending rx frame each round costs a control
++		 * register read, so send several frames per round then.
++		 */
++		n = nextlen ? 1 : clamp(READ_ONCE(xradio_tx_burst), 1, 16);
++		do {
++			txdone = xradio_bh_tx(hw_priv);
++		} while (txdone > 0 && --n > 0);
+ 		if (txdone < 0) {
+ 			break;
+ 		}

@@ -1,8 +1,7 @@
-From 7eb137a31e585d17fbdc27be0fbbc96ae234d199 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 00:21:29 +0100
-Subject: [PATCH 028/100] serial: 8250_dw: Configure Allwinner A100 UARTs while
- busy
+Subject: [PATCH] serial: 8250_dw: Configure Allwinner A100 UARTs while busy
 
 LCR/DLL/DLH writes are ignored while a DesignWare UART is busy. The
 driver's workaround (loopback, then wait for BUSY to clear) does not work
@@ -32,7 +31,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 114 insertions(+)
 
 diff --git a/drivers/tty/serial/8250/8250_dw.c b/drivers/tty/serial/8250/8250_dw.c
-index 51d026f20..d7096326b 100644
+index 51d026f20825..d7096326b2ee 100644
 --- a/drivers/tty/serial/8250/8250_dw.c
 +++ b/drivers/tty/serial/8250/8250_dw.c
 @@ -16,6 +16,7 @@

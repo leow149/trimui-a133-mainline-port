@@ -1,0 +1,299 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 12:30:59 +0100
+Subject: [PATCH] cpufreq: sun50i: Add the A133P frequencies
+
+The A133P is a faster variant of the A133. It has its own OPP table in the
+vendor BSP, while the A133 stops at 1464 MHz. The BSP picks this table when the
+first 16 bits of the SID read 0x8000.
+
+Read them through an optional second nvmem cell, and add the OPPs as speed bin
+3, with the voltages from the BSP rounded up to the regulator's steps. Leave
+out the 2 GHz OPP, which hasn't been tested for long enough.
+
+The TrimUI Smart Pro has the A133P: its vendor kernel logs "using table: c0".
+---
+ .../dts/allwinner/sun50i-a100-cpu-opp.dtsi    | 47 +++++++++++-
+ .../arm64/boot/dts/allwinner/sun50i-a100.dtsi |  4 +
+ .../allwinner/sun50i-a133-trimui-smartpro.dts |  2 +-
+ drivers/cpufreq/sun50i-cpufreq-nvmem.c        | 76 ++++++++++++++-----
+ 4 files changed, 106 insertions(+), 23 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100-cpu-opp.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100-cpu-opp.dtsi
+index c6a2efa037dc..b61d559f4e0f 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a100-cpu-opp.dtsi
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a100-cpu-opp.dtsi
+@@ -5,39 +5,47 @@
+ / {
+ 	cpu_opp_table: opp-table-cpu {
+ 		compatible = "allwinner,sun50i-a100-operating-points";
+-		nvmem-cells = <&cpu_speed_grade>;
++		nvmem-cells = <&cpu_speed_grade>, <&cpu_variant>;
++		nvmem-cell-names = "speed", "variant";
+ 		opp-shared;
+ 
+ 		opp-408000000 {
+ 			clock-latency-ns = <244144>; /* 8 32k periods */
+ 			opp-hz = /bits/ 64 <408000000>;
++			opp-supported-hw = <0xf>;
+ 
+ 			opp-microvolt-speed0 = <900000>;
+ 			opp-microvolt-speed1 = <900000>;
+ 			opp-microvolt-speed2 = <900000>;
++			opp-microvolt-speed3 = <900000>;
+ 		};
+ 
+ 		opp-600000000 {
+ 			clock-latency-ns = <244144>; /* 8 32k periods */
+ 			opp-hz = /bits/ 64 <600000000>;
++			opp-supported-hw = <0xf>;
+ 
+ 			opp-microvolt-speed0 = <900000>;
+ 			opp-microvolt-speed1 = <900000>;
+ 			opp-microvolt-speed2 = <900000>;
++			opp-microvolt-speed3 = <900000>;
+ 		};
+ 
+ 		opp-816000000 {
+ 			clock-latency-ns = <244144>; /* 8 32k periods */
+ 			opp-hz = /bits/ 64 <816000000>;
++			opp-supported-hw = <0xf>;
+ 
+ 			opp-microvolt-speed0 = <940000>;
+ 			opp-microvolt-speed1 = <900000>;
+ 			opp-microvolt-speed2 = <900000>;
++			opp-microvolt-speed3 = <900000>;
+ 		};
+ 
+ 		opp-1080000000 {
+ 			clock-latency-ns = <244144>; /* 8 32k periods */
+ 			opp-hz = /bits/ 64 <1080000000>;
++			opp-supported-hw = <0x7>;
+ 
+ 			opp-microvolt-speed0 = <1020000>;
+ 			opp-microvolt-speed1 = <980000>;
+@@ -47,15 +55,18 @@ opp-1080000000 {
+ 		opp-1200000000 {
+ 			clock-latency-ns = <244144>; /* 8 32k periods */
+ 			opp-hz = /bits/ 64 <1200000000>;
++			opp-supported-hw = <0xf>;
+ 
+ 			opp-microvolt-speed0 = <1100000>;
+ 			opp-microvolt-speed1 = <1020000>;
+ 			opp-microvolt-speed2 = <1000000>;
++			opp-microvolt-speed3 = <937500 937500 940000>;
+ 		};
+ 
+ 		opp-1320000000 {
+ 			clock-latency-ns = <244144>; /* 8 32k periods */
+ 			opp-hz = /bits/ 64 <1320000000>;
++			opp-supported-hw = <0x7>;
+ 
+ 			opp-microvolt-speed0 = <1160000>;
+ 			opp-microvolt-speed1 = <1060000>;
+@@ -65,11 +76,45 @@ opp-1320000000 {
+ 		opp-1464000000 {
+ 			clock-latency-ns = <244144>; /* 8 32k periods */
+ 			opp-hz = /bits/ 64 <1464000000>;
++			opp-supported-hw = <0x7>;
+ 
+ 			opp-microvolt-speed0 = <1180000>;
+ 			opp-microvolt-speed1 = <1180000>;
+ 			opp-microvolt-speed2 = <1130000>;
+ 		};
++
++		/* Speed bin 3 is the A133P, with its own set of frequencies */
++		opp-1008000000 {
++			clock-latency-ns = <244144>; /* 8 32k periods */
++			opp-hz = /bits/ 64 <1008000000>;
++			opp-supported-hw = <0x8>;
++
++			opp-microvolt-speed3 = <900000>;
++		};
++
++		opp-1416000000 {
++			clock-latency-ns = <244144>; /* 8 32k periods */
++			opp-hz = /bits/ 64 <1416000000>;
++			opp-supported-hw = <0x8>;
++
++			opp-microvolt-speed3 = <1025000 1020000 1025000>;
++		};
++
++		opp-1608000000 {
++			clock-latency-ns = <244144>; /* 8 32k periods */
++			opp-hz = /bits/ 64 <1608000000>;
++			opp-supported-hw = <0x8>;
++
++			opp-microvolt-speed3 = <1100000>;
++		};
++
++		opp-1800000000 {
++			clock-latency-ns = <244144>; /* 8 32k periods */
++			opp-hz = /bits/ 64 <1800000000>;
++			opp-supported-hw = <0x8>;
++
++			opp-microvolt-speed3 = <1187500 1180000 1187500>;
++		};
+ 	};
+ };
+ 
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
+index fe14840bf9de..a20bc7326745 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
+@@ -230,6 +230,10 @@ efuse@3006000 {
+ 			#address-cells = <1>;
+ 			#size-cells = <1>;
+ 
++			cpu_variant: cpu-variant@0 {
++				reg = <0x0 0x2>;
++			};
++
+ 			ths_calibration: calib@14 {
+ 				reg = <0x14 8>;
+ 			};
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+index 0823d859736f..74df8861ce67 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+@@ -596,7 +596,7 @@ reg_boost: boost {
+ 			reg_dcdc1: dcdc1 {
+ 				regulator-always-on;
+ 				regulator-min-microvolt = <810000>;
+-				regulator-max-microvolt = <1200000>;
++				regulator-max-microvolt = <1260000>;
+ 				regulator-name = "vdd-cpu";
+ 			};
+ 			reg_dcdc2: dcdc2 {
+diff --git a/drivers/cpufreq/sun50i-cpufreq-nvmem.c b/drivers/cpufreq/sun50i-cpufreq-nvmem.c
+index 9261d148a165..fc42422ac146 100644
+--- a/drivers/cpufreq/sun50i-cpufreq-nvmem.c
++++ b/drivers/cpufreq/sun50i-cpufreq-nvmem.c
+@@ -24,11 +24,14 @@
+ 
+ #define SUN50I_A100_NVMEM_MASK	0xf
+ #define SUN50I_A100_NVMEM_SHIFT	12
++#define SUN50I_A100_VARIANT_A133P	0x8000
+ 
+ static struct platform_device *cpufreq_dt_pdev, *sun50i_cpufreq_pdev;
+ 
+ struct sunxi_cpufreq_data {
+ 	u32 (*efuse_xlate)(u32 speedbin);
++	/* optional: speed bin index for a chip variant, negative if unknown */
++	int (*variant_xlate)(u32 variant);
+ };
+ 
+ static u32 sun50i_h6_efuse_xlate(u32 speedbin)
+@@ -65,6 +68,15 @@ static u32 sun50i_a100_efuse_xlate(u32 speedbin)
+ 	}
+ }
+ 
++/*
++ * The faster variant of the chip (A133P) has its own OPPs in the vendor BSP,
++ * regardless of the speed grade.
++ */
++static int sun50i_a100_variant_xlate(u32 variant)
++{
++	return variant == SUN50I_A100_VARIANT_A133P ? 3 : -ENOENT;
++}
++
+ static int get_soc_id_revision(void)
+ {
+ #ifdef CONFIG_HAVE_ARM_SMCCC_DISCOVERY
+@@ -130,6 +142,7 @@ static struct sunxi_cpufreq_data sun50i_h6_cpufreq_data = {
+ 
+ static struct sunxi_cpufreq_data sun50i_a100_cpufreq_data = {
+ 	.efuse_xlate = sun50i_a100_efuse_xlate,
++	.variant_xlate = sun50i_a100_variant_xlate,
+ };
+ 
+ static struct sunxi_cpufreq_data sun50i_h616_cpufreq_data = {
+@@ -182,6 +195,33 @@ static bool dt_has_supported_hw(void)
+ 	return has_opp_supported_hw;
+ }
+ 
++static int sun50i_cpufreq_read_cell(struct device *dev, struct device_node *np,
++				    const char *id, u32 *val)
++{
++	struct nvmem_cell *cell;
++	__le32 raw = 0;
++	size_t len;
++	void *buf;
++
++	cell = of_nvmem_cell_get(np, id);
++	if (IS_ERR(cell))
++		return dev_err_probe(dev, PTR_ERR(cell),
++				     "Could not get nvmem cell\n");
++
++	buf = nvmem_cell_read(cell, &len);
++	nvmem_cell_put(cell);
++	if (IS_ERR(buf))
++		return PTR_ERR(buf);
++
++	if (len <= sizeof(raw))
++		memcpy(&raw, buf, len);
++	kfree(buf);
++
++	*val = le32_to_cpu(raw);
++
++	return 0;
++}
++
+ /**
+  * sun50i_cpufreq_get_efuse() - Determine speed grade from efuse value
+  *
+@@ -191,12 +231,9 @@ static bool dt_has_supported_hw(void)
+ static int sun50i_cpufreq_get_efuse(void)
+ {
+ 	const struct sunxi_cpufreq_data *opp_data;
+-	struct nvmem_cell *speedbin_nvmem;
+ 	const struct of_device_id *match;
+ 	struct device *cpu_dev;
+-	void *speedbin_ptr;
+-	u32 speedbin = 0;
+-	size_t len;
++	u32 val;
+ 	int ret;
+ 
+ 	cpu_dev = get_cpu_device(0);
+@@ -214,26 +251,23 @@ static int sun50i_cpufreq_get_efuse(void)
+ 
+ 	opp_data = match->data;
+ 
+-	speedbin_nvmem = of_nvmem_cell_get(np, NULL);
+-	if (IS_ERR(speedbin_nvmem))
+-		return dev_err_probe(cpu_dev, PTR_ERR(speedbin_nvmem),
+-				     "Could not get nvmem cell\n");
+-
+-	speedbin_ptr = nvmem_cell_read(speedbin_nvmem, &len);
+-	nvmem_cell_put(speedbin_nvmem);
+-	if (IS_ERR(speedbin_ptr))
+-		return PTR_ERR(speedbin_ptr);
++	if (opp_data->variant_xlate &&
++	    of_property_match_string(np, "nvmem-cell-names", "variant") >= 0) {
++		ret = sun50i_cpufreq_read_cell(cpu_dev, np, "variant", &val);
++		if (ret)
++			return ret;
+ 
+-	if (len <= 4)
+-		memcpy(&speedbin, speedbin_ptr, len);
+-	speedbin = le32_to_cpu(speedbin);
+-
+-	ret = opp_data->efuse_xlate(speedbin);
++		ret = opp_data->variant_xlate(val);
++		if (ret >= 0)
++			return ret;
++	}
+ 
+-	kfree(speedbin_ptr);
++	ret = sun50i_cpufreq_read_cell(cpu_dev, np, NULL, &val);
++	if (ret)
++		return ret;
+ 
+-	return ret;
+-};
++	return opp_data->efuse_xlate(val);
++}
+ 
+ static int sun50i_cpufreq_nvmem_probe(struct platform_device *pdev)
+ {

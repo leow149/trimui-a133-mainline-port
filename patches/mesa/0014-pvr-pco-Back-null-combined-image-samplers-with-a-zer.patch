@@ -1,0 +1,243 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Mon, 9 Nov 2026 07:24:38 +0100
+Subject: [PATCH] pvr, pco: Back null combined image samplers with a zero
+ texture
+
+With nullDescriptor every texture sample had a null descriptor check:
+the texture state words were compared against zero in the shader, and
+the sample was predicated on it.
+
+Give null combined image sampler descriptors the texture state of a
+1x1 zero texture (in the zero BO), and clamp-to-edge addressing so the
+border colour can't show, so sampling them returns zero without a
+check. Sampling ops (tex, txb, txl, txd, tg4) of non-array 2D combined
+image samplers skip the check; queries, fetches, shadow compares, other
+dimensionalities, separate images, storage images and SSBOs keep it.
+For combined image samplers the check now tests a marker in the
+sampler metadata (PCO_SAMPLER_META_NULL_IMAGE, was RSVD0), as their
+texture state isn't zero any more.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/pco/pco_data.h                |  3 +-
+ .../pco/pco_nir_lower_null_descriptors.c      | 41 +++++++++++++++++++
+ src/imagination/pco/pco_trans_nir.c           | 31 ++++++++++++++
+ .../vulkan/pvr_arch_descriptor_set.c          | 32 ++++++++++++++-
+ src/imagination/vulkan/pvr_arch_device.c      | 21 ++++++++++
+ src/imagination/vulkan/pvr_device.h           |  4 ++
+ 6 files changed, 130 insertions(+), 2 deletions(-)
+
+diff --git a/src/imagination/pco/pco_data.h b/src/imagination/pco/pco_data.h
+index ab4129b6a9eb..fb57374a2a8a 100644
+--- a/src/imagination/pco/pco_data.h
++++ b/src/imagination/pco/pco_data.h
+@@ -152,7 +152,8 @@ enum pco_image_meta {
+ /** PCO sampler descriptor metadata. */
+ enum pco_sampler_meta {
+    PCO_SAMPLER_META_COMPARE_OP,
+-   PCO_SAMPLER_META_RSVD0,
++   /* Combined image samplers: non-zero if the image is a null descriptor. */
++   PCO_SAMPLER_META_NULL_IMAGE,
+    PCO_SAMPLER_META_RSVD1,
+    PCO_SAMPLER_META_RSVD2,
+ 
+diff --git a/src/imagination/pco/pco_nir_lower_null_descriptors.c b/src/imagination/pco/pco_nir_lower_null_descriptors.c
+index 045673076558..8a8229a05fe4 100644
+--- a/src/imagination/pco/pco_nir_lower_null_descriptors.c
++++ b/src/imagination/pco/pco_nir_lower_null_descriptors.c
+@@ -11,6 +11,44 @@
+ #include "pvr_limits.h"
+ #include "pco_internal.h"
+ 
++/* Sampling through a null combined image sampler reads the device's 1x1
++ * zero texture with clamp-to-edge addressing, which already returns zero.
++ * Queries, fetches, shadow compares and separate images keep the check.
++ */
++static bool tex_reads_null_texel(nir_tex_instr *tex, nir_def *tex_deref_def)
++{
++   switch (tex->op) {
++   case nir_texop_tex:
++   case nir_texop_txb:
++   case nir_texop_txl:
++   case nir_texop_txd:
++   case nir_texop_tg4:
++      break;
++   default:
++      return false;
++   }
++
++   if (nir_tex_instr_src_index(tex, nir_tex_src_comparator) >= 0)
++      return false;
++
++   /* The zero texture is a 2D 1x1 one: only use it for matching samplers. */
++   if (tex->sampler_dim != GLSL_SAMPLER_DIM_2D || tex->is_array)
++      return false;
++
++   nir_deref_instr *tex_deref = nir_instr_as_deref(nir_def_instr(tex_deref_def));
++   nir_def *smp_deref_def = nir_get_tex_src(tex, nir_tex_src_sampler_deref);
++   if (!smp_deref_def)
++      return false;
++
++   nir_deref_instr *smp_deref = nir_instr_as_deref(nir_def_instr(smp_deref_def));
++   nir_variable *tex_var = nir_deref_instr_get_variable(tex_deref);
++   nir_variable *smp_var = nir_deref_instr_get_variable(smp_deref);
++
++   /* Combined image sampler: both derefs name the same sampler variable. */
++   return tex_var && tex_var == smp_var &&
++          glsl_type_is_sampler(glsl_without_array(tex_var->type));
++}
++
+ static nir_def *get_is_null(nir_builder *b,
+                             nir_instr *instr,
+                             nir_def **def,
+@@ -88,6 +126,9 @@ static nir_def *get_is_null(nir_builder *b,
+       if (!deref_def)
+          return NULL;
+ 
++      if (tex_reads_null_texel(tex, deref_def))
++         return NULL;
++
+       *def = &tex->def;
+       return nir_is_null_descriptor(b, deref_def);
+    }
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index e78c438c8f9c..931fc7acbf12 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -2474,6 +2474,37 @@ static pco_instr *trans_is_null_desc(trans_ctx *tctx,
+       pco_movi32(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
+    }
+ 
++   /* Null combined image samplers hold a valid dummy texture state, see
++    * pvr_device::null_state; they are marked in the sampler metadata.
++    */
++   if (is_img_smp) {
++      pco_ref marker_reg =
++         pco_ref_hwreg(sh_index + ROGUE_NUM_TEXSTATE_DWORDS +
++                          PCO_IMAGE_META_COUNT + ROGUE_NUM_TEXSTATE_DWORDS +
++                          PCO_SAMPLER_META_NULL_IMAGE,
++                       PCO_REG_CLASS_SHARED);
++      if (is_dynidx) {
++         pco_ref dynidx_marker_reg = pco_ref_new_ssa32(tctx->func);
++         pco_dynidx(&tctx->b,
++                    dynidx_marker_reg,
++                    pco_ref_null(),
++                    marker_reg,
++                    pco_ref_null(),
++                    dynidx_elem,
++                    dynidx_stride);
++         marker_reg = dynidx_marker_reg;
++      }
++
++      pco_ref zero = pco_ref_new_ssa32(tctx->func);
++      pco_movi32(&tctx->b, zero, pco_ref_imm32(0));
++      return pco_bcmp(&tctx->b,
++                      dest,
++                      marker_reg,
++                      zero,
++                      .tst_op_main = PCO_TST_OP_MAIN_NOTEQUAL,
++                      .tst_type_main = PCO_TST_TYPE_MAIN_U32);
++   }
++
+    pco_ref all_dwords_zero;
+    for (unsigned u = 0; u < num_dwords; ++u) {
+       pco_ref dword_is_zero =
+diff --git a/src/imagination/vulkan/pvr_arch_descriptor_set.c b/src/imagination/vulkan/pvr_arch_descriptor_set.c
+index e90621684fab..9cf40386321e 100644
+--- a/src/imagination/vulkan/pvr_arch_descriptor_set.c
++++ b/src/imagination/vulkan/pvr_arch_descriptor_set.c
+@@ -116,6 +116,22 @@ write_sampler(const struct pvr_descriptor_set *set,
+    memcpy(desc_mapping, &sampler_desc, sizeof(sampler_desc));
+ }
+ 
++/* Returns sampler word 0 with clamp-to-edge addressing in all directions. */
++static uint64_t pvr_sampler_word0_clamp_to_edge(uint64_t word)
++{
++   struct ROGUE_TEXSTATE_SAMPLER_WORD0 word0 =
++      pvr_csb_unpack(&word, TEXSTATE_SAMPLER_WORD0);
++
++   word0.addrmode_u = ROGUE_TEXSTATE_ADDRMODE_CLAMP_TO_EDGE;
++   word0.addrmode_v = ROGUE_TEXSTATE_ADDRMODE_CLAMP_TO_EDGE;
++   word0.addrmode_w = ROGUE_TEXSTATE_ADDRMODE_CLAMP_TO_EDGE;
++   pvr_csb_pack (&word, TEXSTATE_SAMPLER_WORD0, packed) {
++      packed = word0;
++   }
++
++   return word;
++}
++
+ static void
+ write_image_sampler(const struct pvr_descriptor_set *set,
+                     const VkDescriptorImageInfo *image_info,
+@@ -137,7 +153,21 @@ write_image_sampler(const struct pvr_descriptor_set *set,
+ 
+    image_sampler_desc.sampler = sampler->descriptor;
+ 
+-   if (image_info->imageView != VK_NULL_HANDLE) {
++   if (image_info->imageView == VK_NULL_HANDLE) {
++      /* Sample a 1x1 zero texel clamped to the edge (no border colour), so
++       * that sampling returns zero without a null check in the shader.
++       */
++      struct pvr_device *device =
++         vk_to_pvr_device(set->layout->vk.base.device);
++      image_sampler_desc.image = device->null_state.null_tex_state;
++      image_sampler_desc.sampler.meta[PCO_SAMPLER_META_NULL_IMAGE] = 1;
++
++      image_sampler_desc.sampler.words[0] =
++         pvr_sampler_word0_clamp_to_edge(image_sampler_desc.sampler.words[0]);
++      image_sampler_desc.sampler.gather_words[0] =
++         pvr_sampler_word0_clamp_to_edge(
++            image_sampler_desc.sampler.gather_words[0]);
++   } else {
+       VK_FROM_HANDLE(pvr_image_view, image_view, image_info->imageView);
+       image_sampler_desc.image =
+          image_view->image_state[PVR_TEXTURE_STATE_SAMPLE];
+diff --git a/src/imagination/vulkan/pvr_arch_device.c b/src/imagination/vulkan/pvr_arch_device.c
+index e6aabb1e5c3b..741b5d4c1c5d 100644
+--- a/src/imagination/vulkan/pvr_arch_device.c
++++ b/src/imagination/vulkan/pvr_arch_device.c
+@@ -726,6 +726,27 @@ static VkResult pvr_init_null_pages(struct pvr_device *device)
+    if (result != VK_SUCCESS)
+       goto err_free_zero_buffer;
+ 
++   const struct pvr_texture_state_info null_tex_info = {
++      .format = VK_FORMAT_R8G8B8A8_UNORM,
++      .mem_layout = PVR_MEMLAYOUT_TWIDDLED,
++      .type = VK_IMAGE_VIEW_TYPE_2D,
++      .aspect_mask = VK_IMAGE_ASPECT_COLOR_BIT,
++      .tex_state_type = PVR_TEXTURE_STATE_SAMPLE,
++      .extent = { .width = 1, .height = 1, .depth = 1 },
++      .mip_levels = 1,
++      .sample_count = 1,
++      .swizzle = { PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z,
++                   PIPE_SWIZZLE_W },
++      .addr = device->null_state.zero_bo->vma->dev_addr,
++   };
++   result = pvr_arch_pack_tex_state(device,
++                                    &null_tex_info,
++                                    &device->null_state.null_tex_state);
++   if (result != VK_SUCCESS) {
++      pvr_bo_free(device, device->null_state.null_bo);
++      goto err_free_zero_buffer;
++   }
++
+    return VK_SUCCESS;
+ 
+ err_free_zero_buffer:
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index 4f1453b0747f..8ab63512233e 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -170,6 +170,10 @@ struct pvr_device {
+    struct {
+       struct pvr_bo *zero_bo;
+       struct pvr_bo *null_bo;
++      /* Sampled through by null combined image sampler descriptors, so that
++       * sampling needs no null check in the shader.
++       */
++      struct pvr_image_descriptor null_tex_state;
+    } null_state;
+ 
+    struct pvr_border_color_table *border_color_table;

@@ -1,7 +1,7 @@
-From e647cec7013dae20b8834c3e885d2f2a8147d5f1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sat, 14 Nov 2026 18:46:02 +0100
-Subject: [PATCH 079/100] Input: trimui-smartpro-pad: Set input device IDs
+Subject: [PATCH] Input: trimui-smartpro-pad: Set input device IDs
 
 Give the gamepad fixed vendor, product and version IDs so userspace
 (SDL game controller mappings, frontends) can match it by GUID instead
@@ -18,7 +18,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 13 insertions(+)
 
 diff --git a/drivers/input/joystick/trimui-smartpro-pad.c b/drivers/input/joystick/trimui-smartpro-pad.c
-index 5938a7d13..63c587f8c 100644
+index 5938a7d13752..63c587f8ce39 100644
 --- a/drivers/input/joystick/trimui-smartpro-pad.c
 +++ b/drivers/input/joystick/trimui-smartpro-pad.c
 @@ -55,6 +55,11 @@

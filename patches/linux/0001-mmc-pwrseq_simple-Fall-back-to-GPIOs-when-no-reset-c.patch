@@ -1,7 +1,7 @@
-From f34d746c99986cefb9c2edda2e37fe47252d797e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 14:30:30 +0100
-Subject: [PATCH 001/100] mmc: pwrseq_simple: Fall back to GPIOs when no reset
+Subject: [PATCH] mmc: pwrseq_simple: Fall back to GPIOs when no reset
  controller can be made
 
 Since pwrseq_simple asks the reset core for a reset control when there is
@@ -31,7 +31,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/mmc/core/pwrseq_simple.c b/drivers/mmc/core/pwrseq_simple.c
-index 4b47e6c3b..0e25fc957 100644
+index 4b47e6c3b04b..0e25fc9571c1 100644
 --- a/drivers/mmc/core/pwrseq_simple.c
 +++ b/drivers/mmc/core/pwrseq_simple.c
 @@ -137,7 +137,13 @@ static int mmc_pwrseq_simple_probe(struct platform_device *pdev)

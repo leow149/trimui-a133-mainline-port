@@ -1,0 +1,337 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Mon, 2 Nov 2026 09:53:12 +0100
+Subject: [PATCH] pvr: Cache the load op programs of dynamic renders
+
+The load op programs of a dynamic render were generated (a USC compile
+and two PDS programs, uploaded) for every vkCmdBeginRendering(). Take
+them from the device cache, keyed by what pvr_arch_load_op_shader_generate()
+reads: the clear/load/2D-view-of-3D/unresolved MSAA masks, the depth
+clear register, and for each render target used its format and MRT
+resource (type, size, output register or tile buffer and offset).
+
+The load op cleanup functions now take a non-const device, as dropping
+the cache reference locks the cache.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c |   6 +-
+ src/imagination/vulkan/pvr_arch_mrt.c        | 145 ++++++++++++++++++-
+ src/imagination/vulkan/pvr_device.c          |  19 +++
+ src/imagination/vulkan/pvr_device.h          |  12 ++
+ src/imagination/vulkan/pvr_mrt.h             |   7 +-
+ 5 files changed, 177 insertions(+), 12 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index a029859e4a9f..e15e3a1e28ea 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -109,7 +109,7 @@ struct pvr_compute_kernel_info {
+ };
+ 
+ static void
+-pvr_dynamic_render_info_destroy(const struct pvr_device *device,
++pvr_dynamic_render_info_destroy(struct pvr_device *device,
+                                 struct pvr_cmd_buffer *cmd_buffer,
+                                 struct pvr_dynamic_render_info *dr_info);
+ 
+@@ -4270,7 +4270,7 @@ pvr_can_pbe_resolve_ds_attachment(const struct pvr_device_info *dev_info,
+ }
+ 
+ static void pvr_dynamic_rendering_output_attachments_cleanup(
+-   const struct pvr_device *device,
++   struct pvr_device *device,
+    const VkAllocationCallbacks *const allocator,
+    struct pvr_dynamic_render_info *dr_info)
+ {
+@@ -4652,7 +4652,7 @@ err_free_color_attachments:
+ }
+ 
+ static void
+-pvr_dynamic_render_info_destroy(const struct pvr_device *device,
++pvr_dynamic_render_info_destroy(struct pvr_device *device,
+                                 struct pvr_cmd_buffer *cmd_buffer,
+                                 struct pvr_dynamic_render_info *dr_info)
+ {
+diff --git a/src/imagination/vulkan/pvr_arch_mrt.c b/src/imagination/vulkan/pvr_arch_mrt.c
+index bd59ccd64c5f..4811368a2da8 100644
+--- a/src/imagination/vulkan/pvr_arch_mrt.c
++++ b/src/imagination/vulkan/pvr_arch_mrt.c
+@@ -296,6 +296,133 @@ pvr_rendering_info_needs_load(const struct pvr_dynamic_render_info *dr_info)
+    return false;
+ }
+ 
++/* Builds the cache key of a load op from what its programs are generated
++ * from: the clears/loads state and the render target resources it uses.
++ */
++static uint32_t pvr_load_op_cache_key(const struct pvr_load_op *load_op,
++                                      uint32_t *key)
++{
++   const struct usc_mrt_setup *mrt_setup =
++      load_op->clears_loads_state.mrt_setup;
++   const int32_t depth_idx = load_op->clears_loads_state.depth_clear_to_reg;
++   uint32_t rt_mask = load_op->clears_loads_state.rt_clear_mask |
++                      load_op->clears_loads_state.rt_load_mask;
++   uint32_t n = 0;
++
++   key[n++] = load_op->clears_loads_state.rt_clear_mask;
++   key[n++] = load_op->clears_loads_state.rt_load_mask;
++   key[n++] = load_op->clears_loads_state.rt_2d_view_3d_mask;
++   key[n++] = load_op->clears_loads_state.unresolved_msaa_mask;
++   key[n++] = depth_idx;
++
++   if (depth_idx != PVR_NO_DEPTH_CLEAR_TO_REG)
++      rt_mask |= BITFIELD_BIT(depth_idx);
++
++   u_foreach_bit (rt_idx, rt_mask) {
++      const struct usc_mrt_resource *res = &mrt_setup->mrt_resources[rt_idx];
++      const bool reg = res->type == USC_MRT_RESOURCE_TYPE_OUTPUT_REG;
++
++      key[n++] = rt_idx;
++      key[n++] = load_op->clears_loads_state.dest_vk_format[rt_idx];
++      key[n++] = res->type;
++      key[n++] = res->intermediate_size;
++      key[n++] = reg ? res->reg.output_reg : res->mem.tile_buffer;
++      key[n++] = reg ? res->reg.offset : res->mem.offset_dw;
++   }
++
++   return n * sizeof(*key);
++}
++
++#define PVR_LOAD_OP_CACHE_KEY_MAX_DWORDS (5U + 6U * 32U)
++
++static void pvr_load_op_progs_get(struct pvr_load_op *load_op,
++                                  struct pvr_load_op_progs *progs)
++{
++   *progs = (struct pvr_load_op_progs){
++      .usc_frag_prog_bo = load_op->usc_frag_prog_bo,
++      .pds_frag_prog = load_op->pds_frag_prog,
++      .pds_tex_state_prog = load_op->pds_tex_state_prog,
++      .temps_count = load_op->temps_count,
++      .num_tile_buffers = load_op->num_tile_buffers,
++      .const_shareds_count = load_op->const_shareds_count,
++      .shareds_count = load_op->shareds_count,
++   };
++}
++
++static void pvr_load_op_progs_set(struct pvr_load_op *load_op,
++                                  const struct pvr_load_op_progs *progs)
++{
++   load_op->usc_frag_prog_bo = progs->usc_frag_prog_bo;
++   load_op->pds_frag_prog = progs->pds_frag_prog;
++   load_op->pds_tex_state_prog = progs->pds_tex_state_prog;
++   load_op->temps_count = progs->temps_count;
++   load_op->num_tile_buffers = progs->num_tile_buffers;
++   load_op->const_shareds_count = progs->const_shareds_count;
++   load_op->shareds_count = progs->shareds_count;
++}
++
++static void pvr_load_op_progs_free(struct pvr_load_op *load_op)
++{
++   pvr_bo_suballoc_free(load_op->pds_tex_state_prog.pvr_bo);
++   pvr_bo_suballoc_free(load_op->pds_frag_prog.pvr_bo);
++   pvr_bo_suballoc_free(load_op->usc_frag_prog_bo);
++}
++
++/* With dynamic rendering the load ops are set up again for every render, so
++ * take their programs from the device's cache instead of generating them
++ * each time.
++ */
++static VkResult pvr_load_op_shader_get(struct pvr_device *device,
++                                       const VkAllocationCallbacks *alloc,
++                                       struct pvr_load_op *load_op)
++{
++   uint32_t key[PVR_LOAD_OP_CACHE_KEY_MAX_DWORDS];
++   const struct pvr_load_op_progs *cached;
++   struct pvr_load_op_progs progs;
++   uint32_t key_size;
++   VkResult result;
++   bool taken;
++
++   assert(util_bitcount(load_op->clears_loads_state.rt_clear_mask |
++                        load_op->clears_loads_state.rt_load_mask) + 1U <=
++          32U);
++   key_size = pvr_load_op_cache_key(load_op, key);
++
++   cached = pvr_device_cache_lookup(device,
++                                    &device->caches.load_ops,
++                                    key,
++                                    key_size);
++   if (cached) {
++      pvr_load_op_progs_set(load_op, cached);
++      load_op->progs_cache_ref = cached;
++      return VK_SUCCESS;
++   }
++
++   /* Generate the programs without the cache locked. */
++   result = pvr_arch_load_op_shader_generate(device, alloc, load_op);
++   if (result != VK_SUCCESS)
++      return result;
++
++   pvr_load_op_progs_get(load_op, &progs);
++   cached = pvr_device_cache_insert(device,
++                                    &device->caches.load_ops,
++                                    key,
++                                    key_size,
++                                    &progs,
++                                    sizeof(progs),
++                                    &taken);
++   if (cached && !taken) {
++      /* Another thread generated the same programs first, use those. */
++      pvr_load_op_progs_free(load_op);
++      pvr_load_op_progs_set(load_op, cached);
++   }
++
++   /* Without a cached copy, the load op keeps its own programs. */
++   load_op->progs_cache_ref = cached;
++
++   return VK_SUCCESS;
++}
++
+ static VkResult pvr_mrt_load_op_init(struct pvr_device *device,
+                                      const VkAllocationCallbacks *alloc,
+                                      const struct pvr_render_pass_info *rp_info,
+@@ -345,7 +472,7 @@ static VkResult pvr_mrt_load_op_init(struct pvr_device *device,
+ 
+    load_op->clears_loads_state.mrt_setup = &dr_info->hw_render.init_setup;
+ 
+-   result = pvr_arch_load_op_shader_generate(device, alloc, load_op);
++   result = pvr_load_op_shader_get(device, alloc, load_op);
+    if (result != VK_SUCCESS) {
+       vk_free2(&device->vk.alloc, alloc, load_op);
+       return result;
+@@ -360,22 +487,24 @@ static VkResult pvr_mrt_load_op_init(struct pvr_device *device,
+    return VK_SUCCESS;
+ }
+ 
+-static void pvr_load_op_fini(struct pvr_load_op *load_op)
++static void pvr_load_op_fini(struct pvr_device *device,
++                             struct pvr_load_op *load_op)
+ {
+-   pvr_bo_suballoc_free(load_op->pds_tex_state_prog.pvr_bo);
+-   pvr_bo_suballoc_free(load_op->pds_frag_prog.pvr_bo);
+-   pvr_bo_suballoc_free(load_op->usc_frag_prog_bo);
++   if (load_op->progs_cache_ref)
++      pvr_device_cache_put(device, load_op->progs_cache_ref);
++   else
++      pvr_load_op_progs_free(load_op);
+ }
+ 
+ static void pvr_load_op_destroy(struct pvr_device *device,
+                                 const VkAllocationCallbacks *allocator,
+                                 struct pvr_load_op *load_op)
+ {
+-   pvr_load_op_fini(load_op);
++   pvr_load_op_fini(device, load_op);
+    vk_free2(&device->vk.alloc, allocator, load_op);
+ }
+ 
+-void pvr_arch_mrt_load_op_state_cleanup(const struct pvr_device *device,
++void pvr_arch_mrt_load_op_state_cleanup(struct pvr_device *device,
+                                         const VkAllocationCallbacks *alloc,
+                                         struct pvr_load_op_state *state)
+ {
+@@ -386,7 +515,7 @@ void pvr_arch_mrt_load_op_state_cleanup(const struct pvr_device *device,
+       const uint32_t load_op_idx = state->load_op_count;
+       struct pvr_load_op *load_op = &state->load_ops[load_op_idx];
+ 
+-      pvr_load_op_fini(load_op);
++      pvr_load_op_fini(device, load_op);
+    }
+ 
+    vk_free2(&device->vk.alloc, alloc, state);
+diff --git a/src/imagination/vulkan/pvr_device.c b/src/imagination/vulkan/pvr_device.c
+index fed478758faf..d17fe234ae2e 100644
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -1028,15 +1028,34 @@ err_free:
+    return NULL;
+ }
+ 
++/* Load op programs, see pvr_load_op_progs. */
++#define PVR_LOAD_OP_CACHE_MAX_ENTRIES 256U
++
++static void pvr_load_op_progs_free(UNUSED struct pvr_device *device,
++                                   void *payload)
++{
++   struct pvr_load_op_progs *progs = payload;
++
++   pvr_bo_suballoc_free(progs->pds_tex_state_prog.pvr_bo);
++   pvr_bo_suballoc_free(progs->pds_frag_prog.pvr_bo);
++   pvr_bo_suballoc_free(progs->usc_frag_prog_bo);
++}
++
+ void pvr_device_caches_init(struct pvr_device *device)
+ {
+    simple_mtx_init(&device->caches.mtx, mtx_plain);
+    device->caches.clock = 0;
+ 
++   device->caches.load_ops = (struct pvr_device_cache){
++      .max_entries = PVR_LOAD_OP_CACHE_MAX_ENTRIES,
++      .free_payload = pvr_load_op_progs_free,
++   };
+ }
+ 
+ void pvr_device_caches_finish(struct pvr_device *device)
+ {
++   pvr_device_cache_finish(device, &device->caches.load_ops);
++
+    simple_mtx_destroy(&device->caches.mtx);
+ }
+ 
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index 068bdb70e01e..4e5c4ee07e1e 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -151,6 +151,7 @@ struct pvr_device {
+    struct {
+       simple_mtx_t mtx;
+       uint64_t clock; /* for the LRU eviction */
++      struct pvr_device_cache load_ops;
+    } caches;
+ 
+    struct pvr_spm_scratch_buffer_store spm_scratch_buffer_store;
+@@ -247,6 +248,17 @@ VkResult pvr_gpu_upload_usc(struct pvr_device *device,
+                             uint64_t code_alignment,
+                             struct pvr_suballoc_bo **const pvr_bo_out);
+ 
++/* Programs of a load op, see pvr_load_op. */
++struct pvr_load_op_progs {
++   struct pvr_suballoc_bo *usc_frag_prog_bo;
++   struct pvr_pds_upload pds_frag_prog;
++   struct pvr_pds_upload pds_tex_state_prog;
++   uint32_t temps_count;
++   uint32_t num_tile_buffers;
++   uint32_t const_shareds_count;
++   uint32_t shareds_count;
++};
++
+ void pvr_device_caches_init(struct pvr_device *device);
+ void pvr_device_caches_finish(struct pvr_device *device);
+ void pvr_device_cache_finish(struct pvr_device *device,
+diff --git a/src/imagination/vulkan/pvr_mrt.h b/src/imagination/vulkan/pvr_mrt.h
+index 249a913f770a..707110b12710 100644
+--- a/src/imagination/vulkan/pvr_mrt.h
++++ b/src/imagination/vulkan/pvr_mrt.h
+@@ -104,6 +104,11 @@ struct usc_mrt_setup {
+ struct pvr_load_op {
+    bool is_hw_object;
+ 
++   /* Reference held on the device's cached programs, if they come from
++    * there (see pvr_device_cache_lookup()); NULL if the load op owns them.
++    */
++   const void *progs_cache_ref;
++
+    struct pvr_suballoc_bo *usc_frag_prog_bo;
+    uint32_t const_shareds_count;
+    uint32_t shareds_count;
+@@ -221,7 +226,7 @@ VkResult PVR_PER_ARCH(mrt_load_ops_setup)(struct pvr_cmd_buffer *cmd_buffer,
+ 
+ #   define pvr_arch_mrt_load_ops_setup PVR_PER_ARCH(mrt_load_ops_setup)
+ 
+-void PVR_PER_ARCH(mrt_load_op_state_cleanup)(const struct pvr_device *device,
++void PVR_PER_ARCH(mrt_load_op_state_cleanup)(struct pvr_device *device,
+                                              const VkAllocationCallbacks *alloc,
+                                              struct pvr_load_op_state *state);
+ 

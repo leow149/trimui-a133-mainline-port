@@ -1,22 +1,22 @@
-From 925c96b563d57eb6666462a63124a685c34318ec Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Mon, 2 Nov 2026 00:23:17 +0100
-Subject: [PATCH 01/10] pvr: Support the v1 simple internal parameter format
+Subject: [PATCH] pvr: Support the v1 simple internal parameter format
 
 The GE8300 (Series 8XE) uses version 1 of the simple internal parameter
 format, but the macrotile setup and the ISP tile count alignment asserted
 version 2. Like the vendor driver, use a single macrotile covering the
 whole render target, and only align to 2x2 tile groups on version 2.
 
-Signed-off-by: leow149 <leow149@lucidmail.xyz>
 Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
  src/imagination/include/hwdef/rogue_hw_utils.h | 15 +++++++++++----
  src/imagination/vulkan/pvr_arch_job_render.c   | 12 +++++++++++-
  2 files changed, 22 insertions(+), 5 deletions(-)
 
 diff --git a/src/imagination/include/hwdef/rogue_hw_utils.h b/src/imagination/include/hwdef/rogue_hw_utils.h
-index a859059e9b6..11bb8d41abd 100644
+index a859059e9b6f..11bb8d41abd2 100644
 --- a/src/imagination/include/hwdef/rogue_hw_utils.h
 +++ b/src/imagination/include/hwdef/rogue_hw_utils.h
 @@ -53,6 +53,14 @@
@@ -49,7 +49,7 @@ index a859059e9b6..11bb8d41abd 100644
        *x_out = ALIGN_POT(*x_out, 2);
        *y_out = ALIGN_POT(*y_out, 2);
 diff --git a/src/imagination/vulkan/pvr_arch_job_render.c b/src/imagination/vulkan/pvr_arch_job_render.c
-index f1cc515f263..19187087ec1 100644
+index f1cc515f2630..19187087ec1e 100644
 --- a/src/imagination/vulkan/pvr_arch_job_render.c
 +++ b/src/imagination/vulkan/pvr_arch_job_render.c
 @@ -126,7 +126,17 @@ void pvr_arch_rt_mtile_info_init(const struct pvr_device_info *dev_info,

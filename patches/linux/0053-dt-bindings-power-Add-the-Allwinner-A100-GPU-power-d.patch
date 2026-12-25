@@ -1,8 +1,7 @@
-From 97eb2f13b9915c822c8b3a11b5b46410627297e1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 15 Nov 2026 16:31:28 +0100
-Subject: [PATCH 053/100] dt-bindings: power: Add the Allwinner A100 GPU power
- domain
+Subject: [PATCH] dt-bindings: power: Add the Allwinner A100 GPU power domain
 
 The A100/A133 R_PPU block controls the single GPU power domain. It is not
 compatible with the PPU of allwinner,sun20i-d1-ppu.yaml: there is one
@@ -19,7 +18,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
 
 diff --git a/Documentation/devicetree/bindings/power/allwinner,sun50i-a100-gpu-ppu.yaml b/Documentation/devicetree/bindings/power/allwinner,sun50i-a100-gpu-ppu.yaml
 new file mode 100644
-index 000000000..f1890883c
+index 000000000000..f1890883c3b6
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/power/allwinner,sun50i-a100-gpu-ppu.yaml
 @@ -0,0 +1,54 @@

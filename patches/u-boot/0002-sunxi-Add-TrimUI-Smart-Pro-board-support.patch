@@ -1,7 +1,7 @@
-From 648203f267eeacd9faa27dee49ae95d9a6205f7a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 19:02:13 +0100
-Subject: [PATCH 2/3] sunxi: Add TrimUI Smart Pro board support
+Subject: [PATCH] sunxi: Add TrimUI Smart Pro board support
 
 Add the TrimUI Smart Pro handheld (Allwinner A133, LPDDR4) with a
 defconfig, a MAINTAINERS entry and a board device tree.
@@ -42,7 +42,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  create mode 100644 configs/trimui-smartpro_defconfig
 
 diff --git a/arch/arm/dts/Makefile b/arch/arm/dts/Makefile
-index a02dad22..f1b1f51c 100644
+index a02dad22f274..f1b1f51cbf0e 100644
 --- a/arch/arm/dts/Makefile
 +++ b/arch/arm/dts/Makefile
 @@ -641,6 +641,8 @@ dtb-$(CONFIG_MACH_SUN50I_H6) += \
@@ -56,7 +56,7 @@ index a02dad22..f1b1f51c 100644
  	sun50i-a64-bananapi-m64.dtb \
 diff --git a/arch/arm/dts/sun50i-a133-trimui-smartpro.dts b/arch/arm/dts/sun50i-a133-trimui-smartpro.dts
 new file mode 100644
-index 00000000..eff82374
+index 000000000000..eff823743067
 --- /dev/null
 +++ b/arch/arm/dts/sun50i-a133-trimui-smartpro.dts
 @@ -0,0 +1,216 @@
@@ -277,7 +277,7 @@ index 00000000..eff82374
 +	status = "okay";
 +};
 diff --git a/board/sunxi/MAINTAINERS b/board/sunxi/MAINTAINERS
-index 775d0f7a..a44ff68f 100644
+index 775d0f7ae83c..a44ff68fed54 100644
 --- a/board/sunxi/MAINTAINERS
 +++ b/board/sunxi/MAINTAINERS
 @@ -601,6 +601,12 @@ M:	Nick Alilovic <nickalilovic@gmail.com>
@@ -295,7 +295,7 @@ index 775d0f7a..a44ff68f 100644
  S:	Maintained
 diff --git a/configs/trimui-smartpro_defconfig b/configs/trimui-smartpro_defconfig
 new file mode 100644
-index 00000000..231a377d
+index 000000000000..231a377dd03d
 --- /dev/null
 +++ b/configs/trimui-smartpro_defconfig
 @@ -0,0 +1,38 @@
@@ -337,6 +337,3 @@ index 00000000..231a377d
 +CONFIG_AXP_DCDC3_VOLT=1100
 +CONFIG_USB_EHCI_HCD=y
 +CONFIG_USB_OHCI_HCD=y
--- 
-2.56.1
-

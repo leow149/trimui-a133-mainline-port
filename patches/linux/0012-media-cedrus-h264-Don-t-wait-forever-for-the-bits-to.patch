@@ -1,8 +1,8 @@
-From 0cf9f10aa419fca97cd0062e22ce347940d024ad Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Mon, 2 Nov 2026 01:41:02 +0100
-Subject: [PATCH 012/100] media: cedrus: h264: Don't wait forever for the bits
- to be skipped
+Subject: [PATCH] media: cedrus: h264: Don't wait forever for the bits to be
+ skipped
 
 When the VLD never becomes idle, as seen while bringing up the A133 VE,
 cedrus_skip_bits() spins in the decode setup with the
@@ -22,7 +22,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 18 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/staging/media/sunxi/cedrus/cedrus_h264.c b/drivers/staging/media/sunxi/cedrus/cedrus_h264.c
-index fc54d993b..e99226c03 100644
+index fc54d993b11f..e99226c03e9b 100644
 --- a/drivers/staging/media/sunxi/cedrus/cedrus_h264.c
 +++ b/drivers/staging/media/sunxi/cedrus/cedrus_h264.c
 @@ -6,7 +6,6 @@

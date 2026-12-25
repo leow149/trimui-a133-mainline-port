@@ -1,8 +1,8 @@
-From e8141aa26e5fc5426279edd329aa9478b2c09aa9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 20:15:35 +0100
-Subject: [PATCH 063/100] arm64: dts: allwinner: a100: Add CPU thermal trips
- and cooling
+Subject: [PATCH] arm64: dts: allwinner: a100: Add CPU thermal trips and
+ cooling
 
 The CPU thermal zone had no trip points, so nothing throttled the CPUs or
 shut down on overheating once cpufreq can run the top OPPs. Use the stock
@@ -15,7 +15,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 31 insertions(+), 2 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
-index 0cde93aac..65fc79d57 100644
+index 0cde93aac3a4..65fc79d57fe5 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 @@ -8,6 +8,7 @@

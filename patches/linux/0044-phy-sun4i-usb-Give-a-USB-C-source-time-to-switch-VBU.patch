@@ -1,8 +1,8 @@
-From ac01dcd79ff1649dafe9636c31185b515acc5f64 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 12:11:57 +0100
-Subject: [PATCH 044/100] phy: sun4i-usb: Give a USB-C source time to switch
- VBUS on before driving it
+Subject: [PATCH] phy: sun4i-usb: Give a USB-C source time to switch VBUS on
+ before driving it
 
 On the TrimUI Smart Pro the ID pin is driven from the USB-C CC lines by a
 circuit we have not identified. It reads low (host) with an OTG adapter,
@@ -38,7 +38,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 45 insertions(+), 15 deletions(-)
 
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index 24bcab055..cff40a75c 100644
+index 24bcab055c60..cff40a75cec6 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
 @@ -144,6 +144,13 @@ struct sun4i_usb_phy_data {

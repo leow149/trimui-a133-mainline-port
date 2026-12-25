@@ -1,0 +1,304 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 22 Nov 2026 05:30:00 +0100
+Subject: [PATCH] pvr: Recycle suballocator, control stream and SPM constant
+ BOs
+
+Command buffers allocate their control stream in 4 KiB BOs, their
+uploads (descriptor mappings, push constants, ...) from suballocator
+BOs and, for every render, an SPM background object constants BO, and
+free them all again when the command buffer is reset. Zink resets its
+command buffers every frame, so an N64 emulator through Zink created,
+GPU-mapped, unmapped and destroyed ~350 BOs per second: buffer
+creation, page clearing, CPU and GPU MMU mapping and cache maintenance
+took a good part of a CPU core in the kernel.
+
+Add PVR_BO_ALLOC_FLAG_RECYCLE: when such a BO is freed, it is kept,
+still CPU and GPU mapped, on a per-device list (up to 8 MiB, BOs up to
+1 MiB) and handed out again for an allocation with the same heap, size,
+alignment and flags. Only buffers that the device no longer uses once
+they are freed may use it. Use it for:
+- the BOs of all the device's suballocators (pvr_bo_suballoc(): general,
+  PDS, USC, transfer and vis test heaps), which hold command buffer
+  uploads as well as pipeline, query pool and device-level programs and
+  data; a suballocator BO is only freed once all its suballocations are,
+  and Vulkan object lifetimes order that after the device's last use,
+- command buffer control stream BOs and the SPM background object
+  constants, freed when the command buffer is reset or freed, never
+  while it is pending.
+
+A recycled BO keeps its device address, and its next user writes new
+contents (for the program suballocators also new USC/PDS code) at
+addresses the device read before. That needs no cache maintenance
+beyond what the driver already relies on: the old contents are no
+longer used, the CPU mapping is write-combined, and the kernel driver
+does no data or instruction cache maintenance for a CPU write, a free
+or an unmap either (an unmap only flushes the MMU caches: page tables
+and TLB). The suballocators already reuse their cached BO (bo_cached)
+at the same address with new contents, and freed address ranges and
+pages are reused by later BOs, all relying on the firmware invalidating
+the device caches between kicks. This is documented in pvr_bo.c.
+
+GE8300, Super Mario 64 through mupen64plus-next/GLideN64 on Zink:
+BO creation 351/s -> 12/s, 31.2 -> 36.7 fps. The transfer, HSR and
+render-to-texture tests still pass.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/vulkan/pvr_arch_csb.c |   3 +-
+ src/imagination/vulkan/pvr_arch_spm.c |   3 +-
+ src/imagination/vulkan/pvr_bo.c       | 111 +++++++++++++++++++++++++-
+ src/imagination/vulkan/pvr_bo.h       |  26 ++++++
+ src/imagination/vulkan/pvr_device.h   |   2 +
+ 5 files changed, 142 insertions(+), 3 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_csb.c b/src/imagination/vulkan/pvr_arch_csb.c
+index 66edec7622b7..f5791bb021ae 100644
+--- a/src/imagination/vulkan/pvr_arch_csb.c
++++ b/src/imagination/vulkan/pvr_arch_csb.c
+@@ -125,7 +125,8 @@ static bool pvr_csb_buffer_extend(struct pvr_csb *csb)
+                          csb->device->heaps.general_heap,
+                          PVR_CMD_BUFFER_CSB_BO_SIZE,
+                          cache_line_size,
+-                         PVR_BO_ALLOC_FLAG_CPU_MAPPED,
++                         PVR_BO_ALLOC_FLAG_CPU_MAPPED |
++                            PVR_BO_ALLOC_FLAG_RECYCLE,
+                          &pvr_bo);
+    if (result != VK_SUCCESS) {
+       vk_error(csb->device, result);
+diff --git a/src/imagination/vulkan/pvr_arch_spm.c b/src/imagination/vulkan/pvr_arch_spm.c
+index 7fd804e9e7ae..9ef0f9101238 100644
+--- a/src/imagination/vulkan/pvr_arch_spm.c
++++ b/src/imagination/vulkan/pvr_arch_spm.c
+@@ -846,7 +846,8 @@ VkResult pvr_arch_spm_init_bgobj_state(
+                          device->heaps.general_heap,
+                          consts_buffer_size,
+                          sizeof(uint32_t),
+-                         PVR_BO_ALLOC_FLAG_CPU_MAPPED,
++                         PVR_BO_ALLOC_FLAG_CPU_MAPPED |
++                            PVR_BO_ALLOC_FLAG_RECYCLE,
+                          &spm_bgobj_state->consts_buffer);
+    if (result != VK_SUCCESS)
+       return result;
+diff --git a/src/imagination/vulkan/pvr_bo.c b/src/imagination/vulkan/pvr_bo.c
+index 629c4f81fded..63d778566b56 100644
+--- a/src/imagination/vulkan/pvr_bo.c
++++ b/src/imagination/vulkan/pvr_bo.c
+@@ -110,6 +110,10 @@ VkResult pvr_bo_store_create(struct pvr_device *device)
+ {
+    struct pvr_bo_store *store;
+ 
++   simple_mtx_init(&device->bo_recycler.mtx, mtx_plain);
++   list_inithead(&device->bo_recycler.list);
++   device->bo_recycler.bytes = 0;
++
+    if (!PVR_IS_DEBUG_SET(TRACK_BOS)) {
+       device->bo_store = NULL;
+       return VK_SUCCESS;
+@@ -135,6 +139,18 @@ void pvr_bo_store_destroy(struct pvr_device *device)
+ {
+    struct pvr_bo_store *store = device->bo_store;
+ 
++   list_for_each_entry_safe (struct pvr_bo,
++                             pvr_bo,
++                             &device->bo_recycler.list,
++                             link) {
++      list_del(&pvr_bo->link);
++      pvr_bo->alloc_flags &= ~PVR_BO_ALLOC_FLAG_RECYCLE;
++      pvr_bo->ref_count = 1;
++      pvr_bo_free(device, pvr_bo);
++   }
++   device->bo_recycler.bytes = 0;
++   simple_mtx_destroy(&device->bo_recycler.mtx);
++
+    if (likely(!store))
+       return;
+ 
+@@ -321,6 +337,80 @@ static inline void pvr_bo_free_bo(const struct pvr_device *const device,
+    vk_free(&device->vk.alloc, ptr);
+ }
+ 
++/*
++ * Buffer recycler (PVR_BO_ALLOC_FLAG_RECYCLE).
++ *
++ * A recycled buffer keeps its CPU mapping, its device virtual address and its
++ * GPU mapping, and the next user writes new contents (also new USC/PDS code,
++ * for the suballocators of programs) through the CPU mapping at addresses the
++ * device has read before. This needs no cache maintenance beyond what the
++ * driver already relies on:
++ *
++ *  - The buffer is only put here once it is freed, and the allocations that
++ *    use the flag are only freed once the device no longer uses them (see
++ *    PVR_BO_ALLOC_FLAG_RECYCLE), so nothing on the device still reads the old
++ *    contents.
++ *  - Buffers are mapped write-combined on the CPU, so the new contents are in
++ *    memory once the submission that uses them is made.
++ *  - The kernel driver doesn't maintain the device's data or instruction
++ *    caches for a CPU write, a free or an unmap either: unmapping only
++ *    flushes the MMU caches (page tables and TLB). The suballocators already
++ *    reuse their cached buffer (bo_cached) at the same address with new
++ *    contents, and a freed address range or freed pages can be reused by the
++ *    next buffer. All of it relies on the firmware invalidating the device
++ *    caches between kicks, as for any CPU-written buffer.
++ */
++
++/* Upper bounds for the buffers kept by the recycler. */
++#define PVR_BO_RECYCLER_MAX_BYTES (8U * 1024U * 1024U)
++#define PVR_BO_RECYCLER_MAX_BO_SIZE (1024U * 1024U)
++
++static struct pvr_bo *pvr_bo_recycler_take(struct pvr_device *device,
++                                           struct pvr_winsys_heap *heap,
++                                           uint64_t size,
++                                           uint64_t alignment,
++                                           uint64_t flags)
++{
++   struct pvr_bo_recycler *recycler = &device->bo_recycler;
++   struct pvr_bo *found = NULL;
++
++   simple_mtx_lock(&recycler->mtx);
++   list_for_each_entry (struct pvr_bo, pvr_bo, &recycler->list, link) {
++      if (pvr_bo->heap == heap && pvr_bo->alloc_size == size &&
++          pvr_bo->alloc_alignment == alignment &&
++          pvr_bo->alloc_flags == flags) {
++         list_del(&pvr_bo->link);
++         recycler->bytes -= pvr_bo->bo->size;
++         found = pvr_bo;
++         break;
++      }
++   }
++   simple_mtx_unlock(&recycler->mtx);
++
++   return found;
++}
++
++static bool pvr_bo_recycler_put(struct pvr_device *device,
++                                struct pvr_bo *pvr_bo)
++{
++   struct pvr_bo_recycler *recycler = &device->bo_recycler;
++   bool kept = false;
++
++   if (pvr_bo->bo->size > PVR_BO_RECYCLER_MAX_BO_SIZE)
++      return false;
++
++   simple_mtx_lock(&recycler->mtx);
++   if (recycler->bytes + pvr_bo->bo->size <= PVR_BO_RECYCLER_MAX_BYTES) {
++      /* Most recently freed first: likely still in the CPU caches. */
++      list_add(&pvr_bo->link, &recycler->list);
++      recycler->bytes += pvr_bo->bo->size;
++      kept = true;
++   }
++   simple_mtx_unlock(&recycler->mtx);
++
++   return kept;
++}
++
+ /**
+  * \brief Helper interface to allocate a GPU buffer and map it to both host and
+  * device virtual memory. Host mapping is conditional and is controlled by
+@@ -348,6 +438,15 @@ VkResult pvr_bo_alloc(struct pvr_device *device,
+    struct pvr_bo *pvr_bo;
+    VkResult result;
+ 
++   if (flags & PVR_BO_ALLOC_FLAG_RECYCLE) {
++      pvr_bo = pvr_bo_recycler_take(device, heap, size, alignment, flags);
++      if (pvr_bo) {
++         pvr_bo->ref_count = 1;
++         *pvr_bo_out = pvr_bo;
++         return VK_SUCCESS;
++      }
++   }
++
+    pvr_bo = pvr_bo_alloc_bo(device);
+    if (!pvr_bo) {
+       result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+@@ -355,6 +454,10 @@ VkResult pvr_bo_alloc(struct pvr_device *device,
+    }
+ 
+    pvr_bo->ref_count = 1;
++   pvr_bo->heap = heap;
++   pvr_bo->alloc_size = size;
++   pvr_bo->alloc_alignment = alignment;
++   pvr_bo->alloc_flags = flags;
+ 
+    result = device->ws->ops->buffer_create(device->ws,
+                                            size,
+@@ -475,6 +578,11 @@ void pvr_bo_free(struct pvr_device *device, struct pvr_bo *pvr_bo)
+    if (!p_atomic_dec_zero(&pvr_bo->ref_count))
+       return;
+ 
++   if ((pvr_bo->alloc_flags & PVR_BO_ALLOC_FLAG_RECYCLE) &&
++       pvr_bo_recycler_put(device, pvr_bo)) {
++      return;
++   }
++
+ #if defined(HAVE_VALGRIND)
+    vk_free(&device->vk.alloc, pvr_bo->bo->vbits);
+ #endif /* defined(HAVE_VALGRIND) */
+@@ -626,7 +734,8 @@ VkResult pvr_bo_suballoc(struct pvr_suballocator *allocator,
+                             allocator->heap,
+                             alloc_size,
+                             align,
+-                            PVR_BO_ALLOC_FLAG_CPU_MAPPED,
++                            PVR_BO_ALLOC_FLAG_CPU_MAPPED |
++                               PVR_BO_ALLOC_FLAG_RECYCLE,
+                             &allocator->bo);
+       if (result != VK_SUCCESS) {
+          vk_free(&allocator->device->vk.alloc, suballoc_bo);
+diff --git a/src/imagination/vulkan/pvr_bo.h b/src/imagination/vulkan/pvr_bo.h
+index bf9c22a58820..a21d188a52c7 100644
+--- a/src/imagination/vulkan/pvr_bo.h
++++ b/src/imagination/vulkan/pvr_bo.h
+@@ -57,6 +57,19 @@ struct pvr_bo {
+    struct pvr_winsys_bo *bo;
+    struct pvr_winsys_vma *vma;
+    uint32_t ref_count;
++
++   /* Allocation parameters, to recycle the buffer (PVR_BO_ALLOC_FLAG_RECYCLE). */
++   struct pvr_winsys_heap *heap;
++   uint64_t alloc_size;
++   uint64_t alloc_alignment;
++   uint64_t alloc_flags;
++};
++
++/* Freed PVR_BO_ALLOC_FLAG_RECYCLE buffers, still CPU and GPU mapped. */
++struct pvr_bo_recycler {
++   simple_mtx_t mtx;
++   struct list_head list;
++   uint64_t bytes;
+ };
+ 
+ struct pvr_suballocator {
+@@ -116,6 +129,19 @@ struct pvr_suballoc_bo {
+  * firmware processor.
+  */
+ #define PVR_BO_ALLOC_FLAG_PM_FW_PROTECT BITFIELD_BIT(3U)
++/**
++ * \brief Keep the buffer for reuse by an allocation with the same heap, size,
++ * alignment and flags when it is freed, instead of destroying it.
++ *
++ * Only for buffers that are no longer used by the device once they are freed:
++ * the suballocator buffers (freed once all their suballocations are, which
++ * Vulkan object lifetimes order after the device's last use), command buffer
++ * control streams and the SPM background object constants (freed when the
++ * command buffer is reset or freed, never while it is pending). A recycled
++ * buffer keeps its device address and is not zeroed; see the recycler in
++ * pvr_bo.c for why it needs no cache maintenance.
++ */
++#define PVR_BO_ALLOC_FLAG_RECYCLE BITFIELD_BIT(4U)
+ 
+ VkResult pvr_bo_alloc(struct pvr_device *device,
+                       struct pvr_winsys_heap *heap,
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index 8ab63512233e..cb96f1093ea3 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -163,6 +163,8 @@ struct pvr_device {
+ 
+    struct pvr_bo_store *bo_store;
+ 
++   struct pvr_bo_recycler bo_recycler;
++
+    struct pvr_bo *robustness_buffer;
+ 
+    struct vk_sync *presignaled_sync;

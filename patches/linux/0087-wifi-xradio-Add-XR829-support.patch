@@ -1,7 +1,7 @@
-From 873d341fdf08fe11798099d122c3a39b8cbd3190 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 15:03:41 +0100
-Subject: [PATCH 087/100] wifi: xradio: Add XR829 support
+Subject: [PATCH] wifi: xradio: Add XR829 support
 
 The XR829 (SDIO 0a9e:2282) runs a newer firmware ("HT40" API) that uses
 16-bit rate entries (modem type, bandwidth, flags, rate index) instead of
@@ -55,7 +55,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  14 files changed, 480 insertions(+), 84 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/ap.c b/drivers/net/wireless/xradio/ap.c
-index 8b9a1bbc0..2292c5aa5 100644
+index 8b9a1bbc0cbf..2292c5aa52ed 100644
 --- a/drivers/net/wireless/xradio/ap.c
 +++ b/drivers/net/wireless/xradio/ap.c
 @@ -346,6 +346,15 @@ static int xradio_set_btcoexinfo(struct xradio_vif *priv)
@@ -75,7 +75,7 @@ index 8b9a1bbc0..2292c5aa5 100644
  	               WSM_MIB_ID_OVERRIDE_INTERNAL_TX_RATE,
  	               &arg, sizeof(arg), priv->if_id));
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
-index 65fed6d79..e72fb7f61 100644
+index 65fed6d792f4..e72fb7f615b8 100644
 --- a/drivers/net/wireless/xradio/bh.c
 +++ b/drivers/net/wireless/xradio/bh.c
 @@ -309,43 +309,37 @@ static inline int xradio_put_resv_skb(struct xradio_common *hw_priv,
@@ -141,7 +141,7 @@ index 65fed6d79..e72fb7f61 100644
  
  static int xradio_bh_read_ctrl_reg(struct xradio_common *hw_priv,
 diff --git a/drivers/net/wireless/xradio/fwio.c b/drivers/net/wireless/xradio/fwio.c
-index 9272ee44e..409a321ed 100644
+index 9272ee44e98e..409a321ed801 100644
 --- a/drivers/net/wireless/xradio/fwio.c
 +++ b/drivers/net/wireless/xradio/fwio.c
 @@ -15,6 +15,8 @@
@@ -270,7 +270,7 @@ index 9272ee44e..409a321ed 100644
  		ret = xradio_bootloader(hw_priv);
  		if (ret < 0) {
 diff --git a/drivers/net/wireless/xradio/fwio.h b/drivers/net/wireless/xradio/fwio.h
-index b5efeb15d..d24c12e39 100644
+index b5efeb15d301..d24c12e39b52 100644
 --- a/drivers/net/wireless/xradio/fwio.h
 +++ b/drivers/net/wireless/xradio/fwio.h
 @@ -16,6 +16,11 @@
@@ -286,7 +286,7 @@ index b5efeb15d..d24c12e39 100644
  #define SDD_REFERENCE_FREQUENCY_ELT_ID 0xC5
  #define FIELD_OFFSET(type, field) ((u8 *)&((type *)0)->field - (u8 *)0)
 diff --git a/drivers/net/wireless/xradio/hwio.h b/drivers/net/wireless/xradio/hwio.h
-index 0297ace4f..1e00cb075 100644
+index 0297ace4ffc8..1e00cb075a21 100644
 --- a/drivers/net/wireless/xradio/hwio.h
 +++ b/drivers/net/wireless/xradio/hwio.h
 @@ -87,6 +87,15 @@ struct download_cntl_t {
@@ -320,7 +320,7 @@ index 0297ace4f..1e00cb075 100644
 +
  #endif /* XRADIO_HWIO_H_INCLUDED */
 diff --git a/drivers/net/wireless/xradio/main.c b/drivers/net/wireless/xradio/main.c
-index 1a7ba06e5..782a00d72 100644
+index 1a7ba06e5027..782a00d72dab 100644
 --- a/drivers/net/wireless/xradio/main.c
 +++ b/drivers/net/wireless/xradio/main.c
 @@ -452,10 +452,6 @@ static void xradio_free_common(struct ieee80211_hw *dev)
@@ -335,7 +335,7 @@ index 1a7ba06e5..782a00d72 100644
  	for (i = 0; i < 4; ++i)
  		xradio_queue_deinit(&hw_priv->tx_queue[i]);
 diff --git a/drivers/net/wireless/xradio/rx.c b/drivers/net/wireless/xradio/rx.c
-index a3b50bce2..eaaa471cd 100644
+index a3b50bce2592..eaaa471cd95c 100644
 --- a/drivers/net/wireless/xradio/rx.c
 +++ b/drivers/net/wireless/xradio/rx.c
 @@ -216,8 +216,13 @@ void xradio_rx_cb(struct xradio_vif *priv,
@@ -354,7 +354,7 @@ index a3b50bce2..eaaa471cd 100644
  		if (hdr->band == NL80211_BAND_5GHZ)
  			hdr->rate_idx = arg->rxedRate - 6;
 diff --git a/drivers/net/wireless/xradio/scan.c b/drivers/net/wireless/xradio/scan.c
-index cd48c593b..a3635328a 100644
+index cd48c593b381..a3635328a4d7 100644
 --- a/drivers/net/wireless/xradio/scan.c
 +++ b/drivers/net/wireless/xradio/scan.c
 @@ -819,7 +819,14 @@ void xradio_probe_work(struct work_struct *work)
@@ -374,7 +374,7 @@ index cd48c593b..a3635328a 100644
  	             WSM_PHY_BAND_5G : WSM_PHY_BAND_2_4G;
  	if (priv->join_status == XRADIO_JOIN_STATUS_STA) {
 diff --git a/drivers/net/wireless/xradio/sdio.c b/drivers/net/wireless/xradio/sdio.c
-index cdc3ae09d..587c59416 100644
+index cdc3ae09d40b..587c59416533 100644
 --- a/drivers/net/wireless/xradio/sdio.c
 +++ b/drivers/net/wireless/xradio/sdio.c
 @@ -25,8 +25,11 @@
@@ -398,7 +398,7 @@ index cdc3ae09d..587c59416 100644
  };
  
 diff --git a/drivers/net/wireless/xradio/sta.c b/drivers/net/wireless/xradio/sta.c
-index 9ce8cfe4a..483d4c469 100644
+index 9ce8cfe4ad3f..483d4c469d61 100644
 --- a/drivers/net/wireless/xradio/sta.c
 +++ b/drivers/net/wireless/xradio/sta.c
 @@ -2094,6 +2094,7 @@ int xradio_set_arpreply(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
@@ -444,7 +444,7 @@ index 9ce8cfe4a..483d4c469 100644
  	kfree(template_frame);
  exit_p:
 diff --git a/drivers/net/wireless/xradio/tx.c b/drivers/net/wireless/xradio/tx.c
-index fbda430b9..4ad5e1118 100644
+index fbda430b97ae..4ad5e1118dce 100644
 --- a/drivers/net/wireless/xradio/tx.c
 +++ b/drivers/net/wireless/xradio/tx.c
 @@ -133,6 +133,40 @@ static void tx_policy_build(const struct xradio_common *hw_priv,
@@ -535,7 +535,7 @@ index fbda430b9..4ad5e1118 100644
  	sta = rcu_dereference(control->sta);
  
 diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
-index 7c8bb9d9b..a61f8db5e 100644
+index 7c8bb9d9b76c..a61f8db5eb08 100644
 --- a/drivers/net/wireless/xradio/wsm.c
 +++ b/drivers/net/wireless/xradio/wsm.c
 @@ -433,6 +433,82 @@ static int wsm_write_mib_confirm(struct xradio_common *hw_priv,
@@ -762,7 +762,7 @@ index 7c8bb9d9b..a61f8db5e 100644
  		rx.flags = WSM_GET32(buf);
  
 diff --git a/drivers/net/wireless/xradio/wsm.h b/drivers/net/wireless/xradio/wsm.h
-index a781e731a..8980d668a 100644
+index a781e731ae0d..8980d668a061 100644
 --- a/drivers/net/wireless/xradio/wsm.h
 +++ b/drivers/net/wireless/xradio/wsm.h
 @@ -13,6 +13,7 @@
@@ -908,7 +908,7 @@ index a781e731a..8980d668a 100644
  struct wsm_set_tx_rate_retry_policy_header {
  	u8 numTxRatePolicies;
 diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
-index 1b07aa971..100c3f667 100644
+index 1b07aa97102e..100c3f667fca 100644
 --- a/drivers/net/wireless/xradio/xradio.h
 +++ b/drivers/net/wireless/xradio/xradio.h
 @@ -232,7 +232,6 @@ struct xradio_common {

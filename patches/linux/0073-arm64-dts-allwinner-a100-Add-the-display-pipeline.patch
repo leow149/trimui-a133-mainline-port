@@ -1,7 +1,7 @@
-From 9a4e8a30a152999826b4bb3b4282a6b0d1deda89 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 20:15:42 +0100
-Subject: [PATCH 073/100] arm64: dts: allwinner: a100: Add the display pipeline
+Subject: [PATCH] arm64: dts: allwinner: a100: Add the display pipeline
 
 The display engine with its DE2 bus and mixer 0 (behind the IOMMU), the
 DPSS TOP, the TCON LCD, and the MIPI DSI controller with its D-PHY.
@@ -18,7 +18,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 161 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
-index 76ad1e86a..fe14840bf 100644
+index 76ad1e86ac6e..fe14840bf9de 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 @@ -7,8 +7,11 @@

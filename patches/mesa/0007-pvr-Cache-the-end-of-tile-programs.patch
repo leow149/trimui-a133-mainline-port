@@ -1,0 +1,390 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Mon, 2 Nov 2026 09:53:12 +0100
+Subject: [PATCH] pvr: Cache the end of tile programs
+
+The per-job end of tile program was compiled and uploaded for every
+graphics job, and the SPM one for every render state, i.e. for every
+dynamic render. Both only depend on their pvr_eot_props (PBE state
+words, tile buffer addresses, output registers, sample count), so take
+them from the device cache, keyed by those and by the kind of upload.
+
+Command buffers keep their references until they are reset; the SPM end
+of tile state drops its reference when it is finished.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c | 74 ++++++++++++++++----
+ src/imagination/vulkan/pvr_arch_spm.c        | 63 +++++++++++++----
+ src/imagination/vulkan/pvr_cmd_buffer.h      |  5 ++
+ src/imagination/vulkan/pvr_device.c          | 40 +++++++++++
+ src/imagination/vulkan/pvr_device.h          | 21 ++++++
+ src/imagination/vulkan/pvr_spm.c             |  5 +-
+ src/imagination/vulkan/pvr_spm.h             |  4 ++
+ 7 files changed, 186 insertions(+), 26 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index e15e3a1e28ea..91c466c01fbe 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -221,6 +221,10 @@ static void pvr_cmd_buffer_free_resources(struct pvr_cmd_buffer *cmd_buffer)
+    util_dynarray_fini(&cmd_buffer->deferred_csb_commands);
+    util_dynarray_fini(&cmd_buffer->scissor_array);
+    util_dynarray_fini(&cmd_buffer->depth_bias_array);
++
++   util_dynarray_foreach (&cmd_buffer->device_cache_refs, const void *, ref)
++      pvr_device_cache_put(cmd_buffer->device, *ref);
++   util_dynarray_fini(&cmd_buffer->device_cache_refs);
+ }
+ 
+ static void pvr_cmd_buffer_reset(struct vk_command_buffer *vk_cmd_buffer,
+@@ -288,6 +292,7 @@ static VkResult pvr_cmd_buffer_create(struct pvr_device *device,
+    pvr_cmd_buffer_utrace_init(cmd_buffer);
+ 
+    cmd_buffer->depth_bias_array = UTIL_DYNARRAY_INIT;
++   cmd_buffer->device_cache_refs = UTIL_DYNARRAY_INIT;
+    cmd_buffer->scissor_array = UTIL_DYNARRAY_INIT;
+    cmd_buffer->deferred_csb_commands = UTIL_DYNARRAY_INIT;
+ 
+@@ -583,6 +588,9 @@ static VkResult pvr_sub_cmd_gfx_per_job_fragment_programs_create_and_upload(
+    const struct pvr_device_tile_buffer_state *tile_buffer_state =
+       &device->tile_buffer_state;
+    struct pvr_suballoc_bo *usc_eot_program = NULL;
++   uint32_t key[PVR_EOT_CACHE_KEY_MAX_DWORDS];
++   const struct pvr_eot_prog *cached;
++   uint32_t key_size;
+    struct pvr_eot_props props = {
+       .emit_count = emit_count,
+       .shared_words = false,
+@@ -614,20 +622,58 @@ static VkResult pvr_sub_cmd_gfx_per_job_fragment_programs_create_and_upload(
+          props.msaa_samples = 1;
+    }
+ 
+-   eot =
+-      pvr_usc_eot(device->pdevice->pco_ctx, &props, &device->pdevice->dev_info);
+-   usc_temp_count = pco_shader_data(eot)->common.temps;
++   /* The end of tile program only depends on its properties, take it from the
++    * device's cache rather than compiling it for every job.
++    */
++   key_size = pvr_eot_cache_key(&props, PVR_EOT_CACHE_KIND_JOB, key);
+ 
+-   result = pvr_cmd_buffer_upload_usc(cmd_buffer,
+-                                      pco_shader_binary_data(eot),
+-                                      pco_shader_binary_size(eot),
+-                                      4,
+-                                      &usc_eot_program);
++   cached = pvr_device_cache_lookup(device, &device->caches.eots, key, key_size);
++   if (!cached) {
++      eot = pvr_usc_eot(device->pdevice->pco_ctx,
++                        &props,
++                        &device->pdevice->dev_info);
++      usc_temp_count = pco_shader_data(eot)->common.temps;
+ 
+-   ralloc_free(eot);
++      result = pvr_cmd_buffer_upload_usc(cmd_buffer,
++                                         pco_shader_binary_data(eot),
++                                         pco_shader_binary_size(eot),
++                                         4,
++                                         &usc_eot_program);
+ 
+-   if (result != VK_SUCCESS)
+-      return result;
++      ralloc_free(eot);
++
++      if (result != VK_SUCCESS)
++         return result;
++
++      const struct pvr_eot_prog prog = {
++         .usc_bo = usc_eot_program,
++         .temps_count = usc_temp_count,
++      };
++      bool taken;
++
++      /* When the cache takes the program, the command buffer mustn't free
++       * it. Otherwise it stays on the command buffer's list as before.
++       */
++      cached = pvr_device_cache_insert(device,
++                                       &device->caches.eots,
++                                       key,
++                                       key_size,
++                                       &prog,
++                                       sizeof(prog),
++                                       &taken);
++      if (cached) {
++         list_del(&usc_eot_program->link);
++         /* Another thread compiled the same program first, use that one. */
++         if (!taken)
++            pvr_bo_suballoc_free(usc_eot_program);
++      }
++   }
++
++   if (cached) {
++      usc_eot_program = cached->usc_bo;
++      usc_temp_count = cached->temps_count;
++      util_dynarray_append(&cmd_buffer->device_cache_refs, (const void *)cached);
++   }
+ 
+    pvr_pds_setup_doutu(&pixel_event_program.task_control,
+                        usc_eot_program->dev_addr.addr,
+@@ -667,8 +713,10 @@ static VkResult pvr_sub_cmd_gfx_per_job_fragment_programs_create_and_upload(
+    return result;
+ 
+ err_free_usc_pixel_program:
+-   list_del(&usc_eot_program->link);
+-   pvr_bo_suballoc_free(usc_eot_program);
++   if (!cached) {
++      list_del(&usc_eot_program->link);
++      pvr_bo_suballoc_free(usc_eot_program);
++   }
+ 
+    return result;
+ }
+diff --git a/src/imagination/vulkan/pvr_arch_spm.c b/src/imagination/vulkan/pvr_arch_spm.c
+index 73808e457e23..7fd804e9e7ae 100644
+--- a/src/imagination/vulkan/pvr_arch_spm.c
++++ b/src/imagination/vulkan/pvr_arch_spm.c
+@@ -476,7 +476,10 @@ VkResult pvr_arch_spm_init_eot_state(
+    uint32_t total_render_target_used = 0;
+    struct pvr_pds_upload pds_eot_program;
+    struct pvr_eot_props props;
++   uint32_t key[PVR_EOT_CACHE_KEY_MAX_DWORDS];
++   const struct pvr_eot_prog *cached;
+    uint32_t usc_temp_count;
++   uint32_t key_size;
+    pco_shader *eot;
+    VkResult result;
+ 
+@@ -592,20 +595,53 @@ VkResult pvr_arch_spm_init_eot_state(
+ 
+    memcpy(props.tile_buffer_addrs, tile_buffer_addrs, sizeof(tile_buffer_addrs));
+ 
+-   eot = pvr_usc_eot(device->pdevice->pco_ctx, &props, dev_info);
+-   usc_temp_count = pco_shader_data(eot)->common.temps;
++   /* The program only depends on its properties: the scratch buffer comes
++    * from a shared store, so renders of the same size get the same one.
++    */
++   key_size = pvr_eot_cache_key(&props, PVR_EOT_CACHE_KIND_SPM, key);
+ 
+-   /* TODO: Create a #define in the compiler code to replace the 16. */
+-   result = pvr_gpu_upload_usc(device,
+-                               pco_shader_binary_data(eot),
+-                               pco_shader_binary_size(eot),
+-                               16,
+-                               &spm_eot_state->usc_eot_program);
++   cached = pvr_device_cache_lookup(device, &device->caches.eots, key, key_size);
++   if (cached) {
++      spm_eot_state->usc_eot_program = cached->usc_bo;
++      usc_temp_count = cached->temps_count;
++   } else {
++      eot = pvr_usc_eot(device->pdevice->pco_ctx, &props, dev_info);
++      usc_temp_count = pco_shader_data(eot)->common.temps;
+ 
+-   ralloc_free(eot);
++      /* TODO: Create a #define in the compiler code to replace the 16. */
++      result = pvr_gpu_upload_usc(device,
++                                  pco_shader_binary_data(eot),
++                                  pco_shader_binary_size(eot),
++                                  16,
++                                  &spm_eot_state->usc_eot_program);
+ 
+-   if (result != VK_SUCCESS)
+-      return result;
++      ralloc_free(eot);
++
++      if (result != VK_SUCCESS)
++         return result;
++
++      const struct pvr_eot_prog prog = {
++         .usc_bo = spm_eot_state->usc_eot_program,
++         .temps_count = usc_temp_count,
++      };
++      bool taken;
++
++      cached = pvr_device_cache_insert(device,
++                                       &device->caches.eots,
++                                       key,
++                                       key_size,
++                                       &prog,
++                                       sizeof(prog),
++                                       &taken);
++      if (cached && !taken) {
++         /* Another thread compiled the same program first, use that one. */
++         pvr_bo_suballoc_free(spm_eot_state->usc_eot_program);
++         spm_eot_state->usc_eot_program = cached->usc_bo;
++      }
++   }
++
++   /* Without a cached copy, the state keeps its own program. */
++   spm_eot_state->usc_eot_program_cache_ref = cached;
+ 
+    result = pvr_pds_pixel_event_program_create_and_upload(
+       device,
+@@ -613,7 +649,10 @@ VkResult pvr_arch_spm_init_eot_state(
+       usc_temp_count,
+       &pds_eot_program);
+    if (result != VK_SUCCESS) {
+-      pvr_bo_suballoc_free(spm_eot_state->usc_eot_program);
++      if (spm_eot_state->usc_eot_program_cache_ref)
++         pvr_device_cache_put(device, spm_eot_state->usc_eot_program_cache_ref);
++      else
++         pvr_bo_suballoc_free(spm_eot_state->usc_eot_program);
+       return result;
+    }
+ 
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 3221a8e11838..ec8971453421 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -586,6 +586,11 @@ struct pvr_cmd_buffer {
+    /* Array of struct pvr_depth_bias_state. */
+    struct util_dynarray depth_bias_array;
+ 
++   /* References held on the device's cached state the command buffer uses
++    * (const void *, see pvr_device_cache_put()).
++    */
++   struct util_dynarray device_cache_refs;
++
+    /* Array of struct pvr_scissor_words. */
+    struct util_dynarray scissor_array;
+    struct pvr_scissor_words scissor_words;
+diff --git a/src/imagination/vulkan/pvr_device.c b/src/imagination/vulkan/pvr_device.c
+index d17fe234ae2e..72931f46c709 100644
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -1041,6 +1041,41 @@ static void pvr_load_op_progs_free(UNUSED struct pvr_device *device,
+    pvr_bo_suballoc_free(progs->usc_frag_prog_bo);
+ }
+ 
++/* End of tile programs, see pvr_eot_prog. */
++#define PVR_EOT_CACHE_MAX_ENTRIES 256U
++
++static void pvr_eot_prog_free(UNUSED struct pvr_device *device, void *payload)
++{
++   struct pvr_eot_prog *prog = payload;
++
++   pvr_bo_suballoc_free(prog->usc_bo);
++}
++
++uint32_t pvr_eot_cache_key(const struct pvr_eot_props *props,
++                           uint32_t kind,
++                           uint32_t key[static PVR_EOT_CACHE_KEY_MAX_DWORDS])
++{
++   uint32_t n = 0;
++
++   assert(!props->shared_words);
++   assert(props->emit_count <= PVR_MAX_COLOR_ATTACHMENTS);
++
++   key[n++] = kind;
++   key[n++] = props->emit_count;
++   key[n++] = props->num_output_regs;
++   key[n++] = props->msaa_samples;
++   for (unsigned u = 0; u < props->emit_count * ROGUE_NUM_PBESTATE_STATE_WORDS;
++        ++u) {
++      key[n++] = props->state_words[u];
++   }
++   for (unsigned u = 0; u < props->emit_count; ++u) {
++      key[n++] = props->tile_buffer_addrs[u];
++      key[n++] = props->tile_buffer_addrs[u] >> 32;
++   }
++
++   return n * sizeof(*key);
++}
++
+ void pvr_device_caches_init(struct pvr_device *device)
+ {
+    simple_mtx_init(&device->caches.mtx, mtx_plain);
+@@ -1050,11 +1085,16 @@ void pvr_device_caches_init(struct pvr_device *device)
+       .max_entries = PVR_LOAD_OP_CACHE_MAX_ENTRIES,
+       .free_payload = pvr_load_op_progs_free,
+    };
++   device->caches.eots = (struct pvr_device_cache){
++      .max_entries = PVR_EOT_CACHE_MAX_ENTRIES,
++      .free_payload = pvr_eot_prog_free,
++   };
+ }
+ 
+ void pvr_device_caches_finish(struct pvr_device *device)
+ {
+    pvr_device_cache_finish(device, &device->caches.load_ops);
++   pvr_device_cache_finish(device, &device->caches.eots);
+ 
+    simple_mtx_destroy(&device->caches.mtx);
+ }
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index 4e5c4ee07e1e..258cc789bc90 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -31,6 +31,8 @@
+ #include "pvr_pds.h"
+ #include "pvr_spm.h"
+ #include "pvr_usc.h"
++#include "hwdef/rogue_hw_defs.h"
++#include "pvr_limits.h"
+ #include "pvr_winsys.h"
+ 
+ typedef struct _pco_ctx pco_ctx;
+@@ -152,6 +154,7 @@ struct pvr_device {
+       simple_mtx_t mtx;
+       uint64_t clock; /* for the LRU eviction */
+       struct pvr_device_cache load_ops;
++      struct pvr_device_cache eots;
+    } caches;
+ 
+    struct pvr_spm_scratch_buffer_store spm_scratch_buffer_store;
+@@ -259,6 +262,24 @@ struct pvr_load_op_progs {
+    uint32_t shareds_count;
+ };
+ 
++/* End of tile USC program. */
++struct pvr_eot_prog {
++   struct pvr_suballoc_bo *usc_bo;
++   uint32_t temps_count;
++};
++
++/* End of tile program cache keys. The kind separates the programs uploaded
++ * differently (per job, SPM).
++ */
++#define PVR_EOT_CACHE_KEY_MAX_DWORDS \
++   (4U + PVR_MAX_COLOR_ATTACHMENTS * (ROGUE_NUM_PBESTATE_STATE_WORDS + 2U))
++#define PVR_EOT_CACHE_KIND_JOB 0U
++#define PVR_EOT_CACHE_KIND_SPM 1U
++
++uint32_t pvr_eot_cache_key(const struct pvr_eot_props *props,
++                           uint32_t kind,
++                           uint32_t key[static PVR_EOT_CACHE_KEY_MAX_DWORDS]);
++
+ void pvr_device_caches_init(struct pvr_device *device);
+ void pvr_device_caches_finish(struct pvr_device *device);
+ void pvr_device_cache_finish(struct pvr_device *device,
+diff --git a/src/imagination/vulkan/pvr_spm.c b/src/imagination/vulkan/pvr_spm.c
+index 5e66a6923e86..d704e83f1f92 100644
+--- a/src/imagination/vulkan/pvr_spm.c
++++ b/src/imagination/vulkan/pvr_spm.c
+@@ -214,7 +214,10 @@ void pvr_spm_finish_eot_state(struct pvr_device *device,
+                               struct pvr_spm_eot_state *spm_eot_state)
+ {
+    pvr_bo_suballoc_free(spm_eot_state->pixel_event_program_data_upload);
+-   pvr_bo_suballoc_free(spm_eot_state->usc_eot_program);
++   if (spm_eot_state->usc_eot_program_cache_ref)
++      pvr_device_cache_put(device, spm_eot_state->usc_eot_program_cache_ref);
++   else
++      pvr_bo_suballoc_free(spm_eot_state->usc_eot_program);
+ }
+ 
+ void pvr_spm_finish_bgobj_state(struct pvr_device *device,
+diff --git a/src/imagination/vulkan/pvr_spm.h b/src/imagination/vulkan/pvr_spm.h
+index d9fccdb61698..accef805bc58 100644
+--- a/src/imagination/vulkan/pvr_spm.h
++++ b/src/imagination/vulkan/pvr_spm.h
+@@ -65,6 +65,10 @@ struct pvr_spm_eot_state {
+                          [ROGUE_NUM_PBESTATE_REG_WORDS];
+ 
+    struct pvr_suballoc_bo *usc_eot_program;
++   /* Reference held on the device's cached usc_eot_program, if it comes
++    * from there (see pvr_device_cache_lookup()); NULL if it is owned.
++    */
++   const void *usc_eot_program_cache_ref;
+ 
+    /* TODO: Make this struct pvr_pds_upload? */
+    /* This is only the data section upload. The code was uploaded at device

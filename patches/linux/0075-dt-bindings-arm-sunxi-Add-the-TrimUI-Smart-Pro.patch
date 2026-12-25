@@ -1,7 +1,7 @@
-From 3e1f8e5a56380588980a3d0bae771354548cbfee Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 15 Nov 2026 16:34:49 +0100
-Subject: [PATCH 075/100] dt-bindings: arm: sunxi: Add the TrimUI Smart Pro
+Subject: [PATCH] dt-bindings: arm: sunxi: Add the TrimUI Smart Pro
 
 Add the TrimUI Smart Pro handheld, based on the Allwinner A133. The A133
 is described by the A100 SoC compatible, which the board lists as its
@@ -14,7 +14,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 5 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/arm/sunxi.yaml b/Documentation/devicetree/bindings/arm/sunxi.yaml
-index f04db28c6..871996ba9 100644
+index f04db28c630a..871996ba9356 100644
 --- a/Documentation/devicetree/bindings/arm/sunxi.yaml
 +++ b/Documentation/devicetree/bindings/arm/sunxi.yaml
 @@ -943,6 +943,11 @@ properties:

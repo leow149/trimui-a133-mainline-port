@@ -1,8 +1,7 @@
-From 9188fd130d2f16ecb4a5575774433f2c68a23e57 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 19:17:48 +0100
-Subject: [PATCH 054/100] pmdomain: sunxi: Add Allwinner A100 GPU power domain
- driver
+Subject: [PATCH] pmdomain: sunxi: Add Allwinner A100 GPU power domain driver
 
 The A100/A133 GPU sits in a power domain controlled by a small PPU block
 at 0x07001000 (R_PPU). Unlike the D1 PPU, the vendor kernel sequences it
@@ -20,7 +19,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  create mode 100644 drivers/pmdomain/sunxi/sun50i-a100-gpu-ppu.c
 
 diff --git a/drivers/pmdomain/sunxi/Kconfig b/drivers/pmdomain/sunxi/Kconfig
-index 858446594..8cef2c6ae 100644
+index 858446594c88..8cef2c6ae9c7 100644
 --- a/drivers/pmdomain/sunxi/Kconfig
 +++ b/drivers/pmdomain/sunxi/Kconfig
 @@ -11,6 +11,20 @@ config SUN20I_PPU
@@ -45,7 +44,7 @@ index 858446594..8cef2c6ae 100644
  	tristate "Allwinner H6 PRCM power domain driver"
  	depends on ARCH_SUNXI || COMPILE_TEST
 diff --git a/drivers/pmdomain/sunxi/Makefile b/drivers/pmdomain/sunxi/Makefile
-index e344b232f..a35d208c6 100644
+index e344b232fc9f..a35d208c6fb1 100644
 --- a/drivers/pmdomain/sunxi/Makefile
 +++ b/drivers/pmdomain/sunxi/Makefile
 @@ -1,4 +1,5 @@
@@ -56,7 +55,7 @@ index e344b232f..a35d208c6 100644
  obj-$(CONFIG_SUN55I_PCK600)		+= sun55i-pck600.o
 diff --git a/drivers/pmdomain/sunxi/sun50i-a100-gpu-ppu.c b/drivers/pmdomain/sunxi/sun50i-a100-gpu-ppu.c
 new file mode 100644
-index 000000000..9f8ac24ff
+index 000000000000..9f8ac24ff495
 --- /dev/null
 +++ b/drivers/pmdomain/sunxi/sun50i-a100-gpu-ppu.c
 @@ -0,0 +1,186 @@

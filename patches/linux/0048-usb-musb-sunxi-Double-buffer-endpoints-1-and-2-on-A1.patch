@@ -1,8 +1,7 @@
-From 9801dc954b59b0a79fb8cb4a2635698662a64c3a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 13:46:50 +0100
-Subject: [PATCH 048/100] usb: musb: sunxi: Double-buffer endpoints 1 and 2 on
- A100
+Subject: [PATCH] usb: musb: sunxi: Double-buffer endpoints 1 and 2 on A100
 
 With single-buffered FIFOs the controller waits for the host to take each
 packet before the next one can be loaded. The A100/A133 has 8 KB of FIFO
@@ -17,7 +16,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 36 insertions(+)
 
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index f7f11c400..972cb9861 100644
+index f7f11c400e6d..972cb9861ecc 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
 @@ -979,6 +979,34 @@ static const struct musb_hdrc_config sunxi_musb_hdrc_config_4eps = {

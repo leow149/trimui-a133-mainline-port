@@ -1,7 +1,7 @@
-From 212e4c3e25f985d2a65498ec38de8c7d1fb445a3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 11:45:08 +0100
-Subject: [PATCH 041/100] phy: sun4i-usb: Add A100/A133 support
+Subject: [PATCH] phy: sun4i-usb: Add A100/A133 support
 
 The A100/A133 OTG PHY needs PHY1 as SIDDQ helper, the usual analog tuning
 (45 ohm calibration, TX amplitude, disconnect threshold) although its SIDDQ
@@ -20,7 +20,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 46 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index 999d8e674..17fde0d85 100644
+index 999d8e67492a..17fde0d85eed 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
 @@ -74,6 +74,7 @@

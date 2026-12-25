@@ -1,8 +1,7 @@
-From 5f8803004a9a48ce65c1d7cefe7c135c81c7a1ee Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 12:58:38 +0100
-Subject: [PATCH 038/100] leds: sun50i-a100: Switch the LED supply off in
- system sleep
+Subject: [PATCH] leds: sun50i-a100: Switch the LED supply off in system sleep
 
 Take an optional vled-supply. Turn it off in system sleep and on again on
 resume, and send the colour buffer again then, as the LEDs forget it
@@ -27,7 +26,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 94 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/leds/leds-sun50i-a100.c b/drivers/leds/leds-sun50i-a100.c
-index 7bd99a444..2d3fead35 100644
+index 7bd99a444de7..2d3fead35392 100644
 --- a/drivers/leds/leds-sun50i-a100.c
 +++ b/drivers/leds/leds-sun50i-a100.c
 @@ -19,6 +19,7 @@

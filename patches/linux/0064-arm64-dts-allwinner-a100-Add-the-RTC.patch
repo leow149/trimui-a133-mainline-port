@@ -1,7 +1,7 @@
-From 7036bfdda9a70eb75c5b71601c45766fbbd09c94 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 20:15:35 +0100
-Subject: [PATCH 064/100] arm64: dts: allwinner: a100: Add the RTC
+Subject: [PATCH] arm64: dts: allwinner: a100: Add the RTC
 
 Describe the RTC and make it the provider of the 32k and internal
 oscillator clocks instead of fixed-clock placeholders, as on H616. Its bus
@@ -14,7 +14,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 15 insertions(+), 19 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
-index 65fc79d57..4788f7fd8 100644
+index 65fc79d57fe5..4788f7fd847f 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 @@ -6,6 +6,7 @@

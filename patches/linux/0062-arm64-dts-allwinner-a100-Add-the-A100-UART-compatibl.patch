@@ -1,8 +1,7 @@
-From 33a53d504f3d39368910b55edf7ab79ac66b657e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 20:15:34 +0100
-Subject: [PATCH 062/100] arm64: dts: allwinner: a100: Add the A100 UART
- compatible
+Subject: [PATCH] arm64: dts: allwinner: a100: Add the A100 UART compatible
 
 All UARTs get the "allwinner,sun50i-a100-uart" compatible (with the
 "snps,dw-apb-uart" fallback), so the driver can change their line
@@ -16,7 +15,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 6 insertions(+), 6 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
-index 2948fc380..0cde93aac 100644
+index 2948fc3809db..0cde93aac3a4 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 @@ -335,7 +335,7 @@ mmc2: mmc@4022000 {

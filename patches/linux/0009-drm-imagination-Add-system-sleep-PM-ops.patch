@@ -1,7 +1,7 @@
-From 067c613fabbbc149564ba4ec1144a9cec68bcef7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 01:00:46 +0100
-Subject: [PATCH 009/100] drm/imagination: Add system sleep PM ops
+Subject: [PATCH] drm/imagination: Add system sleep PM ops
 
 pvr_pm_ops only has runtime PM callbacks. On system suspend the GPU stays
 runtime-active with its firmware running while the power domain goes down,
@@ -26,7 +26,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 6 insertions(+)
 
 diff --git a/drivers/gpu/drm/imagination/pvr_drv.c b/drivers/gpu/drm/imagination/pvr_drv.c
-index 5c965ef02..12978f70d 100644
+index 5c965ef0274f..12978f70d096 100644
 --- a/drivers/gpu/drm/imagination/pvr_drv.c
 +++ b/drivers/gpu/drm/imagination/pvr_drv.c
 @@ -1516,6 +1516,12 @@ static const struct of_device_id dt_match[] = {

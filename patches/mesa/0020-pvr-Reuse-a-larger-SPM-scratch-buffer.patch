@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sat, 21 Nov 2026 18:00:00 +0100
+Subject: [PATCH] pvr: Reuse a larger SPM scratch buffer
+
+The SPM scratch buffer store only reused its buffer for a render of
+exactly the same size. An application that alternates between render
+sizes (GLideN64 renders the N64 frame, framebuffer copies and the output
+at different sizes) freed and allocated a new buffer on nearly every
+vkCmdBeginRendering: page clearing, GPU MMU map/unmap and cache
+maintenance showed up as ~10% of the CPU time in the kernel.
+
+Only one partial render can use the scratch buffer at a time (see the
+comment above), so a larger buffer serves a smaller render as well. Keep
+the largest one.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/vulkan/pvr_spm.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/imagination/vulkan/pvr_spm.c b/src/imagination/vulkan/pvr_spm.c
+index d704e83f1f92..a12310c1e29d 100644
+--- a/src/imagination/vulkan/pvr_spm.c
++++ b/src/imagination/vulkan/pvr_spm.c
+@@ -184,7 +184,7 @@ VkResult pvr_spm_scratch_buffer_get_buffer(
+     * framebuffers as the scratch buffer is only used during PRs and only one PR
+     * can ever be executed at any one time.
+     */
+-   if (store->head_ref && store->head_ref->size == size) {
++   if (store->head_ref && store->head_ref->size >= size) {
+       buffer = store->head_ref;
+    } else {
+       VkResult result;

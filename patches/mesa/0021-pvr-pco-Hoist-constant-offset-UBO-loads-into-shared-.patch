@@ -1,0 +1,523 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 22 Nov 2026 12:00:00 +0100
+Subject: [PATCH] pvr, pco: Hoist constant-offset UBO loads into shared
+ registers
+
+Every UBO load was a per-pixel (or per-vertex) memory load with its own
+wait, and with robust buffer access also a bounds check. Zink keeps all
+GL uniforms in UBOs, so even trivial shaders spent most of their time
+waiting for per-draw constants: RetroArch's output blit through Zink was
+107 instruction groups and 12.5 ms for a 1280x720 pass that takes 2.6 ms
+in plain Vulkan.
+
+Load such ranges once per draw instead, the way push constants already
+are. The compiler collects the 32-bit loads at constant offsets within
+the first 1 KiB of a single (non-arrayed) uniform buffer binding,
+allocates shared registers for each binding's range (at most 4 bindings
+and 256 dwords per shader) and rewrites those loads to read them, before
+the robustness and null descriptor lowering, which therefore never see
+them. The PDS descriptor program DMAs each range from the bound buffer
+when the draw runs (PVR_BUFFER_TYPE_UBO, which the generator already
+knew about); the address is resolved when the draw is recorded, which
+is valid as UBO descriptors can't be updated after bind. Null
+descriptors read the zero BO.
+
+A hoisted range is loaded as a whole, up to 1 KiB from the bound
+offset, whatever range is bound and whatever the shader reads. So that
+this never reads memory of another resource, buffers with uniform
+buffer usage get 1 KiB more memory in their requirements: an
+out-of-bounds read then returns memory bound to the buffer itself,
+which robustBufferAccess allows. Not hoisting under robustBufferAccess
+instead would lose the gain for Zink, which enables it.
+
+On the GE8300 (rotated sway, mupen64plus-next/GLideN64 via Zink):
+RetroArch output blit 107 -> 39 groups, 12.5 -> ~5 ms; GLideN64
+combiner shaders 2120 -> 1290 groups; Super Mario 64 18.6 -> 26.0 fps.
+vkmark 282 -> 311 (shading +20..39%, vertex +27%).
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/common/pvr_limits.h           |   7 +
+ src/imagination/pco/pco_data.h                |  13 ++
+ src/imagination/pco/pco_nir.c                 | 185 ++++++++++++++++++
+ src/imagination/pco/pco_trans_nir.c           |  18 ++
+ src/imagination/vulkan/pds/pvr_pipeline_pds.c |   9 +
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  |  41 ++++
+ src/imagination/vulkan/pvr_arch_pipeline.c    |  59 ++++++
+ src/imagination/vulkan/pvr_device.c           |  17 +-
+ 8 files changed, 346 insertions(+), 3 deletions(-)
+
+diff --git a/src/imagination/common/pvr_limits.h b/src/imagination/common/pvr_limits.h
+index c81645562a18..140960428831 100644
+--- a/src/imagination/common/pvr_limits.h
++++ b/src/imagination/common/pvr_limits.h
+@@ -90,6 +90,13 @@
+ #define PVR_UNIFORM_BUFFER_OFFSET_ALIGNMENT 4U
+ #define PVR_STORAGE_BUFFER_OFFSET_ALIGNMENT 4U
+ 
++/* Constant-offset UBO loads from the first PVR_UBO_HOIST_WINDOW_BYTES of a
++ * uniform buffer binding can be hoisted into shared registers, which the PDS
++ * fills once per draw. Uniform buffers are padded by this amount so that the
++ * hoisted range never reads beyond the memory bound to the buffer.
++ */
++#define PVR_UBO_HOIST_WINDOW_BYTES 1024U
++
+ #define PVR_MAX_USER_PLANES 8U
+ 
+ /* We need one RenderTarget per supported MSAA mode as each render target
+diff --git a/src/imagination/pco/pco_data.h b/src/imagination/pco/pco_data.h
+index 74a54f81a702..53b7c596fe11 100644
+--- a/src/imagination/pco/pco_data.h
++++ b/src/imagination/pco/pco_data.h
+@@ -180,6 +180,19 @@ typedef struct _pco_binding_data {
+ 
+    /** Whether the descriptor binding is an inline uniform block. */
+    bool is_inline_ubo;
++
++   /** Whether the binding is a single uniform buffer (set by the driver). */
++   bool can_hoist_ubo;
++
++   /** Whether constant-offset loads from the UBO read shared registers. */
++   bool hoisted;
++
++   unsigned hoist_loads; /** Number of hoistable loads (gathered). */
++   unsigned hoist_min_dw; /** Lowest hoistable dword (gathered). */
++   unsigned hoist_end_dw; /** End of the hoistable dwords (gathered). */
++
++   unsigned hoist_offset_dw; /** First UBO dword in the hoisted range. */
++   pco_range hoist_range; /** Shared registers holding the hoisted range. */
+ } pco_binding_data;
+ 
+ /** PCO descriptor set data. */
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index 8e46c9851d6e..48071ebe85e9 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -910,6 +910,185 @@ bool pco_nir_ubo_load_const_offset(const nir_intrinsic_instr *intr,
+    return true;
+ }
+ 
++/* Limits for hoisting UBO ranges into shared registers, per shader. */
++#define PCO_MAX_HOISTED_UBOS 4U
++#define PCO_MAX_HOISTED_UBO_DWORDS 256U
++
++static bool ubo_load_binding(const nir_intrinsic_instr *intr,
++                             unsigned *desc_set,
++                             unsigned *binding)
++{
++   nir_scalar scalar = nir_scalar_resolved(intr->src[0].ssa, 0);
++   if (!nir_scalar_is_intrinsic(scalar))
++      return false;
++
++   nir_intrinsic_instr *load_vk_desc = nir_scalar_as_intrinsic(scalar);
++   if (load_vk_desc->intrinsic != nir_intrinsic_load_vulkan_descriptor)
++      return false;
++
++   nir_intrinsic_instr *res_idx = nir_src_as_intrinsic(load_vk_desc->src[0]);
++   if (!res_idx || res_idx->intrinsic != nir_intrinsic_vulkan_resource_index)
++      return false;
++
++   if (!nir_src_is_const(res_idx->src[0]) || nir_src_as_uint(res_idx->src[0]))
++      return false;
++
++   *desc_set = nir_intrinsic_desc_set(res_idx);
++   *binding = nir_intrinsic_binding(res_idx);
++   return true;
++}
++
++/**
++ * \brief Returns the binding of a UBO load that could read shared registers
++ * instead of memory: 32-bit, constant offset, within the hoisting window of a
++ * single (non-arrayed) uniform buffer binding.
++ */
++static pco_binding_data *ubo_hoist_candidate(pco_common_data *common,
++                                             const nir_intrinsic_instr *intr,
++                                             unsigned *start_dw,
++                                             unsigned *end_dw)
++{
++   unsigned offset;
++   if (intr->intrinsic != nir_intrinsic_load_ubo || intr->def.bit_size != 32 ||
++       !pco_nir_ubo_load_const_offset(intr, &offset)) {
++      return NULL;
++   }
++
++   unsigned end = offset + intr->def.num_components * sizeof(uint32_t);
++   if (offset % sizeof(uint32_t) || end > PVR_UBO_HOIST_WINDOW_BYTES)
++      return NULL;
++
++   unsigned desc_set, binding;
++   if (!ubo_load_binding(intr, &desc_set, &binding) ||
++       desc_set >= ARRAY_SIZE(common->desc_sets)) {
++      return NULL;
++   }
++
++   pco_descriptor_set_data *desc_set_data = &common->desc_sets[desc_set];
++   if (!desc_set_data->bindings || binding >= desc_set_data->binding_count)
++      return NULL;
++
++   pco_binding_data *binding_data = &desc_set_data->bindings[binding];
++   if (!binding_data->can_hoist_ubo)
++      return NULL;
++
++   *start_dw = offset / sizeof(uint32_t);
++   *end_dw = end / sizeof(uint32_t);
++   return binding_data;
++}
++
++static bool gather_ubo_hoist(UNUSED nir_builder *b,
++                             nir_intrinsic_instr *intr,
++                             void *cb_data)
++{
++   unsigned start_dw, end_dw;
++   pco_binding_data *binding_data =
++      ubo_hoist_candidate(cb_data, intr, &start_dw, &end_dw);
++   if (!binding_data)
++      return false;
++
++   if (!binding_data->hoist_loads++) {
++      binding_data->hoist_min_dw = start_dw;
++      binding_data->hoist_end_dw = end_dw;
++   } else {
++      binding_data->hoist_min_dw = MIN2(binding_data->hoist_min_dw, start_dw);
++      binding_data->hoist_end_dw = MAX2(binding_data->hoist_end_dw, end_dw);
++   }
++
++   return false;
++}
++
++/**
++ * \brief Rewrites a load from a hoisted UBO range to a load_uniform of the
++ * shared registers holding it: the offset becomes a dword offset into the
++ * range, and the base packs the descriptor set and binding (see
++ * trans_intr()).
++ */
++static bool rewrite_hoisted_ubo_load(nir_builder *b,
++                                     nir_intrinsic_instr *intr,
++                                     void *cb_data)
++{
++   unsigned start_dw, end_dw;
++   pco_binding_data *binding_data =
++      ubo_hoist_candidate(cb_data, intr, &start_dw, &end_dw);
++   if (!binding_data || !binding_data->hoisted)
++      return false;
++
++   unsigned desc_set, binding;
++   ASSERTED bool has_binding = ubo_load_binding(intr, &desc_set, &binding);
++   assert(has_binding);
++   assert(desc_set < (1U << 16) && binding < (1U << 16));
++
++   /* The chosen range covers every candidate load of the binding. */
++   assert(start_dw >= binding_data->hoist_offset_dw &&
++          end_dw <= binding_data->hoist_offset_dw +
++                       binding_data->hoist_range.count);
++
++   b->cursor = nir_before_instr(&intr->instr);
++   nir_def *def =
++      nir_load_uniform(b,
++                       intr->def.num_components,
++                       32,
++                       nir_imm_int(b, start_dw - binding_data->hoist_offset_dw),
++                       .base = (desc_set << 16) | binding,
++                       .range = binding_data->hoist_range.count);
++   nir_def_replace(&intr->def, def);
++
++   return true;
++}
++
++/**
++ * \brief Hoists UBO ranges into shared registers.
++ *
++ * Every pixel (or vertex) would otherwise fetch these per-draw constants from
++ * memory, each load waiting for its own round trip, and with robust buffer
++ * access also behind a bounds check. The PDS loads a hoisted range into shared
++ * registers once per draw instead.
++ *
++ * The loads are rewritten here, before the robustness and null descriptor
++ * lowering, so that those passes never see them: a load is either rewritten
++ * to read shared registers or stays a load_ubo with all its checks.
++ */
++static bool hoist_ubo_ranges(nir_shader *nir, pco_common_data *common)
++{
++   nir_shader_intrinsics_pass(nir, gather_ubo_hoist, nir_metadata_all, common);
++
++   unsigned hoisted = 0;
++   unsigned total_dw = 0;
++   for (unsigned s = 0; s < ARRAY_SIZE(common->desc_sets); ++s) {
++      pco_descriptor_set_data *desc_set_data = &common->desc_sets[s];
++
++      for (unsigned b = 0; desc_set_data->bindings && b < desc_set_data->binding_count;
++           ++b) {
++         pco_binding_data *binding_data = &desc_set_data->bindings[b];
++         if (!binding_data->hoist_loads)
++            continue;
++
++         unsigned start_dw = ROUND_DOWN_TO(binding_data->hoist_min_dw, 4);
++         unsigned count_dw = binding_data->hoist_end_dw - start_dw;
++         if (hoisted == PCO_MAX_HOISTED_UBOS ||
++             total_dw + count_dw > PCO_MAX_HOISTED_UBO_DWORDS) {
++            continue;
++         }
++
++         binding_data->hoisted = true;
++         binding_data->hoist_offset_dw = start_dw;
++         binding_data->hoist_range.count = count_dw;
++
++         ++hoisted;
++         total_dw += count_dw;
++      }
++   }
++
++   if (!hoisted)
++      return false;
++
++   return nir_shader_intrinsics_pass(nir,
++                                     rewrite_hoisted_ubo_load,
++                                     nir_metadata_control_flow,
++                                     common);
++}
++
+ static bool robustness_filter(const nir_intrinsic_instr *intr, const void *data)
+ {
+    const pco_common_data *common = data;
+@@ -1040,6 +1219,12 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+             NULL,
+             NULL);
+ 
++   if (!internal) {
++      NIR_PASS(_, nir, nir_opt_constant_folding);
++      NIR_PASS(_, nir, nir_opt_copy_prop);
++      NIR_PASS(_, nir, hoist_ubo_ranges, &data->common);
++   }
++
+    if (data->common.robust_buffer_access) {
+       NIR_PASS(_,
+                nir,
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index 931fc7acbf12..6ee0bf7784ba 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -2755,6 +2755,24 @@ static pco_instr *trans_intr(trans_ctx *tctx, nir_intrinsic_instr *intr)
+       instr = trans_atomic_shared(tctx, intr, dest, src[0], src[1], src[2]);
+       break;
+ 
++   case nir_intrinsic_load_uniform: {
++      /* Load from a UBO range hoisted into shared registers. */
++      unsigned packed = nir_intrinsic_base(intr);
++      pco_binding_data *binding_data =
++         &tctx->shader->data.common.desc_sets[packed >> 16]
++             .bindings[packed & 0xffff];
++      assert(binding_data->hoisted);
++
++      instr = trans_load_common_store(tctx,
++                                      intr,
++                                      dest,
++                                      src[0],
++                                      0,
++                                      false,
++                                      &binding_data->hoist_range);
++      break;
++   }
++
+    case nir_intrinsic_load_ubo:
+    case nir_intrinsic_load_ssbo:
+       instr = trans_load_buffer(tctx, intr, dest, src[0], src[1]);
+diff --git a/src/imagination/vulkan/pds/pvr_pipeline_pds.c b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+index 0b58cbab52d2..f3d297836c1c 100644
+--- a/src/imagination/vulkan/pds/pvr_pipeline_pds.c
++++ b/src/imagination/vulkan/pds/pvr_pipeline_pds.c
+@@ -1606,6 +1606,7 @@ void pvr_pds_generate_descriptor_upload_program(
+       bool halt = last_dma && !input_program->secondary_program_present;
+ 
+       switch (buffer->type) {
++      case PVR_BUFFER_TYPE_UBO:
+       case PVR_BUFFER_TYPE_DYNAMIC:
+       case PVR_BUFFER_TYPE_PUSH_CONSTS:
+       case PVR_BUFFER_TYPE_BLEND_CONSTS:
+@@ -1633,6 +1634,14 @@ void pvr_pds_generate_descriptor_upload_program(
+             special_buffer_entry->data = buffer->desc_set;
+             break;
+ 
++         case PVR_BUFFER_TYPE_UBO:
++            assert(buffer->desc_set < (1U << 16) &&
++                   buffer->source_offset < (1U << 16));
++            special_buffer_entry->buffer_index = buffer->binding;
++            special_buffer_entry->data =
++               buffer->desc_set | (buffer->source_offset << 16);
++            break;
++
+          default:
+             break;
+          }
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 4a9a05dda988..f1375c315446 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -5892,6 +5892,47 @@ static VkResult pvr_setup_descriptor_mappings(
+             (struct pvr_const_map_entry_special_buffer *)entries;
+ 
+          switch (special_buff_entry->buffer_type) {
++         case PVR_BUFFER_TYPE_UBO: {
++            /* A UBO range hoisted into shared registers: point the DMA at
++             * the bound buffer (null descriptors at the zero page). UBO
++             * descriptors can't be updated after binding, so the address is
++             * final here; the data itself is read when the draw runs.
++             */
++            const unsigned desc_set = special_buff_entry->data & 0xffff;
++            const unsigned offset_dw = special_buff_entry->data >> 16;
++            const struct pvr_descriptor_set *descriptor_set =
++               desc_state->sets[desc_set];
++            uint64_t addr =
++               cmd_buffer->device->null_state.zero_bo->vma->dev_addr.addr;
++
++            if (descriptor_set) {
++               const struct pvr_descriptor_set_layout_binding *binding =
++                  &descriptor_set->layout
++                      ->bindings[special_buff_entry->buffer_index];
++               const struct pvr_buffer_descriptor *desc;
++
++               if (binding->dynamic_buffer_idx != ~0U) {
++                  desc = &descriptor_set
++                             ->dynamic_buffers[binding->dynamic_buffer_idx];
++               } else {
++                  desc = (const struct pvr_buffer_descriptor
++                             *)((const uint8_t *)descriptor_set->mapping +
++                                binding->offset);
++               }
++
++               if (desc->addr) {
++                  addr = desc->addr + desc->offset +
++                         offset_dw * sizeof(uint32_t);
++               }
++            }
++
++            PVR_WRITE(qword_buffer,
++                      addr,
++                      special_buff_entry->const_offset,
++                      pds_info->data_size_in_dwords);
++            break;
++         }
++
+          case PVR_BUFFER_TYPE_DYNAMIC: {
+             unsigned desc_set = special_buff_entry->data;
+             const struct pvr_descriptor_set *descriptor_set;
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index 5a4211837657..4e310772550e 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -544,6 +544,31 @@ static VkResult pvr_pds_descriptor_program_create_and_upload(
+       };
+    }
+ 
++   for (unsigned desc_set = 0; desc_set < ARRAY_SIZE(data->common.desc_sets);
++        ++desc_set) {
++      const pco_descriptor_set_data *desc_set_data =
++         &data->common.desc_sets[desc_set];
++
++      for (unsigned binding = 0;
++           desc_set_data->bindings && binding < desc_set_data->binding_count;
++           ++binding) {
++         const pco_binding_data *binding_data =
++            &desc_set_data->bindings[binding];
++         if (!binding_data->hoisted)
++            continue;
++
++         assert(program.buffer_count < PVR_PDS_MAX_BUFFERS);
++         program.buffers[program.buffer_count++] = (struct pvr_pds_buffer){
++            .type = PVR_BUFFER_TYPE_UBO,
++            .size_in_dwords = binding_data->hoist_range.count,
++            .destination = binding_data->hoist_range.start,
++            .desc_set = desc_set,
++            .binding = binding,
++            .source_offset = binding_data->hoist_offset_dw,
++         };
++      }
++   }
++
+    if (stage == MESA_SHADER_FRAGMENT && data->fs.blend_consts.count > 0) {
+       program.buffers[program.buffer_count++] = (struct pvr_pds_buffer){
+          .type = PVR_BUFFER_TYPE_BLEND_CONSTS,
+@@ -2499,6 +2524,12 @@ static void pvr_init_descriptors(pco_data *data,
+ 
+          binding_data->is_inline_ubo = layout_binding->type ==
+                                        VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK;
++
++         binding_data->can_hoist_ubo =
++            (layout_binding->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER ||
++             layout_binding->type ==
++                VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC) &&
++            layout_binding->descriptor_count == 1;
+       }
+    }
+ }
+@@ -2632,6 +2663,24 @@ static void pvr_setup_descriptors(pco_data *data,
+       data->common.shareds += count;
+    }
+ 
++   /* Allocate shareds for the hoisted UBO ranges. */
++   for (unsigned desc_set = 0; desc_set < ARRAY_SIZE(data->common.desc_sets);
++        ++desc_set) {
++      pco_descriptor_set_data *desc_set_data =
++         &data->common.desc_sets[desc_set];
++
++      for (unsigned binding = 0;
++           desc_set_data->bindings && binding < desc_set_data->binding_count;
++           ++binding) {
++         pco_binding_data *binding_data = &desc_set_data->bindings[binding];
++         if (!binding_data->hoisted)
++            continue;
++
++         binding_data->hoist_range.start = data->common.shareds;
++         data->common.shareds += binding_data->hoist_range.count;
++      }
++   }
++
+    if (data->common.uses.point_sampler) {
+       data->common.shareds = ALIGN_POT(data->common.shareds, 4);
+       data->common.point_sampler = (pco_range){
+@@ -2669,6 +2718,16 @@ static void pvr_setup_descriptors(pco_data *data,
+ 
+       data->common.shareds += 3;
+    }
++
++   /* The hoisted UBO ranges (at most 256 dwords, see hoist_ubo_ranges()) come
++    * on top of the descriptors and push constants; all of it has to fit in a
++    * task's shared register allocation.
++    */
++   assert(data->common.shareds <= (stage == MESA_SHADER_COMPUTE
++                                       ? ROGUE_MAX_COMPUTE_SHARED_REGISTERS
++                                       : stage == MESA_SHADER_VERTEX
++                                          ? ROGUE_MAX_VERTEX_SHARED_REGISTERS
++                                          : ROGUE_MAX_PIXEL_SHARED_REGISTERS));
+ }
+ 
+ static void
+diff --git a/src/imagination/vulkan/pvr_device.c b/src/imagination/vulkan/pvr_device.c
+index a76160719f02..238abe2dc394 100644
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -1302,9 +1302,20 @@ void pvr_GetBufferMemoryRequirements2(
+ 
+    size = buffer->vk.size;
+ 
+-   if (size % device->ws->page_size == 0 ||
+-       size % device->ws->page_size >
+-          device->ws->page_size - PVR_BUFFER_MEMORY_PADDING_SIZE) {
++   if (buffer->vk.usage & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) {
++      /* A UBO range hoisted into shared registers is loaded as a whole, up
++       * to PVR_UBO_HOIST_WINDOW_BYTES from the bound offset, whatever the
++       * bound range or the buffer size, and its loads are not bounds
++       * checked. Reserve that much memory behind every uniform buffer, so
++       * that such a load only ever reads memory bound to this buffer (which
++       * robustBufferAccess allows for out-of-bounds reads) and never the
++       * next resource in the same allocation. This also covers the padding
++       * below.
++       */
++      size += PVR_UBO_HOIST_WINDOW_BYTES;
++   } else if (size % device->ws->page_size == 0 ||
++              size % device->ws->page_size >
++                 device->ws->page_size - PVR_BUFFER_MEMORY_PADDING_SIZE) {
+       /* TODO: We can save memory by having one extra virtual page mapped
+        * in and having the first and last virtual page mapped to the first
+        * physical address.

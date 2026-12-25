@@ -1,7 +1,7 @@
-From a51ef8a9d9352867ccf967d0b5ba60a16ce5398f Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 10:42:38 +0100
-Subject: [PATCH 034/100] ASoC: sun4i-codec: Add A100 headphone jack detection
+Subject: [PATCH] ASoC: sun4i-codec: Add A100 headphone jack detection
 
 The A100/A133 codec detects the headphone jack itself (HMIC block): with
 JACKDETEN set it raises plug-in and removal interrupts on the codec
@@ -26,7 +26,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 129 insertions(+)
 
 diff --git a/sound/soc/sunxi/sun4i-codec.c b/sound/soc/sunxi/sun4i-codec.c
-index f1205f52e..5da289062 100644
+index f1205f52e1be..5da289062dd4 100644
 --- a/sound/soc/sunxi/sun4i-codec.c
 +++ b/sound/soc/sunxi/sun4i-codec.c
 @@ -16,7 +16,9 @@

@@ -1,7 +1,7 @@
-From 3261a18e233d486f6782cd5aa539cfebe12fdbd4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 19:06:19 +0100
-Subject: [PATCH 098/100] wifi: xradio: Declare the firmware files
+Subject: [PATCH] wifi: xradio: Declare the firmware files
 
 The driver loads a boot loader, a firmware and an SDD file for each chip
 but declares none of them, so initramfs generators and packaging do not
@@ -14,7 +14,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 8 insertions(+)
 
 diff --git a/drivers/net/wireless/xradio/fwio.c b/drivers/net/wireless/xradio/fwio.c
-index 409a321ed..788c2eb7a 100644
+index 409a321ed801..788c2eb7ab8f 100644
 --- a/drivers/net/wireless/xradio/fwio.c
 +++ b/drivers/net/wireless/xradio/fwio.c
 @@ -16,12 +16,20 @@

@@ -1,8 +1,8 @@
-From 872bcdd54f8f20a776f73d24d31c0360c2fbde69 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 11:45:07 +0100
-Subject: [PATCH 002/100] phy: sun4i-usb: Disable the helper PHY's PMU clock,
- not our own
+Subject: [PATCH] phy: sun4i-usb: Disable the helper PHY's PMU clock, not our
+ own
 
 The PMU clock of PHY2 is only enabled to clear its SIDDQ bit, but the code
 then disabled the clock of the PHY being initialised instead. On H616 that
@@ -17,7 +17,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index e2fbf8ccf..839856c09 100644
+index e2fbf8ccf99e..839856c09e30 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
 @@ -318,7 +318,7 @@ static int sun4i_usb_phy_init(struct phy *_phy)

@@ -1,7 +1,7 @@
-From 07a906ef4948f6ec426c7b5643dcb8e1f8625a01 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 13:46:50 +0100
-Subject: [PATCH 047/100] usb: musb: sunxi: Add DMA support
+Subject: [PATCH] usb: musb: sunxi: Add DMA support
 
 Use the SoC's general purpose DMA controller, which has a request line per
 OTG endpoint, through dmaengine: one channel per endpoint and direction,
@@ -36,7 +36,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  5 files changed, 331 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/usb/musb/Kconfig b/drivers/usb/musb/Kconfig
-index 1b0d27d8e..ab9d6982b 100644
+index 1b0d27d8e02f..ab9d6982bee7 100644
 --- a/drivers/usb/musb/Kconfig
 +++ b/drivers/usb/musb/Kconfig
 @@ -143,6 +143,18 @@ config USB_UX500_DMA
@@ -59,7 +59,7 @@ index 1b0d27d8e..ab9d6982b 100644
  	bool 'Inventra'
  	depends on USB_MUSB_OMAP2PLUS || USB_MUSB_MEDIATEK || USB_MUSB_JZ4740 || USB_MUSB_POLARFIRE_SOC
 diff --git a/drivers/usb/musb/musb_core.h b/drivers/usb/musb/musb_core.h
-index 91b5b6b66..59d72da28 100644
+index 91b5b6b66f96..59d72da2810b 100644
 --- a/drivers/usb/musb/musb_core.h
 +++ b/drivers/usb/musb/musb_core.h
 @@ -143,6 +143,7 @@ struct musb_io;
@@ -71,7 +71,7 @@ index 91b5b6b66..59d72da28 100644
  #define MUSB_DA8XX		BIT(8)
  #define MUSB_PRESERVE_SESSION	BIT(7)
 diff --git a/drivers/usb/musb/musb_dma.h b/drivers/usb/musb/musb_dma.h
-index c3abe0aa6..4bddd84d4 100644
+index c3abe0aa6780..4bddd84d4ffc 100644
 --- a/drivers/usb/musb/musb_dma.h
 +++ b/drivers/usb/musb/musb_dma.h
 @@ -55,8 +55,13 @@ struct musb_hw_ep;
@@ -90,7 +90,7 @@ index c3abe0aa6..4bddd84d4 100644
  #ifdef CONFIG_USB_TI_CPPI41_DMA
  #define musb_dma_cppi41(musb)		(musb->ops->quirks & MUSB_DMA_CPPI41)
 diff --git a/drivers/usb/musb/musb_host.c b/drivers/usb/musb/musb_host.c
-index aaa6ae66d..54f7253c6 100644
+index aaa6ae66ddf1..54f7253c60b5 100644
 --- a/drivers/usb/musb/musb_host.c
 +++ b/drivers/usb/musb/musb_host.c
 @@ -1861,8 +1861,13 @@ void musb_host_rx(struct musb *musb, u8 epnum)
@@ -109,7 +109,7 @@ index aaa6ae66d..54f7253c6 100644
  		/* REVISIT this happened for a while on some short reads...
  		 * the cleanup still needs investigation... looks bad...
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index 11c5ac2e1..f7f11c400 100644
+index 11c5ac2e1a17..f7f11c400e6d 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
 @@ -9,6 +9,7 @@

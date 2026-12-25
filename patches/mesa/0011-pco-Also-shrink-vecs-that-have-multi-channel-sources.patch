@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Mon, 9 Nov 2026 07:24:38 +0100
+Subject: [PATCH] pco: Also shrink vecs that have multi-channel sources
+
+pco_shrink_vecs() skipped every vec with a collated (multi-channel)
+source. The data vector of a sample instruction is such a vec, and its
+unused trailing channels became 12-14 zero moves in front of every
+texture sample.
+
+Shrink those too, by dropping whole trailing sources: a collated source
+is kept or dropped as a whole, so the channel offsets of the remaining
+sources don't change.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/pco/pco_opt.c | 35 ++++++++++++++++++-----------------
+ 1 file changed, 18 insertions(+), 17 deletions(-)
+
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index b9aedeae1975..deac962de3cd 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -679,16 +679,6 @@ bool pco_dce(pco_shader *shader)
+    return progress;
+ }
+ 
+-static inline bool only_uncollated_elems(pco_instr *vec)
+-{
+-   pco_foreach_instr_src (psrc, vec) {
+-      if (pco_ref_get_chans(*psrc) > 1)
+-         return false;
+-   }
+-
+-   return true;
+-}
+-
+ /**
+  * \brief Shrinks vectors with unused components.
+  *
+@@ -704,10 +694,6 @@ bool pco_shrink_vecs(pco_shader *shader)
+          if (vec->op != PCO_OP_VEC)
+             continue;
+ 
+-         /* Can't shrink if has collated elems. */
+-         if (!only_uncollated_elems(vec))
+-            continue;
+-
+          pco_ref *pdest = &vec->dest[0];
+          unsigned chans_used = 0;
+          unsigned chans = pco_ref_get_chans(*pdest);
+@@ -736,13 +722,28 @@ bool pco_shrink_vecs(pco_shader *shader)
+          ++chans_used;
+          assert(chans_used <= chans);
+ 
++         /* Keep whole sources up to the last used channel; collated (multi-
++          * channel) sources are kept or dropped as a whole, so the offsets
++          * of the remaining channels don't change. This drops e.g. the
++          * padding of sample instruction data.
++          */
++         unsigned kept_chans = 0;
++         unsigned kept_srcs = 0;
++         pco_foreach_instr_src (psrc, vec) {
++            if (kept_chans >= chans_used)
++               break;
++
++            kept_chans += pco_ref_get_chans(*psrc);
++            ++kept_srcs;
++         }
++
+          /* Whole vec used, skip. */
+-         if (chans_used == chans)
++         if (kept_chans == chans)
+             continue;
+ 
+          /* Update the vec. */
+-         vec->num_srcs = chans_used;
+-         *pdest = pco_ref_chans(*pdest, chans_used);
++         vec->num_srcs = kept_srcs;
++         *pdest = pco_ref_chans(*pdest, kept_chans);
+ 
+          progress = true;
+       }

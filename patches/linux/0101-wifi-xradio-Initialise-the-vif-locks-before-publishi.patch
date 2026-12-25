@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 02:33:44 +0100
+Subject: [PATCH] wifi: xradio: Initialise the vif locks before publishing the
+ vif
+
+xradio_add_interface() stores a pointer to the vif private data at the
+start of vif->drv_priv. That area is struct xradio_vif itself, so the
+pointer overwrites its first two members, enabled and vif_lock. The lock
+is only repaired later, in xradio_vif_setup(), after the vif was already
+added to vif_list.
+
+If the bh thread looks up the vif in between, it takes a lock that holds
+the upper half of a kernel address. The queued spinlock code decodes that
+as a waiter on a nonexistent CPU and writes to a bad address:
+
+  Unable to handle kernel paging request at virtual address ffff80017cf1c715
+  pc : queued_spin_lock_slowpath+0x1c8/0x320
+  Call trace:
+   queued_spin_lock_slowpath+0x1c8/0x320 (P)
+   wsm_get_tx+0x128/0x780
+   xradio_bh_exchange.isra.0+0x12c/0x644
+
+Nothing reads the stored pointer, so drop it, and initialise the locks
+before the vif becomes visible to the bh thread.
+
+Fixes: f63ada4da ("net: wireless: Import the xradio XR819 driver")
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ drivers/net/wireless/xradio/sta.c | 16 ++++++++++------
+ 1 file changed, 10 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/sta.c b/drivers/net/wireless/xradio/sta.c
+index 483d4c469d61..57086db45bb4 100644
+--- a/drivers/net/wireless/xradio/sta.c
++++ b/drivers/net/wireless/xradio/sta.c
+@@ -183,8 +183,8 @@ int xradio_add_interface(struct ieee80211_hw *dev,
+ 	int ret;
+ 	struct xradio_common *hw_priv = dev->priv;
+ 	struct xradio_vif *priv;
+-	struct xradio_vif **drv_priv = (void *)vif->drv_priv;
+ 	int i;
++
+ 	if (atomic_read(&hw_priv->num_vifs) >= XRWL_MAX_VIFS)
+ 		return -EOPNOTSUPP;
+ 
+@@ -201,7 +201,14 @@ int xradio_add_interface(struct ieee80211_hw *dev,
+ 	priv = xrwl_get_vif_from_ieee80211(vif);
+ 	atomic_set(&priv->enabled, 0);
+ 
+-	*drv_priv = priv;
++	/*
++	 * The bh thread takes these locks as soon as the vif is in vif_list,
++	 * so they have to be ready before that.
++	 */
++	spin_lock_init(&priv->vif_lock);
++	spin_lock_init(&priv->bss_loss_lock);
++	spin_lock_init(&priv->ps_state_lock);
++
+ 	/* __le32 auto_calibration_mode = __cpu_to_le32(1); */
+ 
+ 	mutex_lock(&hw_priv->conf_mutex);
+@@ -1831,8 +1838,7 @@ int xradio_vif_setup(struct xradio_vif *priv)
+ 
+ 	//reset channel change flag, yangfh 2015-5-15 17:12:14
+ 	hw_priv->channel_changed  = 0;
+-	/* Setup per vif workitems and locks */
+-	spin_lock_init(&priv->vif_lock);
++	/* Setup per vif workitems */
+ 	INIT_WORK(&priv->join_work, xradio_join_work);
+ 	INIT_DELAYED_WORK(&priv->join_timeout, xradio_join_timeout);
+ 	INIT_WORK(&priv->unjoin_work, xradio_unjoin_work);
+@@ -1841,9 +1847,7 @@ int xradio_vif_setup(struct xradio_vif *priv)
+ 	INIT_DELAYED_WORK(&priv->bss_loss_work, xradio_bss_loss_work);
+ 	INIT_DELAYED_WORK(&priv->connection_loss_work, xradio_connection_loss_work);
+ 	priv->bss_loss_status = XRADIO_BSS_LOSS_NONE;
+-	spin_lock_init(&priv->bss_loss_lock);
+ 	INIT_WORK(&priv->tx_failure_work, xradio_tx_failure_work);
+-	spin_lock_init(&priv->ps_state_lock);
+ 	INIT_DELAYED_WORK(&priv->set_cts_work, xradio_set_cts_work);
+ 	INIT_WORK(&priv->set_tim_work, xradio_set_tim_work);
+ 	INIT_WORK(&priv->multicast_start_work, xradio_multicast_start_work);

@@ -1,0 +1,303 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Mon, 2 Nov 2026 09:53:12 +0100
+Subject: [PATCH] pvr: Share the render targets of dynamic renders of the same
+ size
+
+Every dynamic render created its own render targets, and with them new
+RT datasets (free lists, region headers, ...) once it was submitted.
+Share them between the dynamic renders of the same size (width, height
+and layers) through the device cache, as the renders of a framebuffer
+share theirs: the RT datasets are created lazily per sample count, and
+a render target has its own mutex and validity for use from several
+command buffers.
+
+The table holds at most 16 render sizes. Each entry keeps the RT
+datasets created so far for its size, so the bound is about that
+memory: clients render to a handful of sizes at a time (swapchain,
+offscreen targets, the passes of a post-processing chain), and a size
+that was evicted only costs creating its datasets again.
+
+On a GE8300 (TrimUI Smart Pro), with the previous commits, CPU use of
+one core at 60 fps: weston-simple-egl on Zink 71% -> 22%, the cage
+compositor (Zink) compositing vkcube 42% -> 14%, vkcube on
+VK_KHR_display 22% -> 12%.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  |  3 +-
+ src/imagination/vulkan/pvr_arch_framebuffer.c | 88 +++++++++++++++++--
+ src/imagination/vulkan/pvr_device.c           | 35 +++++++-
+ src/imagination/vulkan/pvr_device.h           | 10 +++
+ src/imagination/vulkan/pvr_framebuffer.h      | 12 ++-
+ 5 files changed, 138 insertions(+), 10 deletions(-)
+
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 91c466c01fbe..a52395b62c2f 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -5096,7 +5096,8 @@ void PVR_PER_ARCH(CmdBeginRendering)(VkCommandBuffer commandBuffer,
+                                         NULL,
+                                         state->render_pass_info.rstate,
+                                         1,
+-                                        &dr_info->hw_render);
++                                        &dr_info->hw_render,
++                                        true);
+    if (result != VK_SUCCESS) {
+       vk_command_buffer_set_error(&cmd_buffer->vk, result);
+       goto err_cleanup_tile_buffers;
+diff --git a/src/imagination/vulkan/pvr_arch_framebuffer.c b/src/imagination/vulkan/pvr_arch_framebuffer.c
+index 22fdd71afe28..baac0493b939 100644
+--- a/src/imagination/vulkan/pvr_arch_framebuffer.c
++++ b/src/imagination/vulkan/pvr_arch_framebuffer.c
+@@ -93,12 +93,68 @@ err_mutex_destroy:
+    return false;
+ }
+ 
++/* Returns the device's render targets for renders of rstate's size, creating
++ * them when needed, or NULL when the cache is full.
++ */
++static const struct pvr_cached_render_targets *
++pvr_render_targets_cache_get(struct pvr_device *device,
++                             const struct pvr_render_state *rstate,
++                             uint32_t render_targets_count)
++{
++   const uint32_t key[] = { rstate->width, rstate->height, rstate->layers };
++   const struct pvr_cached_render_targets *cached;
++   struct pvr_cached_render_targets rts = {
++      .count = render_targets_count,
++   };
++
++   bool taken;
++
++   cached = pvr_device_cache_lookup(device,
++                                    &device->caches.render_targets,
++                                    key,
++                                    sizeof(key));
++   if (cached)
++      return cached;
++
++   rts.render_targets = vk_zalloc(&device->vk.alloc,
++                                  sizeof(*rts.render_targets) *
++                                     render_targets_count,
++                                  8,
++                                  VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
++   if (!rts.render_targets)
++      return NULL;
++
++   if (!pvr_render_targets_init(rts.render_targets, render_targets_count))
++      goto err_free_render_targets;
++
++   cached = pvr_device_cache_insert(device,
++                                    &device->caches.render_targets,
++                                    key,
++                                    sizeof(key),
++                                    &rts,
++                                    sizeof(rts),
++                                    &taken);
++   if (!taken) {
++      /* Not cached, or another thread inserted this size first. */
++      pvr_render_targets_fini(rts.render_targets, render_targets_count);
++      goto err_free_render_targets;
++   }
++
++   return cached;
++
++err_free_render_targets:
++   vk_free(&device->vk.alloc, rts.render_targets);
++
++   return cached;
++}
++
+ VkResult
+ pvr_arch_render_state_setup(struct pvr_device *device,
+                             const VkAllocationCallbacks *pAllocator,
+                             struct pvr_render_state *rstate,
+                             uint32_t render_count,
+-                            const struct pvr_renderpass_hwsetup_render *renders)
++                            const struct pvr_renderpass_hwsetup_render *renders,
++                            bool cache_render_targets)
+ {
+    struct pvr_spm_bgobj_state *spm_bgobj_state_per_render;
+    struct pvr_spm_eot_state *spm_eot_state_per_render;
+@@ -130,9 +186,27 @@ pvr_arch_render_state_setup(struct pvr_device *device,
+       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+    }
+ 
++   rstate->mem = render_targets;
+    rstate->render_targets = render_targets;
+    rstate->render_targets_count = render_targets_count;
+-   if (!pvr_render_targets_init(rstate->render_targets, render_targets_count)) {
++   rstate->render_targets_cache_ref = NULL;
++
++   /* Dynamic renders of the same size share their render targets (and with
++    * them the RT datasets, which are expensive to create), as the renders of
++    * a framebuffer do.
++    */
++   if (cache_render_targets) {
++      const struct pvr_cached_render_targets *cached =
++         pvr_render_targets_cache_get(device, rstate, render_targets_count);
++
++      if (cached) {
++         rstate->render_targets = cached->render_targets;
++         rstate->render_targets_cache_ref = cached;
++      }
++   }
++
++   if (!rstate->render_targets_cache_ref &&
++       !pvr_render_targets_init(rstate->render_targets, render_targets_count)) {
+       result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+       goto err_free_render_targets;
+    }
+@@ -195,10 +269,13 @@ err_release_scratch_buffer:
+    pvr_spm_scratch_buffer_release(device, rstate->scratch_buffer);
+ 
+ err_finish_render_targets:
+-   pvr_render_targets_fini(rstate->render_targets, render_targets_count);
++   if (rstate->render_targets_cache_ref)
++      pvr_device_cache_put(device, rstate->render_targets_cache_ref);
++   else
++      pvr_render_targets_fini(rstate->render_targets, render_targets_count);
+ 
+ err_free_render_targets:
+-   vk_free2(&device->vk.alloc, pAllocator, rstate->render_targets);
++   vk_free2(&device->vk.alloc, pAllocator, rstate->mem);
+ 
+    return result;
+ }
+@@ -277,7 +354,8 @@ PVR_PER_ARCH(CreateFramebuffer)(VkDevice _device,
+                                         pAllocator,
+                                         rstate,
+                                         pass->hw_setup->render_count,
+-                                        pass->hw_setup->renders);
++                                        pass->hw_setup->renders,
++                                        false);
+    if (result != VK_SUCCESS)
+       goto err_free_framebuffer;
+ 
+diff --git a/src/imagination/vulkan/pvr_device.c b/src/imagination/vulkan/pvr_device.c
+index 72931f46c709..a76160719f02 100644
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -1076,6 +1076,26 @@ uint32_t pvr_eot_cache_key(const struct pvr_eot_props *props,
+    return n * sizeof(*key);
+ }
+ 
++/* Render targets of dynamic renders, see pvr_cached_render_targets.
++ *
++ * Each entry holds the RT datasets (with their free lists and region
++ * headers, sized for the render) created so far for one render size, so
++ * the cap bounds that memory rather than the number of programs. Clients
++ * render to a handful of sizes at a time (swapchain, offscreen targets,
++ * the passes of a post-processing chain); 16 sizes leave room for that,
++ * and an evicted size only costs creating its datasets again.
++ */
++#define PVR_RENDER_TARGETS_CACHE_MAX_ENTRIES 16U
++
++static void pvr_cached_render_targets_free(struct pvr_device *device,
++                                           void *payload)
++{
++   struct pvr_cached_render_targets *rts = payload;
++
++   pvr_render_targets_fini(rts->render_targets, rts->count);
++   vk_free(&device->vk.alloc, rts->render_targets);
++}
++
+ void pvr_device_caches_init(struct pvr_device *device)
+ {
+    simple_mtx_init(&device->caches.mtx, mtx_plain);
+@@ -1089,12 +1109,17 @@ void pvr_device_caches_init(struct pvr_device *device)
+       .max_entries = PVR_EOT_CACHE_MAX_ENTRIES,
+       .free_payload = pvr_eot_prog_free,
+    };
++   device->caches.render_targets = (struct pvr_device_cache){
++      .max_entries = PVR_RENDER_TARGETS_CACHE_MAX_ENTRIES,
++      .free_payload = pvr_cached_render_targets_free,
++   };
+ }
+ 
+ void pvr_device_caches_finish(struct pvr_device *device)
+ {
+    pvr_device_cache_finish(device, &device->caches.load_ops);
+    pvr_device_cache_finish(device, &device->caches.eots);
++   pvr_device_cache_finish(device, &device->caches.render_targets);
+ 
+    simple_mtx_destroy(&device->caches.mtx);
+ }
+@@ -1242,10 +1267,14 @@ void pvr_render_state_cleanup(struct pvr_device *device,
+    }
+ 
+    pvr_spm_scratch_buffer_release(device, rstate->scratch_buffer);
+-   pvr_render_targets_fini(rstate->render_targets,
+-                           rstate->render_targets_count);
++   if (rstate->render_targets_cache_ref) {
++      pvr_device_cache_put(device, rstate->render_targets_cache_ref);
++   } else {
++      pvr_render_targets_fini(rstate->render_targets,
++                              rstate->render_targets_count);
++   }
+    pvr_bo_suballoc_free(rstate->ppp_state_bo);
+-   vk_free2(&device->vk.alloc, pAllocator, rstate->render_targets);
++   vk_free2(&device->vk.alloc, pAllocator, rstate->mem);
+ }
+ 
+ void pvr_GetBufferMemoryRequirements2(
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index 258cc789bc90..4f1453b0747f 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -155,6 +155,8 @@ struct pvr_device {
+       uint64_t clock; /* for the LRU eviction */
+       struct pvr_device_cache load_ops;
+       struct pvr_device_cache eots;
++      /* Render targets of dynamic renders, by size. */
++      struct pvr_device_cache render_targets;
+    } caches;
+ 
+    struct pvr_spm_scratch_buffer_store spm_scratch_buffer_store;
+@@ -262,6 +264,14 @@ struct pvr_load_op_progs {
+    uint32_t shareds_count;
+ };
+ 
++/* Render targets (RT datasets) shared by the dynamic renders of a size, like
++ * the renders of a framebuffer share them.
++ */
++struct pvr_cached_render_targets {
++   struct pvr_render_target *render_targets;
++   uint32_t count;
++};
++
+ /* End of tile USC program. */
+ struct pvr_eot_prog {
+    struct pvr_suballoc_bo *usc_bo;
+diff --git a/src/imagination/vulkan/pvr_framebuffer.h b/src/imagination/vulkan/pvr_framebuffer.h
+index 8f89cc197761..f5dd4177ac64 100644
+--- a/src/imagination/vulkan/pvr_framebuffer.h
++++ b/src/imagination/vulkan/pvr_framebuffer.h
+@@ -48,6 +48,15 @@ struct pvr_render_state {
+ 
+    uint32_t render_targets_count;
+    struct pvr_render_target *render_targets;
++   /* Reference held on the device's cached render targets, if they come
++    * from there (see pvr_device_cache_lookup()); NULL if they are owned.
++    */
++   const void *render_targets_cache_ref;
++
++   /* Allocation holding the per render state (and the render targets when
++    * they aren't cached).
++    */
++   void *mem;
+ 
+    uint64_t scratch_buffer_size;
+    struct pvr_spm_scratch_buffer *scratch_buffer;
+@@ -75,7 +84,8 @@ VkResult PVR_PER_ARCH(render_state_setup)(
+    const VkAllocationCallbacks *pAllocator,
+    struct pvr_render_state *rstate,
+    uint32_t render_count,
+-   const struct pvr_renderpass_hwsetup_render *renders);
++   const struct pvr_renderpass_hwsetup_render *renders,
++   bool cache_render_targets);
+ 
+ #   define pvr_arch_render_state_setup PVR_PER_ARCH(render_state_setup)
+ 

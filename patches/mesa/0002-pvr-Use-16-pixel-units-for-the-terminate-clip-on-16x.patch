@@ -1,22 +1,22 @@
-From 3bc71291436f8b4d0fb8f45b701127dc3ad2ea04 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Mon, 2 Nov 2026 00:23:17 +0100
-Subject: [PATCH 02/10] pvr: Use 16 pixel units for the terminate clip on 16x16
- tile cores
+Subject: [PATCH] pvr: Use 16 pixel units for the terminate clip on 16x16 tile
+ cores
 
 The TA terminate state clip region is in tile units, which are 16 pixels
 on cores with 16x16 tiles, as already done for the region clip. With the
 fixed 32 pixel unit only the top left quarter of the render target was
 binned and rendered on the GE8300.
 
-Signed-off-by: leow149 <leow149@lucidmail.xyz>
 Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
  src/imagination/vulkan/pvr_arch_framebuffer.c | 19 +++++++++----------
  1 file changed, 9 insertions(+), 10 deletions(-)
 
 diff --git a/src/imagination/vulkan/pvr_arch_framebuffer.c b/src/imagination/vulkan/pvr_arch_framebuffer.c
-index e0bc3378a8d..22fdd71afe2 100644
+index e0bc3378a8d8..22fdd71afe28 100644
 --- a/src/imagination/vulkan/pvr_arch_framebuffer.c
 +++ b/src/imagination/vulkan/pvr_arch_framebuffer.c
 @@ -35,6 +35,13 @@ VkResult PVR_PER_ARCH(ppp_state_create)(struct pvr_device *device,

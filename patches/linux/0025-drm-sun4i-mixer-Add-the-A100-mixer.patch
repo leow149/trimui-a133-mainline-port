@@ -1,7 +1,7 @@
-From cec25a84b30cc3cc0ba0b5eb0d678bc86f8daa1e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 00:21:27 +0100
-Subject: [PATCH 025/100] drm/sun4i: mixer: Add the A100 mixer
+Subject: [PATCH] drm/sun4i: mixer: Add the A100 mixer
 
 The A100 display engine is DE2-style. The configuration of mixer 0 comes
 from the vendor BSP's de_feat.c: 2 VI and 2 UI channels, all with scalers.
@@ -17,7 +17,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 23 insertions(+)
 
 diff --git a/drivers/gpu/drm/sun4i/sun8i_mixer.c b/drivers/gpu/drm/sun4i/sun8i_mixer.c
-index b6cd7352e..66179d262 100644
+index b6cd7352e76c..66179d262770 100644
 --- a/drivers/gpu/drm/sun4i/sun8i_mixer.c
 +++ b/drivers/gpu/drm/sun4i/sun8i_mixer.c
 @@ -853,6 +853,25 @@ static const struct sun8i_mixer_cfg sun50i_a64_mixer1_cfg = {

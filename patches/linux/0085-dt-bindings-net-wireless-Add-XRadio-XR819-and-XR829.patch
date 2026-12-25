@@ -1,8 +1,7 @@
-From a3372a3172f083a42ba46824cc6cb32f24f28ac1 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 15 Nov 2026 16:31:28 +0100
-Subject: [PATCH 085/100] dt-bindings: net: wireless: Add XRadio XR819 and
- XR829
+Subject: [PATCH] dt-bindings: net: wireless: Add XRadio XR819 and XR829
 
 Add the XRadio vendor prefix and a binding for the WLAN function of the
 XR819 and XR829 SDIO chips, as used by the xradio driver.
@@ -17,7 +16,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
 
 diff --git a/Documentation/devicetree/bindings/net/wireless/xradio,xr819.yaml b/Documentation/devicetree/bindings/net/wireless/xradio,xr819.yaml
 new file mode 100644
-index 000000000..284222f0f
+index 000000000000..284222f0fc8f
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/net/wireless/xradio,xr819.yaml
 @@ -0,0 +1,61 @@
@@ -83,7 +82,7 @@ index 000000000..284222f0f
 +        };
 +    };
 diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index a5e32e4bf..4933dd7e7 100644
+index a5e32e4bf7be..4933dd7e72c3 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
 @@ -1939,6 +1939,8 @@ patternProperties:

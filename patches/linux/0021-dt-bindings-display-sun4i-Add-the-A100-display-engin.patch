@@ -1,8 +1,8 @@
-From b251534b9c553a1d139e52dd5eb24dbdf35e9ba9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 15 Nov 2026 16:31:30 +0100
-Subject: [PATCH 021/100] dt-bindings: display: sun4i: Add the A100 display
- engine and DE2 bus
+Subject: [PATCH] dt-bindings: display: sun4i: Add the A100 display engine and
+ DE2 bus
 
 The A100 display engine and DE2 bus are compatible with the A64 ones. Only
 mixer 0 is supported so far, so the A100 display engine takes a single
@@ -16,7 +16,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  2 files changed, 28 insertions(+), 18 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/bus/allwinner,sun50i-a64-de2.yaml b/Documentation/devicetree/bindings/bus/allwinner,sun50i-a64-de2.yaml
-index 232252e88..9b141c350 100644
+index 232252e8825e..9b141c3505d3 100644
 --- a/Documentation/devicetree/bindings/bus/allwinner,sun50i-a64-de2.yaml
 +++ b/Documentation/devicetree/bindings/bus/allwinner,sun50i-a64-de2.yaml
 @@ -24,7 +24,9 @@ properties:
@@ -31,7 +31,7 @@ index 232252e88..9b141c350 100644
  
    reg:
 diff --git a/Documentation/devicetree/bindings/display/allwinner,sun4i-a10-display-engine.yaml b/Documentation/devicetree/bindings/display/allwinner,sun4i-a10-display-engine.yaml
-index e6088f379..323002ca1 100644
+index e6088f379f70..323002ca1c3c 100644
 --- a/Documentation/devicetree/bindings/display/allwinner,sun4i-a10-display-engine.yaml
 +++ b/Documentation/devicetree/bindings/display/allwinner,sun4i-a10-display-engine.yaml
 @@ -48,23 +48,27 @@ description: |

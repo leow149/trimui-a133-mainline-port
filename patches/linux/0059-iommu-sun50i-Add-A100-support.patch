@@ -1,7 +1,7 @@
-From 68dc1881723c65ae6908eda8530a3aea727ca957 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Mon, 2 Nov 2026 09:12:25 +0100
-Subject: [PATCH 059/100] iommu: sun50i: Add A100 support
+Subject: [PATCH] iommu: sun50i: Add A100 support
 
 The A100 IOMMU is programmed like the H6 one but has no reset line. Add
 per-compatible data saying whether there is one, so the reset stays
@@ -18,7 +18,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 21 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/iommu/sun50i-iommu.c b/drivers/iommu/sun50i-iommu.c
-index be3f1ce69..5bcc4e09b 100644
+index be3f1ce696ba..5bcc4e09b378 100644
 --- a/drivers/iommu/sun50i-iommu.c
 +++ b/drivers/iommu/sun50i-iommu.c
 @@ -97,6 +97,10 @@

@@ -1,7 +1,7 @@
-From a334b6fcf99abce40cd4e5ab49f0f31fe0720607 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 15 Nov 2026 16:31:29 +0100
-Subject: [PATCH 029/100] dt-bindings: rtc: sun6i: Add the Allwinner A100 RTC
+Subject: [PATCH] dt-bindings: rtc: sun6i: Add the Allwinner A100 RTC
 
 The A100 RTC is compatible with the R329 one, except that it has no
 internal SPI clock, so there is no AHB clock input.
@@ -13,7 +13,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 30 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml b/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
-index f2b91186e..0ff9e9530 100644
+index f2b91186ed37..0ff9e9530016 100644
 --- a/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
 +++ b/Documentation/devicetree/bindings/rtc/allwinner,sun6i-a31-rtc.yaml
 @@ -32,6 +32,7 @@ properties:

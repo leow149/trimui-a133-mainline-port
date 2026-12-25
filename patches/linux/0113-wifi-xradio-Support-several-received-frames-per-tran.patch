@@ -1,0 +1,133 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 16:12:35 +0100
+Subject: [PATCH] wifi: xradio: Support several received frames per transfer
+
+The firmware advertises this with capability bit 15 and enables it with
+bit 2 of the multi-TX confirm MIB. Off by default (multi_rx).
+---
+ drivers/net/wireless/xradio/bh.c   | 53 ++++++++++++++++++++++++++++++
+ drivers/net/wireless/xradio/bh.h   |  4 +++
+ drivers/net/wireless/xradio/main.c |  7 ++--
+ drivers/net/wireless/xradio/wsm.h  |  5 +--
+ 4 files changed, 65 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
+index 83d6f7ae3f44..0743bd469584 100644
+--- a/drivers/net/wireless/xradio/bh.c
++++ b/drivers/net/wireless/xradio/bh.c
+@@ -481,6 +481,53 @@ static int xradio_bh_rx_availlen(struct xradio_common *hw_priv){
+ 	return READLEN(ctrl_reg);
+ }
+ 
++bool xradio_multi_rx;
++module_param_named(multi_rx, xradio_multi_rx, bool, 0644);
++MODULE_PARM_DESC(multi_rx, "Let the firmware pass several received frames per transfer (applied at probe)");
++
++/* Several receive indications in one transfer, each padded to 4 bytes. */
++static int xradio_bh_multi_rx(struct xradio_common *hw_priv, u8 *data,
++			      size_t total)
++{
++	while (total >= sizeof(struct wsm_hdr)) {
++		struct wsm_hdr *wsm = (struct wsm_hdr *)data;
++		size_t len = __le32_to_cpu(wsm->len);
++		int id = __le32_to_cpu(wsm->id) & 0xFFF;
++		struct sk_buff *skb;
++		int ret;
++
++		if (len < sizeof(*wsm) || len > total) {
++			dev_err(hw_priv->pdev,
++				"bad multi-rx: id 0x%04x len %zu left %zu\n",
++				id, len, total);
++			return -EINVAL;
++		}
++
++		/* The firmware also appends other messages: not for us. */
++		if ((id & 0xC3F) != 0x0804)
++			goto next;
++
++		skb = xradio_get_skb(hw_priv, len);
++		if (!skb)
++			return -ENOMEM;
++		skb_trim(skb, 0);
++		skb_put_data(skb, data, len);
++		ret = wsm_handle_rx(hw_priv, id, (struct wsm_hdr *)skb->data,
++				    &skb);
++		if (skb && xradio_put_resv_skb(hw_priv, skb))
++			xradio_put_skb(hw_priv, skb);
++		if (ret)
++			return ret;
++
++next:
++		len = min(ALIGN(len, 4), total);
++		data += len;
++		total -= len;
++	}
++
++	return 0;
++}
++
+ static int xradio_bh_rx(struct xradio_common *hw_priv, u16* nextlen) {
+ 	size_t read_len = 0;
+ 	struct sk_buff *skb_rx = NULL;
+@@ -573,6 +620,12 @@ static int xradio_bh_rx(struct xradio_common *hw_priv, u16* nextlen) {
+ 
+ 	hw_priv->wsm_rx_seq = (wsm_seq + 1) & 7;
+ 
++	/* read_len includes the 2 bytes of the piggybacked control register */
++	if ((wsm_id & 0xC3F) == 0x0804 && ALIGN(wsm_len, 4) < read_len - 2) {
++		ret = xradio_bh_multi_rx(hw_priv, data, read_len - 2) ? -1 : 1;
++		goto out;
++	}
++
+ 	/* Process tx frames confirm. */
+ 	if (wsm_id & 0x0400) {
+ 		if (wsm_release_tx_buffer(hw_priv, 1) < 0) {
+diff --git a/drivers/net/wireless/xradio/bh.h b/drivers/net/wireless/xradio/bh.h
+index c9e016f43e32..cdb7e682a0b3 100644
+--- a/drivers/net/wireless/xradio/bh.h
++++ b/drivers/net/wireless/xradio/bh.h
+@@ -41,4 +41,8 @@ int xradio_init_resv_skb(struct xradio_common *hw_priv);
+ void xradio_deinit_resv_skb(struct xradio_common *hw_priv);
+ int xradio_realloc_resv_skb(struct xradio_common *hw_priv,
+ 							struct sk_buff *skb);
++/* The firmware can pass several received frames in one transfer. */
++#define WSM_CAP_MULTI_RX	0x8000
++extern bool xradio_multi_rx;
++
+ #endif /* XRADIO_BH_H */
+diff --git a/drivers/net/wireless/xradio/main.c b/drivers/net/wireless/xradio/main.c
+index fa23576f33af..49537b1c4968 100644
+--- a/drivers/net/wireless/xradio/main.c
++++ b/drivers/net/wireless/xradio/main.c
+@@ -603,8 +603,11 @@ int xradio_core_init(struct sdio_func* func)
+ 	for (if_id = 0; if_id < xrwl_get_nr_hw_ifaces(hw_priv); if_id++) {
+ 		/* Set low-power mode. */
+ 		WARN_ON(wsm_set_operational_mode(hw_priv, &defaultoperationalmode, if_id));
+-		/* Enable multi-TX confirmation */
+-		WARN_ON(wsm_use_multi_tx_conf(hw_priv, true, if_id));
++		/* Enable multi-TX confirmation and multi-RX indication */
++		WARN_ON(wsm_use_multi_tx_conf(hw_priv, true,
++				xradio_multi_rx &&
++				(hw_priv->wsm_caps.firmwareCap & WSM_CAP_MULTI_RX),
++				if_id));
+ 	}
+ 
+ 	/* Register wireless net device. */
+diff --git a/drivers/net/wireless/xradio/wsm.h b/drivers/net/wireless/xradio/wsm.h
+index 167683c05d8e..71f2daac8fe7 100644
+--- a/drivers/net/wireless/xradio/wsm.h
++++ b/drivers/net/wireless/xradio/wsm.h
+@@ -2288,9 +2288,10 @@ static inline int wsm_get_p2p_ps_modeinfo(struct xradio_common *hw_priv,
+ /* UseMultiTxConfMessage */
+ 
+ static inline int wsm_use_multi_tx_conf(struct xradio_common *hw_priv,
+-					bool enabled, int if_id)
++					bool enabled, bool multi_rx, int if_id)
+ {
+-	__le32 arg = enabled ? __cpu_to_le32(1) : 0;
++	__le32 arg = __cpu_to_le32((enabled ? BIT(0) : 0) |
++				   (multi_rx ? BIT(2) : 0));
+ 
+ 	return wsm_write_mib(hw_priv, WSM_MIB_USE_MULTI_TX_CONF,
+ 			&arg, sizeof(arg), if_id);

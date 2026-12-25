@@ -1,0 +1,224 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 16:21:52 +0100
+Subject: [PATCH] wifi: xradio: Optional receive thread and realtime bus thread
+
+---
+ drivers/net/wireless/xradio/bh.c     | 126 ++++++++++++++++++++++++---
+ drivers/net/wireless/xradio/xradio.h |   6 ++
+ 2 files changed, 118 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
+index 0743bd469584..b9b1d7cd2d60 100644
+--- a/drivers/net/wireless/xradio/bh.c
++++ b/drivers/net/wireless/xradio/bh.c
+@@ -32,6 +32,15 @@ typedef int (*xradio_wsm_handler)(struct xradio_common *hw_priv, u8 *data, size_
+ int wsm_release_buffer_to_fw(struct xradio_vif *priv, int count);
+ #endif
+ static int xradio_bh(void *arg);
++static int xradio_rx_thread(void *arg);
++
++static bool xradio_use_rx_thread;
++module_param_named(rx_thread, xradio_use_rx_thread, bool, 0644);
++MODULE_PARM_DESC(rx_thread, "Process received frames in a second thread (applied at probe)");
++
++static bool xradio_bh_rt;
++module_param_named(bh_rt, xradio_bh_rt, bool, 0644);
++MODULE_PARM_DESC(bh_rt, "Run the bus thread with realtime priority (applied at probe)");
+ 
+ int xradio_register_bh(struct xradio_common *hw_priv)
+ {
+@@ -45,10 +54,29 @@ int xradio_register_bh(struct xradio_common *hw_priv)
+ 	init_waitqueue_head(&hw_priv->bh_wq);
+ 	init_waitqueue_head(&hw_priv->bh_evt_wq);
+ 
++	skb_queue_head_init(&hw_priv->rx_queue);
++	atomic_set(&hw_priv->rx_pending, 0);
++	init_waitqueue_head(&hw_priv->rx_wq);
++	init_waitqueue_head(&hw_priv->rx_idle_wq);
++	hw_priv->rx_thread = NULL;
++	if (xradio_use_rx_thread) {
++		struct task_struct *rx;
++
++		rx = kthread_run(&xradio_rx_thread, hw_priv, "xradio_rx");
++		if (!IS_ERR(rx))
++			hw_priv->rx_thread = rx;
++	}
++
+ 	hw_priv->bh_thread = kthread_run(&xradio_bh, hw_priv, XRADIO_BH_THREAD);
+ 	if (IS_ERR(hw_priv->bh_thread)) {
+ 		ret = PTR_ERR(hw_priv->bh_thread);
+ 		hw_priv->bh_thread = NULL;
++		if (hw_priv->rx_thread) {
++			kthread_stop(hw_priv->rx_thread);
++			hw_priv->rx_thread = NULL;
++		}
++	} else if (xradio_bh_rt) {
++		sched_set_fifo_low(hw_priv->bh_thread);
+ 	}
+ 
+ 	return ret;
+@@ -63,6 +91,12 @@ void xradio_unregister_bh(struct xradio_common *hw_priv)
+ 
+ 	hw_priv->bh_thread = NULL;
+ 	kthread_stop(thread);
++	/* The bus thread was the only producer. */
++	if (hw_priv->rx_thread) {
++		kthread_stop(hw_priv->rx_thread);
++		hw_priv->rx_thread = NULL;
++	}
++	skb_queue_purge(&hw_priv->rx_queue);
+ #ifdef HAS_PUT_TASK_STRUCT
+ 	put_task_struct(thread);
+ #endif
+@@ -270,10 +304,13 @@ void xradio_deinit_resv_skb(struct xradio_common *hw_priv)
+ int xradio_realloc_resv_skb(struct xradio_common *hw_priv,
+ 							struct sk_buff *skb)
+ {
+-	if (!hw_priv->skb_reserved && hw_priv->skb_resv_len) {
+-		hw_priv->skb_reserved = dev_alloc_skb(hw_priv->skb_resv_len);
+-		if (!hw_priv->skb_reserved) {
+-			hw_priv->skb_reserved = skb;
++	if (!READ_ONCE(hw_priv->skb_reserved) && hw_priv->skb_resv_len) {
++		struct sk_buff *resv = dev_alloc_skb(hw_priv->skb_resv_len);
++
++		if (resv) {
++			if (cmpxchg(&hw_priv->skb_reserved, NULL, resv))
++				dev_kfree_skb(resv);
++		} else if (!cmpxchg(&hw_priv->skb_reserved, NULL, skb)) {
+ 			dev_warn(hw_priv->pdev, "xr_alloc_skb failed(%d)\n",
+ 					hw_priv->skb_resv_len);
+ 			return -1;
+@@ -285,20 +322,16 @@ int xradio_realloc_resv_skb(struct xradio_common *hw_priv,
+ static inline struct sk_buff *xradio_get_resv_skb(struct xradio_common *hw_priv,
+ 												  size_t len)
+ {	struct sk_buff *skb = NULL;
+-	if (hw_priv->skb_reserved && len <= hw_priv->skb_resv_len) {
+-		skb = hw_priv->skb_reserved;
+-		hw_priv->skb_reserved = NULL;
+-	}
++	if (len <= hw_priv->skb_resv_len)
++		skb = xchg(&hw_priv->skb_reserved, NULL);
+ 	return skb;
+ }
+ 
+ static inline int xradio_put_resv_skb(struct xradio_common *hw_priv,
+ 									  struct sk_buff *skb)
+ {
+-	if (!hw_priv->skb_reserved && hw_priv->skb_resv_len) {
+-		hw_priv->skb_reserved = skb;
++	if (hw_priv->skb_resv_len && !cmpxchg(&hw_priv->skb_reserved, NULL, skb))
+ 		return 0;
+-	}
+ 	return 1; /* sbk not put to reserve*/
+ }
+ 
+@@ -481,6 +514,72 @@ static int xradio_bh_rx_availlen(struct xradio_common *hw_priv){
+ 	return READLEN(ctrl_reg);
+ }
+ 
++static int xradio_rx_thread(void *arg)
++{
++	struct xradio_common *hw_priv = arg;
++	struct sk_buff *skb;
++	struct wsm_hdr *wsm;
++	int n;
++
++	for (;;) {
++		wait_event_interruptible(hw_priv->rx_wq,
++				!skb_queue_empty(&hw_priv->rx_queue) ||
++				kthread_should_stop());
++		if (skb_queue_empty(&hw_priv->rx_queue)) {
++			if (kthread_should_stop())
++				break;
++			continue;
++		}
++
++		/* mac80211's tasklet then runs here, once per batch */
++		local_bh_disable();
++		for (n = 0; n < 16; n++) {
++			skb = skb_dequeue(&hw_priv->rx_queue);
++			if (!skb)
++				break;
++			wsm = (struct wsm_hdr *)skb->data;
++			if (wsm_handle_rx(hw_priv, __le32_to_cpu(wsm->id) & 0xFFF,
++					  wsm, &skb))
++				dev_err(hw_priv->pdev, "rx frame not handled\n");
++			if (skb && xradio_put_resv_skb(hw_priv, skb))
++				xradio_put_skb(hw_priv, skb);
++		}
++		local_bh_enable();
++		if (atomic_sub_and_test(n, &hw_priv->rx_pending))
++			wake_up(&hw_priv->rx_idle_wq);
++		cond_resched();
++	}
++
++	return 0;
++}
++
++/*
++ * Hand a message from the chip on. Received frames go to the rx thread if
++ * there is one. Everything else but TX confirmations (scan complete, events,
++ * command responses) must not overtake frames received before it.
++ */
++static int xradio_bh_deliver(struct xradio_common *hw_priv, int id,
++			     struct sk_buff **skb)
++{
++	int type = id & ~WSM_TX_LINK_ID(WSM_TX_LINK_ID_MAX);
++
++	if (hw_priv->rx_thread) {
++		if (type == 0x0804 &&
++		    atomic_read(&hw_priv->rx_pending) < 512) {
++			atomic_inc(&hw_priv->rx_pending);
++			skb_queue_tail(&hw_priv->rx_queue, *skb);
++			*skb = NULL;
++			wake_up(&hw_priv->rx_wq);
++			return 0;
++		}
++		if (type != 0x0404 && type != 0x041E)
++			wait_event(hw_priv->rx_idle_wq,
++				   !atomic_read(&hw_priv->rx_pending));
++	}
++
++	return wsm_handle_rx(hw_priv, id, (struct wsm_hdr *)(*skb)->data, skb);
++}
++
+ bool xradio_multi_rx;
+ module_param_named(multi_rx, xradio_multi_rx, bool, 0644);
+ MODULE_PARM_DESC(multi_rx, "Let the firmware pass several received frames per transfer (applied at probe)");
+@@ -512,8 +611,7 @@ static int xradio_bh_multi_rx(struct xradio_common *hw_priv, u8 *data,
+ 			return -ENOMEM;
+ 		skb_trim(skb, 0);
+ 		skb_put_data(skb, data, len);
+-		ret = wsm_handle_rx(hw_priv, id, (struct wsm_hdr *)skb->data,
+-				    &skb);
++		ret = xradio_bh_deliver(hw_priv, id, &skb);
+ 		if (skb && xradio_put_resv_skb(hw_priv, skb))
+ 			xradio_put_skb(hw_priv, skb);
+ 		if (ret)
+@@ -636,7 +734,7 @@ static int xradio_bh_rx(struct xradio_common *hw_priv, u16* nextlen) {
+ 	}
+ 
+ 	/* WSM processing frames. */
+-	if (wsm_handle_rx(hw_priv, wsm_id, wsm, &skb_rx)) {
++	if (xradio_bh_deliver(hw_priv, wsm_id, &skb_rx)) {
+ 		dev_err(hw_priv->pdev, "wsm_handle_rx failed.\n");
+ 		ret = -1;
+ 		goto out;
+diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
+index b0050c6de129..4704f3d1484d 100644
+--- a/drivers/net/wireless/xradio/xradio.h
++++ b/drivers/net/wireless/xradio/xradio.h
+@@ -222,6 +222,12 @@ struct xradio_common {
+ 	atomic_t			bh_suspend;
+ 	bool				bh_parked_by_sdio; /* sdio_suspend() parked bh */
+ 	struct task_struct		*bh_thread;
++	/* Optional second thread handing received frames to mac80211 */
++	struct task_struct		*rx_thread;
++	struct sk_buff_head		rx_queue;
++	atomic_t			rx_pending;
++	wait_queue_head_t		rx_wq;
++	wait_queue_head_t		rx_idle_wq;
+ 	struct dentry			*debugfs_dir;
+ 	int				bh_error;
+ 	wait_queue_head_t		bh_wq;

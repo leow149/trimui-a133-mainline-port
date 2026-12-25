@@ -1,0 +1,258 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Mon, 9 Nov 2026 07:24:38 +0100
+Subject: [PATCH] pvr, pco: Point null UBO descriptors at the zero BO
+
+With nullDescriptor, which Zink enables, every UBO load had a null
+descriptor check in the shader. Zink keeps all GL uniforms in UBOs, so
+that was a compare and a select per uniform.
+
+Point null uniform buffer descriptors (dynamic ones too) at the device's
+zero BO instead, with size 0, and make that BO at least as large as
+maxUniformBufferRange. A UBO load at a constant offset within that
+range then reads zero without a check. Loads at a dynamic offset keep
+the check, as reads through a null descriptor must return zero at any
+offset; get_ubo_size needs none, the size is 0. A null dynamic UBO
+ignores its dynamic offset, so the unchecked loads stay inside the zero
+BO.
+
+The offset of a UBO load is only a NIR constant once descriptor
+references are lowered (it is the descriptor's buffer offset, always 0
+here, plus the constant), and the null descriptor lowering runs before
+that, so recognise that form: pco_nir_ubo_load_const_offset().
+
+The pco_nir_lower_null_descriptor_ubo option is gone.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/common/pvr_limits.h           |  2 +
+ src/imagination/pco/pco_internal.h            |  4 +-
+ src/imagination/pco/pco_nir.c                 | 49 +++++++++++++++++++
+ .../pco/pco_nir_lower_null_descriptors.c      | 20 ++++++--
+ src/imagination/vulkan/pvr_arch_cmd_buffer.c  |  7 +++
+ .../vulkan/pvr_arch_descriptor_set.c          | 17 +++++++
+ src/imagination/vulkan/pvr_arch_device.c      |  8 ++-
+ src/imagination/vulkan/pvr_physical_device.c  |  2 +-
+ 8 files changed, 103 insertions(+), 6 deletions(-)
+
+diff --git a/src/imagination/common/pvr_limits.h b/src/imagination/common/pvr_limits.h
+index 1b07522eed8c..c81645562a18 100644
+--- a/src/imagination/common/pvr_limits.h
++++ b/src/imagination/common/pvr_limits.h
+@@ -32,6 +32,8 @@
+ #include "pvr_device_info.h"
+ #include "util/u_math.h"
+ 
++/* maxUniformBufferRange; null UBOs read the zero BO, which is this large. */
++#define PVR_MAX_UNIFORM_BUFFER_RANGE (16U * 1024U)
+ #define PVR_MAX_COLOR_ATTACHMENTS PVR_NUM_PBE_EMIT_REGS
+ #define PVR_MAX_QUEUES 2U
+ #define PVR_MAX_VIEWPORTS 1U
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index c9da62db5a4e..96a647c314f7 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -1828,6 +1828,8 @@ bool pco_nir_lower_vs_intrinsics(nir_shader *shader);
+ bool pco_nir_lower_images(nir_shader *shader, pco_data *data, pco_ctx *ctx);
+ bool pco_nir_lower_interpolation(nir_shader *shader, pco_fs_data *fs);
+ bool pco_nir_lower_io(nir_shader *shader, pco_data *data);
++bool pco_nir_ubo_load_const_offset(const nir_intrinsic_instr *intr,
++                                   unsigned *offset);
+ bool pco_nir_lower_sample_mask_out(nir_shader *shader);
+ bool pco_nir_lower_shared_io_to_global(nir_shader *shader, unsigned usc_slots);
+ bool pco_nir_lower_subgroups(nir_shader *shader);
+@@ -1845,7 +1847,7 @@ bool pco_schedule(pco_shader *shader);
+ bool pco_shrink_vecs(pco_shader *shader);
+ 
+ typedef enum {
+-   pco_nir_lower_null_descriptor_ubo = (1 << 0),
++   /* (1 << 0) was ubo: null UBOs read the zero page, no check needed. */
+    pco_nir_lower_null_descriptor_ssbo = (1 << 1),
+    pco_nir_lower_null_descriptor_texture = (1 << 2),
+    pco_nir_lower_null_descriptor_image = (1 << 3),
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index 6115d6b16fd9..e5249c4785c5 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -861,6 +861,55 @@ void pco_rev_link_nir(pco_ctx *ctx, nir_shader *producer, nir_shader *consumer)
+    }
+ }
+ 
++static bool ubo_offset_term(nir_scalar s, uint64_t *value, unsigned depth)
++{
++   s = nir_scalar_chase_movs(s);
++
++   if (nir_scalar_is_const(s)) {
++      *value = nir_scalar_as_uint(s);
++      return true;
++   }
++
++   /* The buffer offset of a pvr descriptor reference is always zero, see
++    * lower_load_vulkan_descriptor().
++    */
++   if (nir_scalar_is_intrinsic(s) &&
++       nir_scalar_intrinsic_op(s) == nir_intrinsic_load_vulkan_descriptor &&
++       s.comp == 2) {
++      *value = 0;
++      return true;
++   }
++
++   uint64_t a, b;
++   if (depth && nir_scalar_is_alu(s) && nir_scalar_alu_op(s) == nir_op_iadd &&
++       ubo_offset_term(nir_scalar_chase_alu_src(s, 0), &a, depth - 1) &&
++       ubo_offset_term(nir_scalar_chase_alu_src(s, 1), &b, depth - 1)) {
++      *value = a + b;
++      return true;
++   }
++
++   return false;
++}
++
++/**
++ * \brief Returns whether a UBO load has a constant byte offset.
++ *
++ * Until descriptor references are lowered, the offset of a UBO load is the
++ * descriptor's buffer offset plus the offset into the buffer, so it is not a
++ * NIR constant even when the shader uses a constant offset; recognise that
++ * form as well.
++ */
++bool pco_nir_ubo_load_const_offset(const nir_intrinsic_instr *intr,
++                                   unsigned *offset)
++{
++   uint64_t value;
++   if (!ubo_offset_term(nir_scalar_resolved(intr->src[1].ssa, 0), &value, 4))
++      return false;
++
++   *offset = value;
++   return true;
++}
++
+ static bool robustness_filter(const nir_intrinsic_instr *intr, const void *data)
+ {
+    const pco_common_data *common = data;
+diff --git a/src/imagination/pco/pco_nir_lower_null_descriptors.c b/src/imagination/pco/pco_nir_lower_null_descriptors.c
+index 0b0a3d1fd983..045673076558 100644
+--- a/src/imagination/pco/pco_nir_lower_null_descriptors.c
++++ b/src/imagination/pco/pco_nir_lower_null_descriptors.c
+@@ -8,6 +8,7 @@
+ 
+ #include "compiler/nir/nir.h"
+ #include "compiler/nir/nir_builder.h"
++#include "pvr_limits.h"
+ #include "pco_internal.h"
+ 
+ static nir_def *get_is_null(nir_builder *b,
+@@ -35,11 +36,24 @@ static nir_def *get_is_null(nir_builder *b,
+          break;
+ 
+       case nir_intrinsic_get_ubo_size:
+-      case nir_intrinsic_load_ubo:
+-         if (!(options & pco_nir_lower_null_descriptor_ubo))
+-            return NULL;
++         /* Null UBO descriptors have size 0. */
++         return NULL;
+ 
++      case nir_intrinsic_load_ubo: {
++         /*
++          * Null UBO descriptors point at a zero BO as large as
++          * maxUniformBufferRange, so a load at a constant offset inside
++          * that range reads zero without a check. Dynamic offsets keep it.
++          */
++         unsigned bytes = intr->num_components * intr->def.bit_size / 8;
++         unsigned offset;
++
++         if (pco_nir_ubo_load_const_offset(intr, &offset) &&
++             offset + bytes <= PVR_MAX_UNIFORM_BUFFER_RANGE) {
++            return NULL;
++         }
+          break;
++      }
+ 
+       case nir_intrinsic_get_ssbo_size:
+       case nir_intrinsic_load_ssbo:
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index a52395b62c2f..8975b1b767e9 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -3260,6 +3260,13 @@ void PVR_PER_ARCH(CmdBindDescriptorSets2KHR)(VkCommandBuffer commandBuffer,
+          set->dynamic_buffers[u].offset =
+             has_dyn_offs ? pBindDescriptorSetsInfo->pDynamicOffsets[dyn_off++]
+                          : 0;
++
++         /* A null dynamic UBO points at the zero page with size 0 (see
++          * write_dynamic_buffer()): ignore its dynamic offset, so that the shader's
++          * unchecked loads stay inside the zero page.
++          */
++         if (!set->dynamic_buffers[u].size)
++            set->dynamic_buffers[u].offset = 0;
+       }
+ 
+       if (pBindDescriptorSetsInfo->stageFlags & VK_SHADER_STAGE_ALL_GRAPHICS) {
+diff --git a/src/imagination/vulkan/pvr_arch_descriptor_set.c b/src/imagination/vulkan/pvr_arch_descriptor_set.c
+index 868940590ce4..e90621684fab 100644
+--- a/src/imagination/vulkan/pvr_arch_descriptor_set.c
++++ b/src/imagination/vulkan/pvr_arch_descriptor_set.c
+@@ -30,6 +30,16 @@ write_buffer(const struct pvr_descriptor_set *set,
+ 
+    if (buffer_info->buffer == VK_NULL_HANDLE) {
+       memset(desc_mapping, 0, sizeof(struct pvr_buffer_descriptor));
++
++      /* Null UBOs read the zero page (as large as maxUniformBufferRange) with
++       * size 0, so UBO loads need no null check in the shader.
++       */
++      if (binding->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
++         struct pvr_device *device =
++            vk_to_pvr_device(set->layout->vk.base.device);
++         struct pvr_buffer_descriptor *desc = desc_mapping;
++         desc->addr = device->null_state.zero_bo->vma->dev_addr.addr;
++      }
+       return;
+    }
+ 
+@@ -62,6 +72,13 @@ write_dynamic_buffer(struct pvr_descriptor_set *set,
+ 
+    if (buffer_info->buffer == VK_NULL_HANDLE) {
+       memset(desc_mapping, 0, sizeof(*desc_mapping));
++
++      /* See write_buffer(). */
++      if (binding->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC) {
++         struct pvr_device *device =
++            vk_to_pvr_device(set->layout->vk.base.device);
++         desc_mapping->addr = device->null_state.zero_bo->vma->dev_addr.addr;
++      }
+       return;
+    }
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_device.c b/src/imagination/vulkan/pvr_arch_device.c
+index c54a0f06772e..e6aabb1e5c3b 100644
+--- a/src/imagination/vulkan/pvr_arch_device.c
++++ b/src/imagination/vulkan/pvr_arch_device.c
+@@ -693,7 +693,13 @@ static VkResult pvr_init_null_pages(struct pvr_device *device)
+ 
+    /* zero/null pages should be (at least) 4096 dwords. */
+    os_get_page_size(&page_size);
+-   uint64_t size = ALIGN_POT(4096 * sizeof(uint32_t), page_size);
++   /* At least maxUniformBufferRange: null UBO descriptors point here and
++    * their loads are not checked (see write_buffer()), so any in-range offset
++    * stays inside this BO.
++    */
++   uint64_t size = ALIGN_POT(MAX2(4096 * sizeof(uint32_t),
++                                  PVR_MAX_UNIFORM_BUFFER_RANGE),
++                             page_size);
+ 
+    /* Create a zero page for reads. */
+    /* TODO: make this read-only if we have a debug build so that we fault and
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index ad6625a07bf1..fe45227893c3 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -676,7 +676,7 @@ static bool pvr_physical_device_get_properties(
+       .maxImageDimensionCube = 4096U,
+       .maxImageArrayLayers = rogue_get_render_size_max_z(dev_info),
+       .maxTexelBufferElements = 64U * 1024U,
+-      .maxUniformBufferRange = 16U * 1024U,
++      .maxUniformBufferRange = PVR_MAX_UNIFORM_BUFFER_RANGE,
+       .maxStorageBufferRange = 128U * 1024U * 1024U,
+       .maxPushConstantsSize = 128U,
+       .maxMemoryAllocationCount = 4096U,

@@ -1,8 +1,8 @@
-From b51d20b28632588fa58b19d317080990ee65a3ec Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Mon, 9 Nov 2026 07:23:29 +0100
-Subject: [PATCH 010/100] drm/imagination: Let in-flight jobs finish before a
- closed file's VM is unmapped
+Subject: [PATCH] drm/imagination: Let in-flight jobs finish before a closed
+ file's VM is unmapped
 
 pvr_destroy_contexts_for_file() kills the contexts of a closed file and,
 for contexts still referenced by in-flight jobs, immediately unmaps the
@@ -60,7 +60,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  4 files changed, 132 insertions(+)
 
 diff --git a/drivers/gpu/drm/imagination/pvr_context.c b/drivers/gpu/drm/imagination/pvr_context.c
-index 406e0758e..0264c6534 100644
+index 406e0758e860..0264c65343dd 100644
 --- a/drivers/gpu/drm/imagination/pvr_context.c
 +++ b/drivers/gpu/drm/imagination/pvr_context.c
 @@ -427,6 +427,13 @@ pvr_context_destroy(struct pvr_file *pvr_file, u32 handle)
@@ -78,7 +78,7 @@ index 406e0758e..0264c6534 100644
  	pvr_context_put(ctx);
  
 diff --git a/drivers/gpu/drm/imagination/pvr_job.c b/drivers/gpu/drm/imagination/pvr_job.c
-index b8a58d817..58989dc29 100644
+index b8a58d817009..58989dc29b39 100644
 --- a/drivers/gpu/drm/imagination/pvr_job.c
 +++ b/drivers/gpu/drm/imagination/pvr_job.c
 @@ -15,6 +15,7 @@
@@ -114,7 +114,7 @@ index b8a58d817..58989dc29 100644
  		enum dma_resv_usage usage = job->type == DRM_PVR_JOB_TYPE_GEOMETRY ?
  					    DMA_RESV_USAGE_WRITE : DMA_RESV_USAGE_READ;
 diff --git a/drivers/gpu/drm/imagination/pvr_vm.c b/drivers/gpu/drm/imagination/pvr_vm.c
-index cbdd15ed7..adae0dfad 100644
+index cbdd15ed74fd..adae0dfad76b 100644
 --- a/drivers/gpu/drm/imagination/pvr_vm.c
 +++ b/drivers/gpu/drm/imagination/pvr_vm.c
 @@ -17,6 +17,8 @@
@@ -249,7 +249,7 @@ index cbdd15ed7..adae0dfad 100644
  
  	for (;;) {
 diff --git a/drivers/gpu/drm/imagination/pvr_vm.h b/drivers/gpu/drm/imagination/pvr_vm.h
-index b0528dffa..effccc0ac 100644
+index b0528dffa7f1..effccc0ac4cd 100644
 --- a/drivers/gpu/drm/imagination/pvr_vm.h
 +++ b/drivers/gpu/drm/imagination/pvr_vm.h
 @@ -25,6 +25,7 @@ struct drm_pvr_ioctl_get_heap_info_args;

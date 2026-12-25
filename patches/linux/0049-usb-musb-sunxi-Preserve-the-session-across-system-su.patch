@@ -1,8 +1,7 @@
-From 513214405791a7d29646230df03a8ea2ed371197 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 00:36:10 +0100
-Subject: [PATCH 049/100] usb: musb: sunxi: Preserve the session across system
- suspend
+Subject: [PATCH] usb: musb: sunxi: Preserve the session across system suspend
 
 musb_suspend() clears DEVCTL (ending the session) unless the glue sets
 MUSB_PRESERVE_SESSION, and it saves the context only after that, so
@@ -26,7 +25,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 37 insertions(+), 20 deletions(-)
 
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index 972cb9861..03d517ceb 100644
+index 972cb9861ecc..03d517ceb6f4 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
 @@ -76,6 +76,7 @@ struct sunxi_musb_cfg {

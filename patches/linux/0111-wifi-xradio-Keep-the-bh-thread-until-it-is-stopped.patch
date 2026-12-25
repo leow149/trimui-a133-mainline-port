@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 15:28:44 +0100
+Subject: [PATCH] wifi: xradio: Keep the bh thread until it is stopped
+
+The bh thread returned on its own after a fatal error, and unbinding the
+driver then called kthread_stop() on a freed task (NULL dereference).
+---
+ drivers/net/wireless/xradio/bh.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
+index 01d97facc779..d50c44393cca 100644
+--- a/drivers/net/wireless/xradio/bh.c
++++ b/drivers/net/wireless/xradio/bh.c
+@@ -831,5 +831,13 @@ static int xradio_bh(void *arg)
+ 	hw_priv->bh_error = 1;
+ 	wake_up(&hw_priv->bh_evt_wq);
+ 
++	/* xradio_unregister_bh() stops this thread: stay until it does. */
++	set_current_state(TASK_INTERRUPTIBLE);
++	while (!kthread_should_stop()) {
++		schedule();
++		set_current_state(TASK_INTERRUPTIBLE);
++	}
++	__set_current_state(TASK_RUNNING);
++
+ 	return 0;
+ }

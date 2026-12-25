@@ -1,8 +1,8 @@
-From fb64e09cbf89232e8b4aad8fd9a1a844accc8feb Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 12:58:38 +0100
-Subject: [PATCH 078/100] Input: trimui-smartpro-pad: Power the MCUs down in
- system sleep
+Subject: [PATCH] Input: trimui-smartpro-pad: Power the MCUs down in system
+ sleep
 
 Drop the vcc-pad reference in suspend; it goes off once the LED controller
 drops its reference as well. On resume, power up and wait for the MCUs.
@@ -24,7 +24,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 69 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/input/joystick/trimui-smartpro-pad.c b/drivers/input/joystick/trimui-smartpro-pad.c
-index 8db6e038e..5938a7d13 100644
+index 8db6e038e322..5938a7d13752 100644
 --- a/drivers/input/joystick/trimui-smartpro-pad.c
 +++ b/drivers/input/joystick/trimui-smartpro-pad.c
 @@ -87,7 +87,9 @@ struct tsp_pad_axis_cal {

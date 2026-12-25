@@ -1,7 +1,7 @@
-From b1a877c8f2499cd5f7f2207ed4f277748f4e43e3 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 11:45:08 +0100
-Subject: [PATCH 039/100] phy: sun4i-usb: Allow any PHY to be the SIDDQ helper
+Subject: [PATCH] phy: sun4i-usb: Allow any PHY to be the SIDDQ helper
 
 H616 PHYs need PHY2's clock, reset and SIDDQ to work. The A100/A133 has the
 same arrangement with PHY1 (the vendor driver calls it the "common PHY"),
@@ -14,7 +14,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 9 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index 7fb18ec4c..999d8e674 100644
+index 7fb18ec4c225..999d8e67492a 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
 @@ -103,7 +103,8 @@ struct sun4i_usb_phy_cfg {

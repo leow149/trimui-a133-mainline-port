@@ -1,7 +1,7 @@
-From a6b05ac7de4373eebed4ac142aeb845fc0018427 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 20:15:36 +0100
-Subject: [PATCH 065/100] arm64: dts: allwinner: a100: Add the audio codec
+Subject: [PATCH] arm64: dts: allwinner: a100: Add the audio codec
 
 Add the audio codec node, disabled by default so that only boards using it
 enable it. The interrupt and the DMA request line come from the A133 user
@@ -14,7 +14,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 14 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
-index 4788f7fd8..f094c71d2 100644
+index 4788f7fd847f..f094c71d239d 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 @@ -496,6 +496,20 @@ lradc: lradc@5070800 {

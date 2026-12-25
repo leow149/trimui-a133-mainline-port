@@ -1,7 +1,7 @@
-From 199b9cdffe7108917267bd5222ac6a66707383ce Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 20:15:41 +0100
-Subject: [PATCH 072/100] arm64: dts: allwinner: a100: Add the PWM controller
+Subject: [PATCH] arm64: dts: allwinner: a100: Add the PWM controller
 
 Add the PWM controller, disabled by default, and the PWM0 pin on PD23.
 
@@ -12,7 +12,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 16 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
-index 483105b76..76ad1e86a 100644
+index 483105b760c9..76ad1e86ac6e 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 @@ -237,6 +237,16 @@ watchdog@30090a0 {

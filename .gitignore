@@ -41,6 +41,10 @@
 !tools/gpu/*.comp
 !tools/gpu/*.py
 !tools/gpu/*.txt
+!tools/wifi/
+!tools/wifi/*.py
+!tools/wifi/*.S
+!tools/sync_patches.sh
 !tools/devmem.c
 !tools/drmtest.c
 !tools/i2creg.c

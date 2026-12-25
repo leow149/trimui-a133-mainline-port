@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 14:42:07 +0100
+Subject: [PATCH] arm64: dts: allwinner: a133-trimui-smartpro: Sample the Wi-Fi
+ interrupt faster
+
+---
+ .../boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts    | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+index 7c41757a236c..df5f73a6221f 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+@@ -715,6 +715,14 @@ &rtc {
+ 	assigned-clock-rates = <32768>;
+ };
+ 
++&r_pio {
++	/*
++	 * The XR829 host-wake line (PL6) is edge triggered and its pulses can be
++	 * too short for the default 32 kHz sampling, which loses interrupts.
++	 */
++	input-debounce = <1>;
++};
++
+ &uart0 {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&uart0_pb_pins>;

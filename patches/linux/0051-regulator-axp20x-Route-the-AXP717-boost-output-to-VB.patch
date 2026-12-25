@@ -1,8 +1,7 @@
-From 364425768a8c440a3eff0c5bde2307bc411d6cfd Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 20:13:11 +0100
-Subject: [PATCH 051/100] regulator: axp20x: Route the AXP717 boost output to
- VBUS
+Subject: [PATCH] regulator: axp20x: Route the AXP717 boost output to VBUS
 
 Setting only the AXP717 boost enable (MODULE_EN_CONTROL_2 bit 4) runs the
 converter, but its output does not reach the VBUS pin: a bus-powered
@@ -34,7 +33,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 102 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/regulator/axp20x-regulator.c b/drivers/regulator/axp20x-regulator.c
-index da891415e..b722e6508 100644
+index da891415efc0..b722e65089bf 100644
 --- a/drivers/regulator/axp20x-regulator.c
 +++ b/drivers/regulator/axp20x-regulator.c
 @@ -371,8 +371,8 @@

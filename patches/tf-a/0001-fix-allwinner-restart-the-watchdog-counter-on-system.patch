@@ -1,4 +1,4 @@
-From 59b8f8369f05492cacdf659df453743caee7b533 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Mon, 2 Nov 2026 08:49:38 +0100
 Subject: [PATCH] fix(allwinner): restart the watchdog counter on system reset
@@ -23,7 +23,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 6 insertions(+)
 
 diff --git a/plat/allwinner/common/sunxi_native_pm.c b/plat/allwinner/common/sunxi_native_pm.c
-index 28abd3c..53e8248 100644
+index 28abd3c67ed4..53e82486a078 100644
 --- a/plat/allwinner/common/sunxi_native_pm.c
 +++ b/plat/allwinner/common/sunxi_native_pm.c
 @@ -58,6 +58,12 @@ static void __dead2 sunxi_system_reset(void)
@@ -39,6 +39,3 @@ index 28abd3c..53e8248 100644
  	/* Wait for twice the watchdog timeout before panicking */
  	mdelay(1000);
  
--- 
-2.56.1
-

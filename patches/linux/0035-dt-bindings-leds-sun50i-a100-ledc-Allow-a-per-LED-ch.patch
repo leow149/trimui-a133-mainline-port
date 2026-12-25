@@ -1,8 +1,8 @@
-From db8241d83cfeded822f8b2fba22bcd7a3c4ebd47 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 12:58:37 +0100
-Subject: [PATCH 035/100] dt-bindings: leds: sun50i-a100-ledc: Allow a per-LED
- channel order
+Subject: [PATCH] dt-bindings: leds: sun50i-a100-ledc: Allow a per-LED channel
+ order
 
 A chain can mix LEDs with different channel orders (the TrimUI Smart Pro
 has an RGB logo LED in front of GRB stick rings): allow led@0..2 subnodes
@@ -15,7 +15,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 24 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml b/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml
-index 0b73fe5b6..c53991838 100644
+index 0b73fe5b662f..c53991838ba8 100644
 --- a/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml
 +++ b/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml
 @@ -97,6 +97,30 @@ patternProperties:

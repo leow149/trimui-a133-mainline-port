@@ -1,7 +1,7 @@
-From f63ada4da002c9d6cfea273986c635ec8b20b6e9 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 15:03:41 +0100
-Subject: [PATCH 086/100] net: wireless: Import the xradio XR819 driver
+Subject: [PATCH] net: wireless: Import the xradio XR819 driver
 
 Out-of-tree driver from https://github.com/fifteenhex/xradio (commit
 3ce657a, GPL-2.0), the XRadio/Allwinner XR819 vendor driver ported to
@@ -92,7 +92,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  create mode 100644 drivers/net/wireless/xradio/xradio.h
 
 diff --git a/drivers/net/wireless/Kconfig b/drivers/net/wireless/Kconfig
-index f4f969fdb..4fea96846 100644
+index f4f969fdbc02..4fea96846971 100644
 --- a/drivers/net/wireless/Kconfig
 +++ b/drivers/net/wireless/Kconfig
 @@ -41,4 +41,6 @@ source "drivers/net/wireless/quantenna/Kconfig"
@@ -103,7 +103,7 @@ index f4f969fdb..4fea96846 100644
 +
  endif # WLAN
 diff --git a/drivers/net/wireless/Makefile b/drivers/net/wireless/Makefile
-index fa3100ff3..dd0df4c44 100644
+index fa3100ff3bf7..dd0df4c446a3 100644
 --- a/drivers/net/wireless/Makefile
 +++ b/drivers/net/wireless/Makefile
 @@ -25,3 +25,4 @@ obj-$(CONFIG_WLAN_VENDOR_TI) += ti/
@@ -113,7 +113,7 @@ index fa3100ff3..dd0df4c44 100644
 +obj-$(CONFIG_XRADIO) += xradio/
 diff --git a/drivers/net/wireless/xradio/Kconfig b/drivers/net/wireless/xradio/Kconfig
 new file mode 100644
-index 000000000..2ff874fd6
+index 000000000000..2ff874fd6134
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/Kconfig
 @@ -0,0 +1,45 @@
@@ -164,7 +164,7 @@ index 000000000..2ff874fd6
 +endif
 diff --git a/drivers/net/wireless/xradio/Makefile b/drivers/net/wireless/xradio/Makefile
 new file mode 100644
-index 000000000..aa17dd4fc
+index 000000000000..aa17dd4fcfaf
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/Makefile
 @@ -0,0 +1,42 @@
@@ -212,7 +212,7 @@ index 000000000..aa17dd4fc
 +obj-$(CONFIG_XRADIO) += xradio_wlan.o
 diff --git a/drivers/net/wireless/xradio/ap.c b/drivers/net/wireless/xradio/ap.c
 new file mode 100644
-index 000000000..8b9a1bbc0
+index 000000000000..8b9a1bbc0cbf
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/ap.c
 @@ -0,0 +1,1613 @@
@@ -1831,7 +1831,7 @@ index 000000000..8b9a1bbc0
 +#endif
 diff --git a/drivers/net/wireless/xradio/ap.h b/drivers/net/wireless/xradio/ap.h
 new file mode 100644
-index 000000000..5b0c2468b
+index 000000000000..5b0c2468b5c9
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/ap.h
 @@ -0,0 +1,74 @@
@@ -1911,7 +1911,7 @@ index 000000000..5b0c2468b
 +#endif
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
 new file mode 100644
-index 000000000..65fed6d79
+index 000000000000..65fed6d792f4
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/bh.c
 @@ -0,0 +1,829 @@
@@ -2746,7 +2746,7 @@ index 000000000..65fed6d79
 +}
 diff --git a/drivers/net/wireless/xradio/bh.h b/drivers/net/wireless/xradio/bh.h
 new file mode 100644
-index 000000000..ca9187e24
+index 000000000000..ca9187e24d91
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/bh.h
 @@ -0,0 +1,36 @@
@@ -2788,7 +2788,7 @@ index 000000000..ca9187e24
 +#endif /* XRADIO_BH_H */
 diff --git a/drivers/net/wireless/xradio/common.h b/drivers/net/wireless/xradio/common.h
 new file mode 100644
-index 000000000..1ce23dee0
+index 000000000000..1ce23dee0b8a
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/common.h
 @@ -0,0 +1,101 @@
@@ -2895,7 +2895,7 @@ index 000000000..1ce23dee0
 +#endif //XRADIO_COMMON_H
 diff --git a/drivers/net/wireless/xradio/debug.h b/drivers/net/wireless/xradio/debug.h
 new file mode 100644
-index 000000000..90fc3b309
+index 000000000000..90fc3b309a74
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/debug.h
 @@ -0,0 +1,22 @@
@@ -2923,7 +2923,7 @@ index 000000000..90fc3b309
 +#endif /* XRADIO_DEBUG_H_INCLUDED */
 diff --git a/drivers/net/wireless/xradio/fwio.c b/drivers/net/wireless/xradio/fwio.c
 new file mode 100644
-index 000000000..9272ee44e
+index 000000000000..9272ee44e98e
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/fwio.c
 @@ -0,0 +1,560 @@
@@ -3489,7 +3489,7 @@ index 000000000..9272ee44e
 +}
 diff --git a/drivers/net/wireless/xradio/fwio.h b/drivers/net/wireless/xradio/fwio.h
 new file mode 100644
-index 000000000..b5efeb15d
+index 000000000000..b5efeb15d301
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/fwio.h
 @@ -0,0 +1,33 @@
@@ -3528,7 +3528,7 @@ index 000000000..b5efeb15d
 +#endif
 diff --git a/drivers/net/wireless/xradio/ht.c b/drivers/net/wireless/xradio/ht.c
 new file mode 100644
-index 000000000..a9b36300b
+index 000000000000..a9b36300b946
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/ht.c
 @@ -0,0 +1,86 @@
@@ -3621,7 +3621,7 @@ index 000000000..a9b36300b
 \ No newline at end of file
 diff --git a/drivers/net/wireless/xradio/ht.h b/drivers/net/wireless/xradio/ht.h
 new file mode 100644
-index 000000000..346b425b4
+index 000000000000..346b425b444b
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/ht.h
 @@ -0,0 +1,44 @@
@@ -3671,7 +3671,7 @@ index 000000000..346b425b4
 +#endif /* XRADIO_HT_H_INCLUDED */
 diff --git a/drivers/net/wireless/xradio/hwio.c b/drivers/net/wireless/xradio/hwio.c
 new file mode 100644
-index 000000000..589422b7a
+index 000000000000..589422b7addf
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/hwio.c
 @@ -0,0 +1,280 @@
@@ -3957,7 +3957,7 @@ index 000000000..589422b7a
 +}
 diff --git a/drivers/net/wireless/xradio/hwio.h b/drivers/net/wireless/xradio/hwio.h
 new file mode 100644
-index 000000000..0297ace4f
+index 000000000000..0297ace4ffc8
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/hwio.h
 @@ -0,0 +1,229 @@
@@ -4192,7 +4192,7 @@ index 000000000..0297ace4f
 +#endif /* XRADIO_HWIO_H_INCLUDED */
 diff --git a/drivers/net/wireless/xradio/keys.c b/drivers/net/wireless/xradio/keys.c
 new file mode 100644
-index 000000000..a39a1bbc1
+index 000000000000..a39a1bbc15ac
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/keys.c
 @@ -0,0 +1,195 @@
@@ -4393,7 +4393,7 @@ index 000000000..a39a1bbc1
 +}
 diff --git a/drivers/net/wireless/xradio/keys.h b/drivers/net/wireless/xradio/keys.h
 new file mode 100644
-index 000000000..23c5880ef
+index 000000000000..23c5880efab4
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/keys.h
 @@ -0,0 +1,12 @@
@@ -4412,7 +4412,7 @@ index 000000000..23c5880ef
 \ No newline at end of file
 diff --git a/drivers/net/wireless/xradio/main.c b/drivers/net/wireless/xradio/main.c
 new file mode 100644
-index 000000000..1a7ba06e5
+index 000000000000..1a7ba06e5027
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/main.c
 @@ -0,0 +1,643 @@
@@ -5061,7 +5061,7 @@ index 000000000..1a7ba06e5
 +}
 diff --git a/drivers/net/wireless/xradio/main.h b/drivers/net/wireless/xradio/main.h
 new file mode 100644
-index 000000000..2238d7516
+index 000000000000..2238d7516b58
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/main.h
 @@ -0,0 +1,7 @@
@@ -5075,7 +5075,7 @@ index 000000000..2238d7516
 \ No newline at end of file
 diff --git a/drivers/net/wireless/xradio/module.c b/drivers/net/wireless/xradio/module.c
 new file mode 100644
-index 000000000..2a41c756f
+index 000000000000..2a41c756f600
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/module.c
 @@ -0,0 +1,27 @@
@@ -5108,7 +5108,7 @@ index 000000000..2a41c756f
 +module_exit(xradio_core_exit);
 diff --git a/drivers/net/wireless/xradio/p2p.c b/drivers/net/wireless/xradio/p2p.c
 new file mode 100644
-index 000000000..91be9d569
+index 000000000000..91be9d569e23
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/p2p.c
 @@ -0,0 +1,63 @@
@@ -5178,7 +5178,7 @@ index 000000000..91be9d569
 \ No newline at end of file
 diff --git a/drivers/net/wireless/xradio/p2p.h b/drivers/net/wireless/xradio/p2p.h
 new file mode 100644
-index 000000000..d86686b49
+index 000000000000..d86686b494a9
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/p2p.h
 @@ -0,0 +1,6 @@
@@ -5190,7 +5190,7 @@ index 000000000..d86686b49
 +#endif
 diff --git a/drivers/net/wireless/xradio/pm.c b/drivers/net/wireless/xradio/pm.c
 new file mode 100644
-index 000000000..0f4f573a8
+index 000000000000..0f4f573a8acd
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/pm.c
 @@ -0,0 +1,805 @@
@@ -6001,7 +6001,7 @@ index 000000000..0f4f573a8
 +#endif
 diff --git a/drivers/net/wireless/xradio/pm.h b/drivers/net/wireless/xradio/pm.h
 new file mode 100644
-index 000000000..bc3352007
+index 000000000000..bc3352007616
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/pm.h
 @@ -0,0 +1,64 @@
@@ -6071,7 +6071,7 @@ index 000000000..bc3352007
 +#endif
 diff --git a/drivers/net/wireless/xradio/queue.c b/drivers/net/wireless/xradio/queue.c
 new file mode 100644
-index 000000000..53b72f804
+index 000000000000..53b72f8041f9
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/queue.c
 @@ -0,0 +1,831 @@
@@ -6908,7 +6908,7 @@ index 000000000..53b72f804
 +}
 diff --git a/drivers/net/wireless/xradio/queue.h b/drivers/net/wireless/xradio/queue.h
 new file mode 100644
-index 000000000..2106cde15
+index 000000000000..2106cde158fc
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/queue.h
 @@ -0,0 +1,140 @@
@@ -7054,7 +7054,7 @@ index 000000000..2106cde15
 +#endif /* XRADIO_QUEUE_H_INCLUDED */
 diff --git a/drivers/net/wireless/xradio/rx.c b/drivers/net/wireless/xradio/rx.c
 new file mode 100644
-index 000000000..a3b50bce2
+index 000000000000..a3b50bce2592
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/rx.c
 @@ -0,0 +1,411 @@
@@ -7471,7 +7471,7 @@ index 000000000..a3b50bce2
 +}
 diff --git a/drivers/net/wireless/xradio/rx.h b/drivers/net/wireless/xradio/rx.h
 new file mode 100644
-index 000000000..0c02b23d0
+index 000000000000..0c02b23d0cd0
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/rx.h
 @@ -0,0 +1,8 @@
@@ -7485,7 +7485,7 @@ index 000000000..0c02b23d0
 +#endif
 diff --git a/drivers/net/wireless/xradio/scan.c b/drivers/net/wireless/xradio/scan.c
 new file mode 100644
-index 000000000..cd48c593b
+index 000000000000..cd48c593b381
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/scan.c
 @@ -0,0 +1,899 @@
@@ -8390,7 +8390,7 @@ index 000000000..cd48c593b
 +}
 diff --git a/drivers/net/wireless/xradio/scan.h b/drivers/net/wireless/xradio/scan.h
 new file mode 100644
-index 000000000..5c520ed20
+index 000000000000..5c520ed20811
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/scan.h
 @@ -0,0 +1,71 @@
@@ -8467,7 +8467,7 @@ index 000000000..5c520ed20
 +#endif
 diff --git a/drivers/net/wireless/xradio/sdio.c b/drivers/net/wireless/xradio/sdio.c
 new file mode 100644
-index 000000000..cdc3ae09d
+index 000000000000..cdc3ae09d40b
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/sdio.c
 @@ -0,0 +1,259 @@
@@ -8732,7 +8732,7 @@ index 000000000..cdc3ae09d
 +MODULE_DEVICE_TABLE(sdio, xradio_sdio_ids);
 diff --git a/drivers/net/wireless/xradio/sdio.h b/drivers/net/wireless/xradio/sdio.h
 new file mode 100644
-index 000000000..ea3c45a00
+index 000000000000..ea3c45a00fcb
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/sdio.h
 @@ -0,0 +1,17 @@
@@ -8755,7 +8755,7 @@ index 000000000..ea3c45a00
 +#endif
 diff --git a/drivers/net/wireless/xradio/sta.c b/drivers/net/wireless/xradio/sta.c
 new file mode 100644
-index 000000000..9ce8cfe4a
+index 000000000000..9ce8cfe4ad3f
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/sta.c
 @@ -0,0 +1,2239 @@
@@ -11000,7 +11000,7 @@ index 000000000..9ce8cfe4a
 +#endif /*ROAM_OFFLOAD*/
 diff --git a/drivers/net/wireless/xradio/sta.h b/drivers/net/wireless/xradio/sta.h
 new file mode 100644
-index 000000000..de8f8377f
+index 000000000000..de8f8377f3be
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/sta.h
 @@ -0,0 +1,149 @@
@@ -11155,7 +11155,7 @@ index 000000000..de8f8377f
 +#endif
 diff --git a/drivers/net/wireless/xradio/tx.c b/drivers/net/wireless/xradio/tx.c
 new file mode 100644
-index 000000000..fbda430b9
+index 000000000000..fbda430b97ae
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/tx.c
 @@ -0,0 +1,1321 @@
@@ -12482,7 +12482,7 @@ index 000000000..fbda430b9
 +#endif
 diff --git a/drivers/net/wireless/xradio/tx.h b/drivers/net/wireless/xradio/tx.h
 new file mode 100644
-index 000000000..2c276b42c
+index 000000000000..2c276b42ca53
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/tx.h
 @@ -0,0 +1,85 @@
@@ -12573,7 +12573,7 @@ index 000000000..2c276b42c
 +#endif /* XRADIO_TXRX_H */
 diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
 new file mode 100644
-index 000000000..7c8bb9d9b
+index 000000000000..7c8bb9d9b76c
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/wsm.c
 @@ -0,0 +1,3010 @@
@@ -15589,7 +15589,7 @@ index 000000000..7c8bb9d9b
 +}
 diff --git a/drivers/net/wireless/xradio/wsm.h b/drivers/net/wireless/xradio/wsm.h
 new file mode 100644
-index 000000000..a781e731a
+index 000000000000..a781e731ae0d
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/wsm.h
 @@ -0,0 +1,2355 @@
@@ -17950,7 +17950,7 @@ index 000000000..a781e731a
 +#endif /* XRADIO_HWIO_H_INCLUDED */
 diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
 new file mode 100644
-index 000000000..1b07aa971
+index 000000000000..1b07aa97102e
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/xradio.h
 @@ -0,0 +1,585 @@

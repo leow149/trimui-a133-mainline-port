@@ -1,7 +1,7 @@
-From d89e7ddad286ca838694371085ab8ba41d3a111a Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 14:30:00 +0100
-Subject: [PATCH 07/10] pvr: Advertise linear filtering for linear (strided) 2D
+Subject: [PATCH] pvr: Advertise linear filtering for linear (strided) 2D
  images
 
 Linear images are always 2D, single layer and single level, and the TPU
@@ -21,7 +21,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 9 insertions(+), 1 deletion(-)
 
 diff --git a/src/imagination/vulkan/pvr_formats.c b/src/imagination/vulkan/pvr_formats.c
-index 770e5739010..55997db2b14 100644
+index 770e57390107..55997db2b140 100644
 --- a/src/imagination/vulkan/pvr_formats.c
 +++ b/src/imagination/vulkan/pvr_formats.c
 @@ -290,7 +290,15 @@ pvr_get_image_format_features2(struct pvr_physical_device *pdevice,

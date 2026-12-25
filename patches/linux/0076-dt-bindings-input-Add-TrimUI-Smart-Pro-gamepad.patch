@@ -1,7 +1,7 @@
-From e8e4856e3bed7b9663a82d45307b6a2a0b7ce664 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 12:58:37 +0100
-Subject: [PATCH 076/100] dt-bindings: input: Add TrimUI Smart Pro gamepad
+Subject: [PATCH] dt-bindings: input: Add TrimUI Smart Pro gamepad
 
 The Smart Pro reads its buttons and sticks from two small MCUs, one per
 side, each on its own UART. Describe them as serdev children; the left
@@ -16,7 +16,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
 
 diff --git a/Documentation/devicetree/bindings/input/trimui,smart-pro-pad.yaml b/Documentation/devicetree/bindings/input/trimui,smart-pro-pad.yaml
 new file mode 100644
-index 000000000..af13d6419
+index 000000000000..af13d6419ba1
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/input/trimui,smart-pro-pad.yaml
 @@ -0,0 +1,74 @@

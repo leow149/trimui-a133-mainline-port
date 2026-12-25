@@ -1,8 +1,8 @@
-From fa546ef9c9dd4e501ee68d370c4386e5fcff4700 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sat, 7 Nov 2026 20:02:56 +0100
-Subject: [PATCH 088/100] wifi: xradio: Park the bh thread and keep power
- across suspend
+Subject: [PATCH] wifi: xradio: Park the bh thread and keep power across
+ suspend
 
 The bh kthread is not freezable and polls the chip over SDIO every HZ/30.
 Only the WoWLAN suspend path parked it, and mac80211 skips that path
@@ -51,7 +51,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  4 files changed, 80 insertions(+), 16 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
-index e72fb7f61..01d97facc 100644
+index e72fb7f615b8..01d97facc779 100644
 --- a/drivers/net/wireless/xradio/bh.c
 +++ b/drivers/net/wireless/xradio/bh.c
 @@ -26,13 +26,6 @@
@@ -122,7 +122,7 @@ index e72fb7f61..01d97facc 100644
  	return 0;
  }
 diff --git a/drivers/net/wireless/xradio/bh.h b/drivers/net/wireless/xradio/bh.h
-index ca9187e24..c9e016f43 100644
+index ca9187e24d91..c9e016f43e32 100644
 --- a/drivers/net/wireless/xradio/bh.h
 +++ b/drivers/net/wireless/xradio/bh.h
 @@ -18,6 +18,14 @@
@@ -141,7 +141,7 @@ index ca9187e24..c9e016f43 100644
  void xradio_unregister_bh(struct xradio_common *hw_priv);
  void xradio_irq_handler(struct xradio_common *hw_priv);
 diff --git a/drivers/net/wireless/xradio/sdio.c b/drivers/net/wireless/xradio/sdio.c
-index 587c59416..676822019 100644
+index 587c59416533..6768220191aa 100644
 --- a/drivers/net/wireless/xradio/sdio.c
 +++ b/drivers/net/wireless/xradio/sdio.c
 @@ -21,6 +21,7 @@
@@ -219,7 +219,7 @@ index 587c59416..676822019 100644
  }
  
 diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
-index 100c3f667..31d185f17 100644
+index 100c3f667fca..31d185f179c4 100644
 --- a/drivers/net/wireless/xradio/xradio.h
 +++ b/drivers/net/wireless/xradio/xradio.h
 @@ -220,6 +220,7 @@ struct xradio_common {

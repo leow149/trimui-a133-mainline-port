@@ -1,7 +1,7 @@
-From 3eada12e4773526ca8d737c120bf466b32af6cff Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sat, 21 Nov 2026 21:21:17 +0100
-Subject: [PATCH 096/100] wifi: xradio: Handle block ack on MFP (WPA3) links
+Subject: [PATCH] wifi: xradio: Handle block ack on MFP (WPA3) links
 
 The XR829 firmware negotiates block ack sessions itself and the driver
 drops mac80211's BACK frames. With MFP the AP's ADDBA requests are
@@ -40,7 +40,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  2 files changed, 61 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/ap.c b/drivers/net/wireless/xradio/ap.c
-index 2292c5aa5..aab275fc1 100644
+index 2292c5aa52ed..aab275fc123b 100644
 --- a/drivers/net/wireless/xradio/ap.c
 +++ b/drivers/net/wireless/xradio/ap.c
 @@ -604,12 +604,45 @@ void xradio_bss_info_changed(struct ieee80211_hw *dev,
@@ -112,7 +112,7 @@ index 2292c5aa5..aab275fc1 100644
  		/* Just return OK to mac80211 */
  		ret = 0;
 diff --git a/drivers/net/wireless/xradio/tx.c b/drivers/net/wireless/xradio/tx.c
-index 90578e00a..cd08084e3 100644
+index 90578e00a31a..cd08084e328e 100644
 --- a/drivers/net/wireless/xradio/tx.c
 +++ b/drivers/net/wireless/xradio/tx.c
 @@ -659,16 +659,23 @@ xradio_tx_h_align(struct xradio_vif *priv, struct xradio_txinfo *t,

@@ -1,8 +1,8 @@
-From 0179ec1db0f1cec0980261676b3b8d502a3eaf70 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 15 Nov 2026 14:24:13 +0100
-Subject: [PATCH 10/10] pvr: Don't write the ISP tag for opaque objects that
- write no colour
+Subject: [PATCH] pvr: Don't write the ISP tag for opaque objects that write no
+ colour
 
 A pipeline whose colour writes are all masked off (colorWriteMask 0) gets
 its colour stores removed by nir_lower_blend, so its fragment shader
@@ -25,10 +25,11 @@ is already done for pipelines without a fragment shader. Punch-through
 and depth feedback objects keep the tag write, their shader has to run
 for the ISP feedback; shaders with memory writes are depth feedback.
 
-Tested with tools/gpu/vkhsr.c (green draw, optional blended rect, then a
-colour-mask-0 draw with depth, depth LEQUAL, stencil-only and discard
-variants): 6 of 8 cases failed before, all pass now; vkrtt, vkscissor and
-vkrenderarea still pass.
+Tested with a Vulkan test that draws a green quad, optionally a blended
+rect, then a colour-mask-0 draw (with depth, depth LEQUAL, stencil-only
+and discard variants) and checks the result: 6 of 8 cases failed
+before, all pass now. Render-to-texture, scissor and render area tests
+still pass.
 
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
@@ -39,7 +40,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  3 files changed, 37 insertions(+), 1 deletion(-)
 
 diff --git a/src/imagination/pco/pco_data.h b/src/imagination/pco/pco_data.h
-index 661dc80e0a1..74a54f81a70 100644
+index 661dc80e0a1c..74a54f81a702 100644
 --- a/src/imagination/pco/pco_data.h
 +++ b/src/imagination/pco/pco_data.h
 @@ -129,6 +129,10 @@ typedef struct _pco_fs_data {
@@ -54,7 +55,7 @@ index 661dc80e0a1..74a54f81a70 100644
  
     struct {
 diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
-index 540e4cd099c..d334d000c38 100644
+index 540e4cd099ca..d334d000c38a 100644
 --- a/src/imagination/pco/pco_nir_pvfio.c
 +++ b/src/imagination/pco/pco_nir_pvfio.c
 @@ -40,6 +40,23 @@ struct pfo_state {
@@ -91,10 +92,10 @@ index 540e4cd099c..d334d000c38 100644
     util_dynarray_fini(&state.loads);
  
 diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
-index abb25b85417..e38c9dbf323 100644
+index 8975b1b767e9..4a9a05dda988 100644
 --- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
 +++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
-@@ -7196,9 +7196,22 @@ pvr_setup_isp_faces_and_control(struct pvr_cmd_buffer *const cmd_buffer,
+@@ -7190,9 +7190,22 @@ pvr_setup_isp_faces_and_control(struct pvr_cmd_buffer *const cmd_buffer,
     pvr_csb_pack (&isp_control, TA_STATE_ISPCTL, ispctl) {
        ispctl.upass = pass_info->isp_userpass;
  

@@ -1,8 +1,8 @@
-From 4a2e15f7992cbfdd829798d32b59868af6bcf617 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 15 Nov 2026 16:19:10 +0100
-Subject: [PATCH 080/100] dt-bindings: display: panel: Add Orise Tech OTM1289A
- panel module
+Subject: [PATCH] dt-bindings: display: panel: Add Orise Tech OTM1289A panel
+ module
 
 Add a binding for the 720x1280 MIPI-DSI panel module of the TrimUI Smart
 Pro. The module carries either an Orise Tech OTM1289A or a pin-compatible
@@ -18,7 +18,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
 
 diff --git a/Documentation/devicetree/bindings/display/panel/orisetech,otm1289a.yaml b/Documentation/devicetree/bindings/display/panel/orisetech,otm1289a.yaml
 new file mode 100644
-index 000000000..31eb25f89
+index 000000000000..31eb25f89dcb
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/display/panel/orisetech,otm1289a.yaml
 @@ -0,0 +1,61 @@

@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 15:07:37 +0100
+Subject: [PATCH] wifi: xradio: Allow firmware block ack negotiation on MFP
+ links
+
+---
+ drivers/net/wireless/xradio/ap.c   |  6 ++++--
+ drivers/net/wireless/xradio/fwio.c | 10 +++++++++-
+ drivers/net/wireless/xradio/fwio.h |  2 ++
+ drivers/net/wireless/xradio/tx.c   |  3 ++-
+ 4 files changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/ap.c b/drivers/net/wireless/xradio/ap.c
+index aab275fc123b..b7e38ce87bed 100644
+--- a/drivers/net/wireless/xradio/ap.c
++++ b/drivers/net/wireless/xradio/ap.c
+@@ -12,6 +12,7 @@
+ #include "xradio.h"
+ #include "sta.h"
+ #include "ap.h"
++#include "fwio.h"
+ #include "bh.h"
+ #include "net/mac80211.h"
+ 
+@@ -639,7 +640,7 @@ void xradio_bss_info_changed(struct ieee80211_hw *dev,
+ 					 * protected), so do not let it try.
+ 					 */
+ 					WARN_ON(wsm_set_block_ack_policy(hw_priv,
+-							mfp ? 0 : hw_priv->ba_tid_mask,
++							mfp && !xradio_mfp_ba ? 0 : hw_priv->ba_tid_mask,
+ 							hw_priv->ba_tid_mask, priv->if_id));
+ 					wsm_unlock_tx(hw_priv);
+ 				}
+@@ -960,7 +961,8 @@ int xradio_ampdu_action(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 		 * here is unknown to the firmware, which then drops all
+ 		 * aggregated data. Decline it.
+ 		 */
+-		ret = (params->sta && params->sta->mfp) ? -EOPNOTSUPP : 0;
++		ret = (params->sta && params->sta->mfp && !xradio_mfp_ba) ?
++			-EOPNOTSUPP : 0;
+ 		break;
+ 	case IEEE80211_AMPDU_RX_STOP:
+ 		/* Just return OK to mac80211 */
+diff --git a/drivers/net/wireless/xradio/fwio.c b/drivers/net/wireless/xradio/fwio.c
+index 788c2eb7ab8f..402b7207aaac 100644
+--- a/drivers/net/wireless/xradio/fwio.c
++++ b/drivers/net/wireless/xradio/fwio.c
+@@ -23,6 +23,14 @@
+ #include "bh.h"
+ #include "sdio.h"
+ 
++bool xradio_mfp_ba;
++module_param_named(mfp_ba, xradio_mfp_ba, bool, 0644);
++MODULE_PARM_DESC(mfp_ba, "Firmware negotiates block ack on MFP links (needs patched firmware)");
++
++static char *xradio_fw_name;
++module_param_named(fw_name, xradio_fw_name, charp, 0644);
++MODULE_PARM_DESC(fw_name, "XR829 firmware file to load instead of the default");
++
+ MODULE_FIRMWARE("xr819/boot_xr819.bin");
+ MODULE_FIRMWARE("xr819/fw_xr819.bin");
+ MODULE_FIRMWARE("xr819/sdd_xr819.bin");
+@@ -211,7 +219,7 @@ static int xradio_firmware(struct xradio_common *hw_priv)
+ 		fw_path = XR819_FIRMWARE;
+ 		break;
+ 	case XR829_HW_REV0:
+-		fw_path = XR829_FIRMWARE;
++		fw_path = xradio_fw_name ?: XR829_FIRMWARE;
+ 		break;
+ 	default:
+ 		dev_dbg(hw_priv->pdev, "invalid silicon revision %d.\n",
+diff --git a/drivers/net/wireless/xradio/fwio.h b/drivers/net/wireless/xradio/fwio.h
+index d24c12e39b52..7c83ff033959 100644
+--- a/drivers/net/wireless/xradio/fwio.h
++++ b/drivers/net/wireless/xradio/fwio.h
+@@ -35,4 +35,6 @@ struct xradio_common;
+ int xradio_load_firmware(struct xradio_common *hw_priv);
+ int xradio_dev_deinit(struct xradio_common *hw_priv);
+ 
++extern bool xradio_mfp_ba;
++
+ #endif
+diff --git a/drivers/net/wireless/xradio/tx.c b/drivers/net/wireless/xradio/tx.c
+index e02ba6eff6cf..eac41e3db02e 100644
+--- a/drivers/net/wireless/xradio/tx.c
++++ b/drivers/net/wireless/xradio/tx.c
+@@ -13,6 +13,7 @@
+ #include <linux/etherdevice.h>
+ #include <linux/skbuff.h>
+ 
++#include "fwio.h"
+ #include "xradio.h"
+ #include "wsm.h"
+ #include "bh.h"
+@@ -671,7 +672,7 @@ static int
+ xradio_tx_h_action(struct xradio_vif *priv, struct xradio_txinfo *t)
+ {
+ 	if (!ieee80211_is_action(t->hdr->frame_control) ||
+-	    ieee80211_has_protected(t->hdr->frame_control))
++	    (ieee80211_has_protected(t->hdr->frame_control) && !xradio_mfp_ba))
+ 		return 0;
+ 	if (t->skb->len <= t->hdrlen)
+ 		return 0;

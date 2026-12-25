@@ -1,8 +1,8 @@
-From 079d20e490bad4ac3f3a3716348356abfbb68328 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 00:21:30 +0100
-Subject: [PATCH 077/100] Input: trimui-smartpro-pad: Add TrimUI Smart Pro
- gamepad driver
+Subject: [PATCH] Input: trimui-smartpro-pad: Add TrimUI Smart Pro gamepad
+ driver
 
 The buttons and analog sticks of the TrimUI Smart Pro are scanned by two
 microcontrollers, one per side, each streaming 8-byte frames over its own
@@ -27,7 +27,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  create mode 100644 drivers/input/joystick/trimui-smartpro-pad.c
 
 diff --git a/drivers/input/joystick/Kconfig b/drivers/input/joystick/Kconfig
-index 7755e5b45..2b7f7d06b 100644
+index 7755e5b454d2..2b7f7d06b799 100644
 --- a/drivers/input/joystick/Kconfig
 +++ b/drivers/input/joystick/Kconfig
 @@ -422,4 +422,15 @@ config JOYSTICK_SEESAW
@@ -47,7 +47,7 @@ index 7755e5b45..2b7f7d06b 100644
 +
  endif
 diff --git a/drivers/input/joystick/Makefile b/drivers/input/joystick/Makefile
-index 9976f596a..53952b31e 100644
+index 9976f596a920..53952b31e6bd 100644
 --- a/drivers/input/joystick/Makefile
 +++ b/drivers/input/joystick/Makefile
 @@ -35,6 +35,7 @@ obj-$(CONFIG_JOYSTICK_SPACEBALL)	+= spaceball.o
@@ -60,7 +60,7 @@ index 9976f596a..53952b31e 100644
  obj-$(CONFIG_JOYSTICK_WARRIOR)		+= warrior.o
 diff --git a/drivers/input/joystick/trimui-smartpro-pad.c b/drivers/input/joystick/trimui-smartpro-pad.c
 new file mode 100644
-index 000000000..8db6e038e
+index 000000000000..8db6e038e322
 --- /dev/null
 +++ b/drivers/input/joystick/trimui-smartpro-pad.c
 @@ -0,0 +1,353 @@

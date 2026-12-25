@@ -1,8 +1,8 @@
-From fe3cd38834054a82cfd1b060820eccbff3621d22 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 8 Nov 2026 02:15:10 +0100
-Subject: [PATCH 042/100] phy: sun4i-usb: Only drive phy0 VBUS while the ID pin
- says host
+Subject: [PATCH] phy: sun4i-usb: Only drive phy0 VBUS while the ID pin says
+ host
 
 On dual-route SoCs the EHCI/OHCI that phy0 is routed to in host mode call
 phy_power_on() at probe, whatever the current role. With a usb0_vbus
@@ -45,7 +45,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 47 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index 17fde0d85..24bcab055 100644
+index 17fde0d85eed..24bcab055c60 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
 @@ -129,6 +129,7 @@ struct sun4i_usb_phy_data {

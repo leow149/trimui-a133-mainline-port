@@ -1,7 +1,7 @@
 # GPU and video decoding
 
 How the PowerVR GPU and the Cedar video engine were brought up on mainline, what was wrong
-on the way, and how it was verified. Patch numbers refer to `patches/linux/` (kernel),
+on the way, and how it was verified. Patch numbers in the older sections are those of their time; the current ones are in `patches/linux/` (kernel),
 `patches/mesa/`, `patches/u-boot/` and `patches/tf-a/`.
 
 ## Summary
@@ -9,10 +9,10 @@ on the way, and how it was verified. Patch numbers refer to `patches/linux/` (ke
 | | |
 |---|---|
 | GPU | PowerVR GE8300 (BVNC 22.102.54.38) on the mainline `powervr` driver, at 696 MHz |
-| Vulkan | Mesa's PowerVR driver with 5 patches; Vulkan 1.2 as reported by `vulkaninfo` |
+| Vulkan | Mesa's PowerVR driver with 25 patches; Vulkan 1.2 as reported by `vulkaninfo` |
 | OpenGL | OpenGL 3.2 core/compat and OpenGL ES 3.1 through Zink (Alpine's Mesa 26.2) |
 | Benchmark | vkmark 2025.01, headless, 1280x720: score 265 (208 before patch 0008) |
-| Video decode | Cedrus: H.264 and H.265 bit-exact to FFmpeg's software decoders, MPEG-2 within IDCT rounding |
+| Video decode | Cedrus: H.264 and 8-bit H.265 bit-exact to FFmpeg's software decoders, MPEG-2 within IDCT rounding |
 | 4K | 3840x2160 H.264 decodes bit-exact, 26-33 fps depending on the scene; IOMMU, no large CMA needed |
 
 ## Hardware
@@ -21,8 +21,7 @@ on the way, and how it was verified. Patch numbers refer to `patches/linux/` (ke
   tiles, *simple internal parameter format v1*. Its power domain is a PPU block at `0x07001000`.
 - **Video engine** (Cedar VE): `0x01c0e000`, SPI 94, IOMMU master 2. Per the A133 manual H.264
   and H.265 up to 4K@30, MPEG-2/VP8 and others up to 1080p@60.
-- **VP9 decoder** (Hantro G2, "google-vp9" in the stock DT): `0x01c00000`, SPI 90, 720p@30 per the
-  manual. Not enabled yet.
+- **VP9**: the stock DT names a Hantro G2 at `0x01c00000`, but the A133 has none, see `vp9-bringup.md`.
 - **IOMMU** at `0x030f0000`, SPI 66: the same IP as on the H6/H616 (register layout identical),
   masters 0 = display engine, 2 = VE, 3 = CSI, 4 = ISP, 5 = G2D. Unlike the H6, the A133 CCU has
   only a bus clock gate for it, no reset line.
@@ -117,6 +116,13 @@ the output rotated to landscape. Vulkan apps use the driver's Wayland WSI direct
   Decoder buffers come from normal memory: 4K worked with the default 64 MB CMA (more than 256 MB
   of CMA were needed without the IOMMU), and the display engine scans them out without a copy.
 
+- **No 10-bit H.265** (`0117`): the manual lists the Main profile only. With the H6 fallback the driver accepted
+  Main 10, and the picture had an error that built up from block to block.
+- **Colours when the GPU imports a frame** (Mesa `0025`): the PowerVR driver ignored the plane offset of an
+  imported buffer, so the chroma plane of NV12 showed the luma data (green and purple picture).
+- mpv: `hwdec=v4l2request` with `vo=gpu-next`, `gpu-api=opengl` (FFmpeg with V4L2 request support). Its Vulkan
+  output often gets no swapchain on this driver (VK_ERROR_OUT_OF_HOST_MEMORY, cause unknown).
+
 Verified with GStreamer's stateless V4L2 decoders against FFmpeg (`gst-libav`), comparing the
 checksum of every decoded frame (`tests/video/ve_test.sh`):
 
@@ -154,8 +160,6 @@ The register dumps behind these comparisons are in `vendor-notes/gpu_regdump/`.
 
 ## Open points
 
-- VP9: the Hantro G2 shares clock and reset with Cedrus, which pulses the reset; needs a shared
-  reset in both drivers and its IOMMU master.
 - Video encoding: there is no mainline encoder driver for this video engine.
 - GPU frequency scaling (assessed 2026-11-07, not implemented):
   - `powervr` has no devfreq. vdd-gpu-sys is shared, so only the clock could drop, at a fixed voltage. That saves no energy per frame, and the GPU already powers off when idle.

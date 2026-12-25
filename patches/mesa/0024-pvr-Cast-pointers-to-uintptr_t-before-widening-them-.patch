@@ -1,0 +1,176 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 22 Nov 2026 23:25:49 +0100
+Subject: [PATCH] pvr: Cast pointers to uintptr_t before widening them for the
+ kernel
+
+On 32-bit builds, a cast from a pointer straight to __u64 is
+implementation-defined, and GCC sign-extends it. Stack and mmap addresses
+of a 32-bit process on a 64-bit kernel lie above 0x80000000, so the
+kernel got 0xffffffff........ user pointers, failed the copy with EFAULT,
+and the first DEV_QUERY made vkEnumeratePhysicalDevices return
+VK_ERROR_INITIALIZATION_FAILED: Vulkan never worked for 32-bit apps.
+
+Go through uintptr_t, as DRM_PVR_OBJ_ARRAY in the uAPI header already
+does.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/vulkan/winsys/powervr/pvr_drm.c  | 16 ++++++++--------
+ .../vulkan/winsys/powervr/pvr_drm_job_compute.c  |  4 ++--
+ .../vulkan/winsys/powervr/pvr_drm_job_render.c   |  8 ++++----
+ .../vulkan/winsys/powervr/pvr_drm_job_transfer.c |  2 +-
+ 4 files changed, 15 insertions(+), 15 deletions(-)
+
+diff --git a/src/imagination/vulkan/winsys/powervr/pvr_drm.c b/src/imagination/vulkan/winsys/powervr/pvr_drm.c
+index c45a5385e628..4b1ab0c510ec 100644
+--- a/src/imagination/vulkan/winsys/powervr/pvr_drm.c
++++ b/src/imagination/vulkan/winsys/powervr/pvr_drm.c
+@@ -128,7 +128,7 @@ static VkResult pvr_drm_override_quirks(struct pvr_drm_winsys *drm_ws,
+    struct drm_pvr_ioctl_dev_query_args args = {
+       .type = DRM_PVR_DEV_QUERY_QUIRKS_GET,
+       .size = sizeof(query),
+-      .pointer = (__u64)&query,
++      .pointer = (__u64)(uintptr_t)&query,
+    };
+ 
+    /* clang-format off */
+@@ -161,7 +161,7 @@ static VkResult pvr_drm_override_quirks(struct pvr_drm_winsys *drm_ws,
+       goto out;
+    }
+ 
+-   query.quirks = (__u64)vk_zalloc(drm_ws->base.alloc,
++   query.quirks = (__u64)(uintptr_t)vk_zalloc(drm_ws->base.alloc,
+                                    sizeof(uint32_t) * query.count,
+                                    8,
+                                    VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
+@@ -217,7 +217,7 @@ static VkResult pvr_drm_override_enhancements(struct pvr_drm_winsys *drm_ws,
+    struct drm_pvr_ioctl_dev_query_args args = {
+       .type = DRM_PVR_DEV_QUERY_ENHANCEMENTS_GET,
+       .size = sizeof(query),
+-      .pointer = (__u64)&query
++      .pointer = (__u64)(uintptr_t)&query
+    };
+ 
+    VkResult result;
+@@ -236,7 +236,7 @@ static VkResult pvr_drm_override_enhancements(struct pvr_drm_winsys *drm_ws,
+       goto out;
+    }
+ 
+-   query.enhancements = (__u64)vk_zalloc(drm_ws->base.alloc,
++   query.enhancements = (__u64)(uintptr_t)vk_zalloc(drm_ws->base.alloc,
+                                          sizeof(uint32_t) * query.count,
+                                          8,
+                                          VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
+@@ -279,7 +279,7 @@ pvr_drm_get_runtime_info(struct pvr_drm_winsys *drm_ws,
+    struct drm_pvr_ioctl_dev_query_args args = {
+       .type = DRM_PVR_DEV_QUERY_RUNTIME_INFO_GET,
+       .size = sizeof(*value),
+-      .pointer = (__u64)value
++      .pointer = (__u64)(uintptr_t)value
+    };
+ 
+    return pvr_ioctl(drm_ws->base.render_fd,
+@@ -295,7 +295,7 @@ pvr_drm_get_gpu_info(struct pvr_drm_winsys *drm_ws,
+    struct drm_pvr_ioctl_dev_query_args args = {
+       .type = DRM_PVR_DEV_QUERY_GPU_INFO_GET,
+       .size = sizeof(*value),
+-      .pointer = (__u64)value
++      .pointer = (__u64)(uintptr_t)value
+    };
+ 
+    return pvr_ioctl(drm_ws->base.render_fd,
+@@ -433,7 +433,7 @@ static VkResult pvr_drm_get_heap_static_data_descriptions(
+    struct drm_pvr_ioctl_dev_query_args args = {
+       .type = DRM_PVR_DEV_QUERY_STATIC_DATA_AREAS_GET,
+       .size = sizeof(query),
+-      .pointer = (__u64)&query
++      .pointer = (__u64)(uintptr_t)&query
+    };
+    struct drm_pvr_static_data_area *array;
+    VkResult result;
+@@ -547,7 +547,7 @@ static VkResult pvr_drm_setup_heaps(struct pvr_drm_winsys *const drm_ws)
+    struct drm_pvr_ioctl_dev_query_args args = {
+       .type = DRM_PVR_DEV_QUERY_HEAP_INFO_GET,
+       .size = sizeof(query),
+-      .pointer = (__u64)&query
++      .pointer = (__u64)(uintptr_t)&query
+    };
+    VkResult result;
+    int i = 0;
+diff --git a/src/imagination/vulkan/winsys/powervr/pvr_drm_job_compute.c b/src/imagination/vulkan/winsys/powervr/pvr_drm_job_compute.c
+index b25c66f28dc2..937aa9d6a482 100644
+--- a/src/imagination/vulkan/winsys/powervr/pvr_drm_job_compute.c
++++ b/src/imagination/vulkan/winsys/powervr/pvr_drm_job_compute.c
+@@ -90,7 +90,7 @@ VkResult pvr_drm_winsys_compute_ctx_create(
+    struct drm_pvr_ioctl_create_context_args ctx_args = {
+       .type = DRM_PVR_CTX_TYPE_COMPUTE,
+       .priority = pvr_drm_from_winsys_priority(create_info->priority),
+-      .static_context_state = (__u64)static_ctx_state_fw_stream,
++      .static_context_state = (__u64)(uintptr_t)static_ctx_state_fw_stream,
+       .static_context_state_len = (__u32)sizeof(static_ctx_state_fw_stream),
+       .vm_context_handle = drm_ws->vm_context,
+    };
+@@ -180,7 +180,7 @@ VkResult pvr_drm_winsys_compute_submit(
+    struct drm_pvr_job job_args = {
+       .type = DRM_PVR_JOB_TYPE_COMPUTE,
+       .context_handle = drm_ctx->handle,
+-      .cmd_stream = (__u64)&submit_info->fw_stream[0],
++      .cmd_stream = (__u64)(uintptr_t)&submit_info->fw_stream[0],
+       .cmd_stream_len = submit_info->fw_stream_len,
+       /* bo_handles is unused and zeroed. */
+       /* num_bo_handles is unused and zeroed. */
+diff --git a/src/imagination/vulkan/winsys/powervr/pvr_drm_job_render.c b/src/imagination/vulkan/winsys/powervr/pvr_drm_job_render.c
+index 321bdbcfb08f..46cc7d623ae6 100644
+--- a/src/imagination/vulkan/winsys/powervr/pvr_drm_job_render.c
++++ b/src/imagination/vulkan/winsys/powervr/pvr_drm_job_render.c
+@@ -207,7 +207,7 @@ VkResult pvr_drm_winsys_render_ctx_create(
+    struct drm_pvr_ioctl_create_context_args ctx_args = {
+       .type = DRM_PVR_CTX_TYPE_RENDER,
+       .priority = pvr_drm_from_winsys_priority(create_info->priority),
+-      .static_context_state = (uint64_t)&static_ctx_state_fw_stream,
++      .static_context_state = (uint64_t)(uintptr_t)&static_ctx_state_fw_stream,
+       .callstack_addr = create_info->vdm_callstack_addr.addr,
+       .vm_context_handle = drm_ws->vm_context,
+    };
+@@ -490,7 +490,7 @@ VkResult pvr_drm_winsys_render_submit(
+    struct drm_pvr_job jobs_args[3] = {
+       [0] = {
+          .type = DRM_PVR_JOB_TYPE_GEOMETRY,
+-         .cmd_stream = (__u64)&geom_state->fw_stream[0],
++         .cmd_stream = (__u64)(uintptr_t)&geom_state->fw_stream[0],
+          .cmd_stream_len = geom_state->fw_stream_len,
+          .context_handle = drm_ctx->handle,
+          .flags = pvr_winsys_geom_flags_to_drm(&geom_state->flags),
+@@ -502,7 +502,7 @@ VkResult pvr_drm_winsys_render_submit(
+       },
+       [1] = {
+          .type = DRM_PVR_JOB_TYPE_FRAGMENT,
+-         .cmd_stream = (__u64)&pr_state->fw_stream[0],
++         .cmd_stream = (__u64)(uintptr_t)&pr_state->fw_stream[0],
+          .cmd_stream_len = pr_state->fw_stream_len,
+          .context_handle = drm_ctx->handle,
+          .flags = DRM_PVR_SUBMIT_JOB_FRAG_CMD_PARTIAL_RENDER |
+@@ -571,7 +571,7 @@ VkResult pvr_drm_winsys_render_submit(
+    if (submit_info->has_fragment_job) {
+       jobs_args[args.jobs.count++] = (struct drm_pvr_job) {
+          .type = DRM_PVR_JOB_TYPE_FRAGMENT,
+-         .cmd_stream = (__u64)&frag_state->fw_stream[0],
++         .cmd_stream = (__u64)(uintptr_t)&frag_state->fw_stream[0],
+          .cmd_stream_len = frag_state->fw_stream_len,
+          .context_handle = drm_ctx->handle,
+          .flags = pvr_winsys_frag_flags_to_drm(&frag_state->flags),
+diff --git a/src/imagination/vulkan/winsys/powervr/pvr_drm_job_transfer.c b/src/imagination/vulkan/winsys/powervr/pvr_drm_job_transfer.c
+index 9ae0f64dadee..f01411908621 100644
+--- a/src/imagination/vulkan/winsys/powervr/pvr_drm_job_transfer.c
++++ b/src/imagination/vulkan/winsys/powervr/pvr_drm_job_transfer.c
+@@ -136,7 +136,7 @@ VkResult pvr_drm_winsys_transfer_submit(
+ 
+    struct drm_pvr_job job_args = {
+       .type = DRM_PVR_JOB_TYPE_TRANSFER_FRAG,
+-      .cmd_stream = (__u64)&submit_info->cmds[0].fw_stream[0],
++      .cmd_stream = (__u64)(uintptr_t)&submit_info->cmds[0].fw_stream[0],
+       .cmd_stream_len = submit_info->cmds[0].fw_stream_len,
+       .flags = pvr_winsys_transfer_flags_to_drm(&submit_info->cmds[0].flags),
+       .context_handle = drm_ctx->handle,

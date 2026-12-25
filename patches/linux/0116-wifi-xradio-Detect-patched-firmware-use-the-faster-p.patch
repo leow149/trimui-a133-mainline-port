@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 18:57:30 +0100
+Subject: [PATCH] wifi: xradio: Detect patched firmware, use the faster paths
+ by default
+
+---
+ drivers/net/wireless/xradio/bh.c   | 12 ++++++++----
+ drivers/net/wireless/xradio/fwio.c | 21 +++++++++++++++++++--
+ 2 files changed, 27 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
+index 2651c693c3cb..2fa7d0e2c390 100644
+--- a/drivers/net/wireless/xradio/bh.c
++++ b/drivers/net/wireless/xradio/bh.c
+@@ -34,11 +34,11 @@ int wsm_release_buffer_to_fw(struct xradio_vif *priv, int count);
+ static int xradio_bh(void *arg);
+ static int xradio_rx_thread(void *arg);
+ 
+-static bool xradio_use_rx_thread;
++static bool xradio_use_rx_thread = true;
+ module_param_named(rx_thread, xradio_use_rx_thread, bool, 0644);
+ MODULE_PARM_DESC(rx_thread, "Process received frames in a second thread (applied at probe)");
+ 
+-static bool xradio_use_rx_gro;
++static bool xradio_use_rx_gro = true;
+ module_param_named(rx_gro, xradio_use_rx_gro, bool, 0644);
+ MODULE_PARM_DESC(rx_gro, "Merge received TCP segments in the rx thread (needs rx_thread, applied at probe)");
+ 
+@@ -52,7 +52,7 @@ static void xradio_rx_kick(struct xradio_common *hw_priv, int what)
+ 	wake_up(&hw_priv->rx_wq);
+ }
+ 
+-static bool xradio_bh_rt;
++static bool xradio_bh_rt = true;
+ module_param_named(bh_rt, xradio_bh_rt, bool, 0644);
+ MODULE_PARM_DESC(bh_rt, "Run the bus thread with realtime priority (applied at probe)");
+ 
+@@ -98,6 +98,10 @@ int xradio_register_bh(struct xradio_common *hw_priv)
+ 			kthread_stop(hw_priv->rx_thread);
+ 			hw_priv->rx_thread = NULL;
+ 		}
++		if (hw_priv->rx_gro) {
++			gro_cleanup(&hw_priv->gro);
++			hw_priv->rx_gro = false;
++		}
+ 	} else if (xradio_bh_rt) {
+ 		sched_set_fifo_low(hw_priv->bh_thread);
+ 	}
+@@ -917,7 +921,7 @@ static int xradio_bh_tx(struct xradio_common *hw_priv){
+ 		return 0;
+ }
+ 
+-static int xradio_tx_burst = 1;
++static int xradio_tx_burst = 16;
+ module_param_named(tx_burst, xradio_tx_burst, int, 0644);
+ MODULE_PARM_DESC(tx_burst, "Frames to send between two checks for received data (1-16)");
+ 
+diff --git a/drivers/net/wireless/xradio/fwio.c b/drivers/net/wireless/xradio/fwio.c
+index 402b7207aaac..4328445a4113 100644
+--- a/drivers/net/wireless/xradio/fwio.c
++++ b/drivers/net/wireless/xradio/fwio.c
+@@ -24,8 +24,8 @@
+ #include "sdio.h"
+ 
+ bool xradio_mfp_ba;
+-module_param_named(mfp_ba, xradio_mfp_ba, bool, 0644);
+-MODULE_PARM_DESC(mfp_ba, "Firmware negotiates block ack on MFP links (needs patched firmware)");
++module_param_named(mfp_ba, xradio_mfp_ba, bool, 0444);
++MODULE_PARM_DESC(mfp_ba, "The loaded firmware negotiates block ack on MFP links");
+ 
+ static char *xradio_fw_name;
+ module_param_named(fw_name, xradio_fw_name, charp, 0644);
+@@ -204,6 +204,18 @@ static int xradio_parse_sdd(struct xradio_common *hw_priv, u32 *dpll)
+ 	return ret;
+ }
+ 
++static bool xradio_fw_has(const struct firmware *fw, const char *marker)
++{
++	size_t len = strlen(marker);
++	size_t i;
++
++	for (i = 0; i + len <= fw->size; i += 4)
++		if (!memcmp(fw->data + i, marker, len))
++			return true;
++
++	return false;
++}
++
+ static int xradio_firmware(struct xradio_common *hw_priv)
+ {
+ 	int ret, block, num_blocks;
+@@ -251,6 +263,11 @@ static int xradio_firmware(struct xradio_common *hw_priv)
+ 	}
+ 	BUG_ON(!firmware->data);
+ 
++	/* Only patched firmware can set up block ack with MFP. */
++	xradio_mfp_ba = xradio_fw_has(firmware, "XRMFPBA1");
++	dev_info(hw_priv->pdev, "A-MPDU with MFP: %s\n",
++		 xradio_mfp_ba ? "yes" : "no (unpatched firmware)");
++
+ 	buf = kmalloc(DOWNLOAD_BLOCK_SIZE, GFP_KERNEL);
+ 	if (!buf) {
+ 		dev_dbg(hw_priv->pdev, "can't allocate firmware buffer.\n");

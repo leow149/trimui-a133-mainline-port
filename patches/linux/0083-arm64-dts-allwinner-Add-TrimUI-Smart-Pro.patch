@@ -1,7 +1,7 @@
-From 3add7e1a2600d5084164baa2a1ee7785371b22cd Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 20:15:44 +0100
-Subject: [PATCH 083/100] arm64: dts: allwinner: Add TrimUI Smart Pro
+Subject: [PATCH] arm64: dts: allwinner: Add TrimUI Smart Pro
 
 TrimUI Smart Pro handheld (Allwinner A133, AXP717). The board compatible
 ends in "allwinner,sun50i-a100" like the other A133 boards, as the A133
@@ -31,7 +31,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  create mode 100644 arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 
 diff --git a/arch/arm64/boot/dts/allwinner/Makefile b/arch/arm64/boot/dts/allwinner/Makefile
-index aa21f58a4..6132fda32 100644
+index aa21f58a4be1..6132fda3243f 100644
 --- a/arch/arm64/boot/dts/allwinner/Makefile
 +++ b/arch/arm64/boot/dts/allwinner/Makefile
 @@ -26,6 +26,7 @@ dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h64-remix-mini-pc.dtb
@@ -44,7 +44,7 @@ index aa21f58a4..6132fda32 100644
  dtb-$(CONFIG_ARCH_SUNXI) += sun50i-h5-emlid-neutis-n5-devboard.dtb
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 new file mode 100644
-index 000000000..3b6050116
+index 000000000000..3b6050116eea
 --- /dev/null
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 @@ -0,0 +1,757 @@

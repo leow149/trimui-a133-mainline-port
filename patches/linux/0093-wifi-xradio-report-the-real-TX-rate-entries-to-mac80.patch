@@ -1,8 +1,7 @@
-From 980ffba001f092e14b7d4fed88eb55b31db0b642 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sat, 7 Nov 2026 22:59:08 +0100
-Subject: [PATCH 093/100] wifi: xradio: report the real TX rate entries to
- mac80211
+Subject: [PATCH] wifi: xradio: report the real TX rate entries to mac80211
 
 With the HT40 API the firmware's TX confirm lists whole rate entries
 (modem, bandwidth, SGI, index). The driver folded them into 20 MHz rate
@@ -26,7 +25,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  3 files changed, 70 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/tx.c b/drivers/net/wireless/xradio/tx.c
-index 60478bf73..fa740cb94 100644
+index 60478bf733d4..fa740cb9450a 100644
 --- a/drivers/net/wireless/xradio/tx.c
 +++ b/drivers/net/wireless/xradio/tx.c
 @@ -1097,6 +1097,22 @@ void xradio_tx(struct ieee80211_hw *dev, struct ieee80211_tx_control *control, s
@@ -108,7 +107,7 @@ index 60478bf73..fa740cb94 100644
  			s8 nibble, txed_idx;
  			if(likely(!arg->rate_try[i])) continue;
 diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
-index 5606836f4..8adae886e 100644
+index 5606836f4b76..8adae886e608 100644
 --- a/drivers/net/wireless/xradio/wsm.c
 +++ b/drivers/net/wireless/xradio/wsm.c
 @@ -634,7 +634,8 @@ static int wsm_tx_confirm(struct xradio_common *hw_priv,
@@ -131,7 +130,7 @@ index 5606836f4..8adae886e 100644
  				continue;
  			shift = (idx & 7) * 4;
 diff --git a/drivers/net/wireless/xradio/wsm.h b/drivers/net/wireless/xradio/wsm.h
-index a69e9cb1b..167683c05 100644
+index a69e9cb1bf9d..167683c05d8e 100644
 --- a/drivers/net/wireless/xradio/wsm.h
 +++ b/drivers/net/wireless/xradio/wsm.h
 @@ -829,6 +829,10 @@ struct wsm_tx_confirm {

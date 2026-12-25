@@ -1,8 +1,8 @@
-From 77d1b6de6ec0cabe31e02e32f7ac769a5e4fea23 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 22 Nov 2026 20:15:33 +0100
-Subject: [PATCH 060/100] arm64: dts: allwinner: a100: Add the SRAM C section
- for the display engine
+Subject: [PATCH] arm64: dts: allwinner: a100: Add the SRAM C section for the
+ display engine
 
 As on A64, SYS_CFG bit 24 maps SRAM C either to the CPU or to the display
 engine, and while it is mapped to the CPU the whole DE register space reads
@@ -15,7 +15,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 13 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
-index ba6020989..9298216b7 100644
+index ba6020989ce9..9298216b74ac 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 @@ -127,6 +127,19 @@ sram_c: sram@24000 {

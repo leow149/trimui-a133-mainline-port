@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Mon, 2 Nov 2026 00:23:17 +0100
+Subject: [PATCH] pvr: Program the background depth as F32 where the ISP
+ expects F32
+
+On the GE8300 the ISP compares the background object depth as F32
+whatever the ZLS format, so a D16/D24 clear value written as unorm made
+every depth test against the cleared depth fail (nothing drawn with
+depth testing showed up after a depth clear).
+
+There is no feature or quirk bit for this behaviour. Add a helper,
+rogue_isp_bgobj_depth_is_f32(), so that the decision is made (and
+documented) in one place. It returns true for cores with version 1 of
+the simple internal parameter format: the GE8300 is the only one this
+was verified on, and the parameter format version is only a proxy.
+
+Assisted-by: Claude Opus 5.5
+Signed-off-by: leow149 <leow149@lucidmail.xyz>
+---
+ src/imagination/include/hwdef/rogue_hw_utils.h | 13 +++++++++++++
+ src/imagination/vulkan/pvr_arch_job_render.c   |  4 ++++
+ 2 files changed, 17 insertions(+)
+
+diff --git a/src/imagination/include/hwdef/rogue_hw_utils.h b/src/imagination/include/hwdef/rogue_hw_utils.h
+index 11bb8d41abd2..e9fd095ec854 100644
+--- a/src/imagination/include/hwdef/rogue_hw_utils.h
++++ b/src/imagination/include/hwdef/rogue_hw_utils.h
+@@ -61,6 +61,19 @@ static inline bool rogue_has_sipf_v1(const struct pvr_device_info *dev_info)
+              1U;
+ }
+ 
++/* Whether the ISP compares the background object depth (CR_ISP_BGOBJDEPTH)
++ * as F32 whatever the ZLS format. There is no feature bit for this; it was
++ * found on the GE8300 (22.102.54.38), where a D16/D24 clear depth programmed as
++ * unorm fails every depth test against it, and is assumed for the other cores
++ * with the v1 simple internal parameter format, the only ones known to differ
++ * from what the driver otherwise programs.
++ */
++static inline bool
++rogue_isp_bgobj_depth_is_f32(const struct pvr_device_info *dev_info)
++{
++   return rogue_has_sipf_v1(dev_info);
++}
++
+ static inline void
+ rogue_get_isp_samples_per_tile_xy(const struct pvr_device_info *dev_info,
+                                   uint32_t samples,
+diff --git a/src/imagination/vulkan/pvr_arch_job_render.c b/src/imagination/vulkan/pvr_arch_job_render.c
+index 19187087ec1e..d7f8ff62c392 100644
+--- a/src/imagination/vulkan/pvr_arch_job_render.c
++++ b/src/imagination/vulkan/pvr_arch_job_render.c
+@@ -1107,6 +1107,10 @@ static void pvr_frag_state_stream_init(struct pvr_render_ctx *ctx,
+    pvr_csb_pack (stream_ptr, CR_ISP_BGOBJDEPTH, value) {
+       const float depth_clear = job->ds_clear_value.depth;
+ 
++      /* See rogue_isp_bgobj_depth_is_f32(). */
++      if (rogue_isp_bgobj_depth_is_f32(dev_info))
++         zload_format = ROGUE_CR_ZLS_FORMAT_TYPE_F32Z;
++
+       /* This is valid even when we don't have a depth attachment because:
+        *  - zload_format is set to a sensible default above, and
+        *  - job->depth_clear_value is set to a sensible default in that case.

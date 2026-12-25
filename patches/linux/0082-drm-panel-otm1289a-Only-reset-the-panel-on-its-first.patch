@@ -1,8 +1,8 @@
-From 707eb70f44ef19850c3d0cec19f631d030076691 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 1 Nov 2026 11:06:24 +0100
-Subject: [PATCH 082/100] drm/panel: otm1289a: Only reset the panel on its
- first power-up
+Subject: [PATCH] drm/panel: otm1289a: Only reset the panel on its first
+ power-up
 
 On the ER68576 a second reset breaks the panel: it still answers DCS
 commands and takes the whole init sequence, but stays dark, whatever the
@@ -32,7 +32,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  2 files changed, 43 insertions(+), 36 deletions(-)
 
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index 9f66bce56..8e5216470 100644
+index 9f66bce5694a..8e5216470c3d 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
 @@ -759,9 +759,9 @@ config DRM_PANEL_ORISETECH_OTM8009A
@@ -59,7 +59,7 @@ index 9f66bce56..8e5216470 100644
  	tristate "OSD OSD101T2587-53TS DSI 1920x1200 video mode panel"
  	depends on OF
 diff --git a/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c b/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c
-index e1733c08a..1bf774b3a 100644
+index e1733c08ae8b..1bf774b3a90a 100644
 --- a/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c
 +++ b/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c
 @@ -43,7 +43,7 @@ struct otm1289a {

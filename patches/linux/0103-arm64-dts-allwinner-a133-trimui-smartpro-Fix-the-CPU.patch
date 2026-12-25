@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Fri, 25 Dec 2026 13:22:20 +0100
+Subject: [PATCH] arm64: dts: allwinner: a133: trimui-smartpro: Fix the CPU
+ supply
+
+The CPU is supplied by a TCS4838 at address 0x41 of the PMIC bus, not by DCDC1
+of the AXP717: raising only DCDC1 doesn't make 1.8 GHz stable, raising only the
+TCS4838 does. So far it stayed at its default of 1 V at all frequencies.
+
+Describe it, and keep DCDC1 at a fixed voltage, as the stock firmware does. The
+stock firmware uses 940 mV.
+---
+ .../allwinner/sun50i-a133-trimui-smartpro.dts | 21 +++++++++++++++----
+ 1 file changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+index 74df8861ce67..826d5d5745fc 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+@@ -224,7 +224,7 @@ &codec {
+ };
+ 
+ &cpu0 {
+-	cpu-supply = <&reg_dcdc1>;
++	cpu-supply = <&reg_vdd_cpu>;
+ };
+ 
+ &de {
+@@ -593,11 +593,12 @@ reg_boost: boost {
+ 				regulator-name = "boost";
+ 			};
+ 
++			/* Named "sys_vol" by the stock boot loader, which sets 940 mV */
+ 			reg_dcdc1: dcdc1 {
+ 				regulator-always-on;
+-				regulator-min-microvolt = <810000>;
+-				regulator-max-microvolt = <1260000>;
+-				regulator-name = "vdd-cpu";
++				regulator-min-microvolt = <1000000>;
++				regulator-max-microvolt = <1000000>;
++				regulator-name = "vdd-sys";
+ 			};
+ 			reg_dcdc2: dcdc2 {
+ 				regulator-always-on;
+@@ -682,6 +683,18 @@ reg_cpusldo: cpusldo {
+ 			};
+ 		};
+ 	};
++
++	/* TCS4838, register compatible with the SYR828 */
++	reg_vdd_cpu: regulator@41 {
++		compatible = "silergy,syr828";
++		reg = <0x41>;
++		fcs,suspend-voltage-selector = <1>;
++		regulator-always-on;
++		regulator-boot-on;
++		regulator-min-microvolt = <900000>;
++		regulator-max-microvolt = <1187500>;
++		regulator-name = "vdd-cpu";
++	};
+ };
+ 
+ &rtc {
