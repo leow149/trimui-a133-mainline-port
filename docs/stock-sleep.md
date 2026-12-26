@@ -109,3 +109,31 @@ Supplies while asleep, read from the AXP717 right after the wakeup, before the S
 - on: DCDC1, DCDC3 (DRAM), ALDO2, ALDO3, BLDO2, BLDO3, CLDO3, CPUSLDO.
 
 USB input power, charger off, Wi-Fi on before: **200 and 201 mW** (two sleeps of 72 s). Ours in s2idle: 824-843 mW.
+
+### DRAM controller and PHY (same method, live)
+
+Read only while the DRAM clock runs. Entering, in this order: `0x04820030` |= 0x21; wait for `0x04820004` & 7 == 3;
+clear bit 4 of `0x07010250`; `0x04820320` = 0; `0x048201b0` |= 0x1f00, bit 0 cleared, |= 0x20; `0x04820320` = 1; wait for
+`0x048201bc` bit 0 == 0; `0x0482000c` = 0; then PLL_DDR, `0x03001800`, `0x0300180c` and MBUS off.
+
+All 364 words of `0x04820000-0x048205af` just before the clocks stop, compared with awake, differ only in:
+
+| Register | Awake | Self-refresh |
+|---|---|---|
+| `0x04820004` (STAT) | 0x1 | 0x223 (`0x008` and `0x00c` read the same) |
+| `0x04820030` (PWRCTL) | 0 | 0x21 |
+| `0x048201b0` (DFIMISC) | 0 | 0x1f20 |
+| `0x048201bc` (DFISTAT) | 1 | 0 |
+| `0x04820308` | 0x36000000 | 0x37000000 |
+
+Waking up: the controller loses its state with vdd-sys, so it's set up from scratch.
+
+| Point | STAT | PWRCTL | DFISTAT | `0x07010250` | `0x04810008` | PHY `0x04830180` |
+|---|---|---|---|---|---|---|
+| controller configured | 0x223 | 0x20 | 0 | 0x100 | 0x2000200 | not read |
+| PHY configured | 0x223 | 0x20 | 0 | 0x100 | 0x3000000 | 0x12 |
+| self-refresh left, before the training | 0x1 | 0 | 1 | 0x110 | 0x3000000 | 0x16 |
+| training done | 0x1 | 0 | 1 | 0x110 | 0x3000000 | 0x16 |
+
+So the DRAM stays in software self-refresh (bit 5) during the setup; the pad hold (`0x07010250` bit 4) is released after
+the PHY is ready, and only then bit 5 is cleared. Afterwards all 364 controller words are the same as before the sleep.
