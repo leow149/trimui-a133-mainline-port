@@ -109,6 +109,7 @@ Supplies while asleep, read from the AXP717 right after the wakeup, before the S
 - on: DCDC1, DCDC3 (DRAM), ALDO2, ALDO3, BLDO2, BLDO3, CLDO3, CPUSLDO.
 
 USB input power, charger off, Wi-Fi on before: **200 and 201 mW** (two sleeps of 72 s). Ours in s2idle: 824-843 mW.
+A later pair of 31 s sleeps: 179 mW with the charger off, 3460 mW with it on (battery at about 98 %).
 
 ### DRAM controller and PHY (same method, live)
 
