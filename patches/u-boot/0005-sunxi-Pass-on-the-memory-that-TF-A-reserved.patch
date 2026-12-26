@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sat, 26 Dec 2026 11:01:31 +0100
+Subject: [PATCH] sunxi: Pass on the memory that TF-A reserved
+
+On the SoCs where TF-A runs from DRAM, it reserves its memory in the
+device tree of U-Boot. A kernel that is booted with its own device tree
+does not know about it and overwrites TF-A sooner or later, e.g. on the
+TrimUI Smart Pro the reboot hung. Copy the reservation to the device tree
+of the kernel.
+---
+ board/sunxi/board.c | 45 ++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 44 insertions(+), 1 deletion(-)
+
+diff --git a/board/sunxi/board.c b/board/sunxi/board.c
+index 938a4310959c..267c569a2185 100644
+--- a/board/sunxi/board.c
++++ b/board/sunxi/board.c
+@@ -12,6 +12,8 @@
+ 
+ #include <clock_legacy.h>
+ #include <dm.h>
++#include <dm/ofnode.h>
++#include <linux/ioport.h>
+ #include <env.h>
+ #include <hang.h>
+ #include <i2c.h>
+@@ -43,6 +45,7 @@
+ #include <asm/io.h>
+ #include <u-boot/crc.h>
+ #include <env_internal.h>
++#include <fdtdec.h>
+ #include <linux/libfdt.h>
+ #include <fdt_support.h>
+ #include <nand.h>
+@@ -972,9 +975,45 @@ static void board_dt_fixup(void *blob)
+ 	}
+ }
+ 
++/*
++ * TF-A may run from DRAM, and then reserves its memory in the device tree of
++ * U-Boot. The kernel must not touch that memory either, so pass it on.
++ */
++static int tfa_reserved_mem_fixup(void *blob)
++{
++	ofnode node, subnode;
++
++	node = ofnode_path("/reserved-memory");
++	if (!ofnode_valid(node))
++		return 0;
++
++	ofnode_for_each_subnode(subnode, node) {
++		struct fdt_memory carveout;
++		struct resource res;
++		int ret;
++
++		if (strncmp(ofnode_get_name(subnode), "tf-a@", 5))
++			continue;
++
++		ret = ofnode_read_resource(subnode, 0, &res);
++		if (ret)
++			return ret;
++
++		carveout.start = res.start;
++		carveout.end = res.end;
++		ret = fdtdec_add_reserved_memory(blob, "tf-a", &carveout,
++						 NULL, 0, NULL,
++						 FDTDEC_RESERVED_MEMORY_NO_MAP);
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
+ int ft_board_setup(void *blob, struct bd_info *bd)
+ {
+-	int __maybe_unused r;
++	int r;
+ 
+ 	/*
+ 	 * Call setup_environment and fdt_fixup_ethernet again
+@@ -987,6 +1026,10 @@ int ft_board_setup(void *blob, struct bd_info *bd)
+ 	bluetooth_dt_fixup(blob);
+ 	board_dt_fixup(blob);
+ 
++	r = tfa_reserved_mem_fixup(blob);
++	if (r)
++		return r;
++
+ #ifdef CONFIG_VIDEO_DT_SIMPLEFB
+ 	r = sunxi_simplefb_setup(blob);
+ 	if (r)

@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sat, 26 Dec 2026 11:00:10 +0100
+Subject: [PATCH] feat(allwinner): reset the A133 through the AXP717
+
+A watchdog reset does not power cycle the board, so chips that keep
+their supply also keep their state. On the TrimUI Smart Pro the external
+CPU regulator stays at its last voltage, and the supply of the SD card
+cannot be switched off, so a card in 1.8V mode is not reset either.
+The PMIC can power cycle the whole board, so ask it first, and use the
+watchdog when there is no AXP717 or it does not react.
+---
+ plat/allwinner/common/include/sunxi_private.h |  9 +++++++++
+ plat/allwinner/common/sunxi_native_pm.c       |  3 +++
+ plat/allwinner/sun50i_a133/sunxi_power.c      | 18 ++++++++++++++++++
+ 3 files changed, 30 insertions(+)
+
+diff --git a/plat/allwinner/common/include/sunxi_private.h b/plat/allwinner/common/include/sunxi_private.h
+index b9ca3f600880..704921aa513f 100644
+--- a/plat/allwinner/common/include/sunxi_private.h
++++ b/plat/allwinner/common/include/sunxi_private.h
+@@ -42,6 +42,15 @@ static inline int sunxi_set_scpi_psci_ops(const plat_psci_ops_t **psci_ops)
+ #endif
+ int sunxi_validate_ns_entrypoint(uintptr_t ns_entrypoint);
+ 
++/* Reset the board through the PMIC. Returns if that is not possible. */
++#ifdef PLAT_sun50i_a133
++void sunxi_pmic_reset(void);
++#else
++static inline void sunxi_pmic_reset(void)
++{
++}
++#endif
++
+ int sunxi_pmic_setup(uint16_t socid, const void *fdt);
+ void sunxi_security_setup(void);
+ 
+diff --git a/plat/allwinner/common/sunxi_native_pm.c b/plat/allwinner/common/sunxi_native_pm.c
+index 53e82486a078..2ca8e7af65e1 100644
+--- a/plat/allwinner/common/sunxi_native_pm.c
++++ b/plat/allwinner/common/sunxi_native_pm.c
+@@ -54,6 +54,9 @@ static void __dead2 sunxi_system_reset(void)
+ {
+ 	gicv2_cpuif_disable();
+ 
++	/* Prefer a PMIC reset, it also resets the devices around the SoC. */
++	sunxi_pmic_reset();
++
+ 	/* Reset the whole system when the watchdog times out */
+ 	mmio_write_32(SUNXI_WDOG0_CFG_REG, 1);
+ 	/* Enable the watchdog with the shortest timeout (0.5 seconds) */
+diff --git a/plat/allwinner/sun50i_a133/sunxi_power.c b/plat/allwinner/sun50i_a133/sunxi_power.c
+index b65d3e85dbeb..172270b8d032 100644
+--- a/plat/allwinner/sun50i_a133/sunxi_power.c
++++ b/plat/allwinner/sun50i_a133/sunxi_power.c
+@@ -13,6 +13,7 @@
+ #include <common/debug.h>
+ #include <common/fdt_wrappers.h>
+ #include <drivers/allwinner/axp.h>
++#include <drivers/delay_timer.h>
+ #include <drivers/mentor/mi2cv.h>
+ #include <lib/mmio.h>
+ 
+@@ -167,6 +168,23 @@ void sunxi_power_down(void)
+ 	}
+ }
+ 
++void sunxi_pmic_reset(void)
++{
++	if (pmic != AXP717) {
++		return;
++	}
++
++	/* Re-initialise after rich OS might have used it. */
++	if (pmic_bus_init(SUNXI_SOC_A133) != 0) {
++		return;
++	}
++
++	axp_setbits(0x27, BIT(1));
++
++	/* The PMIC cuts the power on its own, give it time to do so. */
++	mdelay(500);
++}
++
+ void sunxi_cpu_power_off_self(void)
+ {
+ 	u_register_t mpidr = read_mpidr();

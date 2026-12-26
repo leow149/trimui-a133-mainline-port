@@ -1,0 +1,107 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sat, 26 Dec 2026 11:06:17 +0100
+Subject: [PATCH] sunxi: Pass on the CPU idle states of TF-A
+
+TF-A adds the CPU idle states it supports to the device tree of U-Boot.
+Copy them to the device tree of the kernel, unless it has its own. That
+way the kernel only uses them when the firmware supports them.
+---
+ board/sunxi/board.c | 77 +++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 77 insertions(+)
+
+diff --git a/board/sunxi/board.c b/board/sunxi/board.c
+index 267c569a2185..8a305a754a23 100644
+--- a/board/sunxi/board.c
++++ b/board/sunxi/board.c
+@@ -1011,6 +1011,79 @@ static int tfa_reserved_mem_fixup(void *blob)
+ 	return 0;
+ }
+ 
++/*
++ * TF-A also describes the CPU idle states it supports in the device tree of
++ * U-Boot. Pass them on, unless the device tree of the kernel has its own.
++ */
++static int tfa_idle_states_fixup(void *blob)
++{
++	const void *src = gd->fdt_blob;
++	int from, cpus, to, state, cpu, count = 0;
++	fdt32_t phandles[4];
++
++	from = fdt_path_offset(src, "/cpus/idle-states");
++	cpus = fdt_path_offset(blob, "/cpus");
++	if (from < 0 || cpus < 0 ||
++	    fdt_subnode_offset(blob, cpus, "idle-states") >= 0)
++		return 0;
++
++	to = fdt_add_subnode(blob, cpus, "idle-states");
++	if (to < 0)
++		return to;
++
++	fdt_setprop_string(blob, to, "entry-method", "psci");
++
++	fdt_for_each_subnode(state, src, from) {
++		u32 phandle;
++		int node, prop, ret;
++
++		if (count == ARRAY_SIZE(phandles))
++			break;
++
++		/* Adding nodes and properties moves the ones behind them */
++		to = fdt_path_offset(blob, "/cpus/idle-states");
++		node = fdt_add_subnode(blob, to, fdt_get_name(src, state, NULL));
++		if (node < 0)
++			return node;
++
++		fdt_for_each_property_offset(prop, src, state) {
++			const char *name;
++			const void *val;
++			int len;
++
++			val = fdt_getprop_by_offset(src, prop, &name, &len);
++			if (!val || !strcmp(name, "phandle"))
++				continue;
++			ret = fdt_setprop(blob, node, name, val, len);
++			if (ret)
++				return ret;
++		}
++
++		ret = fdt_generate_phandle(blob, &phandle);
++		if (ret)
++			return ret;
++		ret = fdt_setprop_u32(blob, node, "phandle", phandle);
++		if (ret)
++			return ret;
++		phandles[count++] = cpu_to_fdt32(phandle);
++	}
++
++	cpus = fdt_path_offset(blob, "/cpus");
++	fdt_for_each_subnode(cpu, blob, cpus) {
++		const char *type = fdt_getprop(blob, cpu, "device_type", NULL);
++		int ret;
++
++		if (!type || strcmp(type, "cpu"))
++			continue;
++		ret = fdt_setprop(blob, cpu, "cpu-idle-states", phandles,
++				  count * sizeof(phandles[0]));
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
+ int ft_board_setup(void *blob, struct bd_info *bd)
+ {
+ 	int r;
+@@ -1030,6 +1103,10 @@ int ft_board_setup(void *blob, struct bd_info *bd)
+ 	if (r)
+ 		return r;
+ 
++	/* Without the idle states everything still works */
++	if (tfa_idle_states_fixup(blob))
++		printf("WARNING: could not pass on the CPU idle states\n");
++
+ #ifdef CONFIG_VIDEO_DT_SIMPLEFB
+ 	r = sunxi_simplefb_setup(blob);
+ 	if (r)
