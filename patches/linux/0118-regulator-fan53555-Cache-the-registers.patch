@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Sat, 26 Dec 2026 22:52:51 +0100
+Subject: [PATCH] regulator: fan53555: Cache the registers
+
+For every voltage change, the regulator core asks for the state and the
+voltage of the regulator several times. Without a cache each of them is a
+transfer on the I2C bus, and a regulator that supplies a CPU changes its
+voltage up to a hundred times per second.
+
+Only the monitor register changes on its own, so cache the others.
+
+On the TrimUI Smart Pro (Allwinner A133, TCS4838 on a 100 kHz bus) with
+the ondemand governor and 60 to 95 frequency changes per second, this
+reduces the interrupts of the I2C controller from about 2500 to 330 per
+second while running an N64 emulator, and from 29 to 3 per frequency
+change. At all operating points and after s2idle, the registers of the
+chip match the cache.
+
+The code and this description were written with Claude Opus 5.6, an AI
+coding assistant.
+---
+ drivers/regulator/fan53555.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/drivers/regulator/fan53555.c b/drivers/regulator/fan53555.c
+index 374cd1caa058..34447be67ef2 100644
+--- a/drivers/regulator/fan53555.c
++++ b/drivers/regulator/fan53555.c
+@@ -649,9 +649,17 @@ static int fan53555_regulator_register(struct fan53555_device_info *di,
+ 	return PTR_ERR_OR_ZERO(rdev);
+ }
+ 
++static bool fan53555_volatile_reg(struct device *dev, unsigned int reg)
++{
++	return reg == FAN53555_MONITOR;
++}
++
+ static const struct regmap_config fan53555_regmap_config = {
+ 	.reg_bits = 8,
+ 	.val_bits = 8,
++	.max_register = TCS4525_COMMAND,
++	.volatile_reg = fan53555_volatile_reg,
++	.cache_type = REGCACHE_MAPLE,
+ };
+ 
+ static struct fan53555_platform_data *fan53555_parse_dt(struct device *dev,

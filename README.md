@@ -36,7 +36,7 @@ Suspend (s2idle) re-tested 2026-11-07 with the GPU, video engine and WiFi active
 
 ```
 patches/
-  linux/         Kernel series (117 patches) and defconfig
+  linux/         Kernel series (118 patches) and defconfig
   u-boot/        Board support, DRAM arbiter priorities, PMIC recovery, memory and idle states from TF-A (6 patches)
   tf-a/          Watchdog fix for system reset, restart through the PMIC, CPU idle (3 patches)
   mesa/          PowerVR Vulkan driver fixes (25 patches) and build_mesa.sh
