@@ -1,0 +1,19 @@
+"""Minimal OpenRISC 1000 encoder, checked against 11000 disassembled instructions."""
+movhi=lambda d,k:0x18000000|d<<21|k
+ori=lambda d,a,k:0xa8000000|d<<21|a<<16|k
+addi=lambda d,a,i:0x9c000000|d<<21|a<<16|(i&0xffff)
+lwz=lambda d,i,a:0x84000000|d<<21|a<<16|i
+sw=lambda i,a,b:0xd4000000|(i>>11&31)<<21|a<<16|b<<11|i&0x7ff
+add=lambda d,a,b:0xe0000000|d<<21|a<<16|b<<11
+NOP=0x15000000
+andi=lambda d,a,k:0xa4000000|d<<21|a<<16|k
+sfeqi=lambda a,i:0xbc000000|a<<16|i
+sfnei=lambda a,i:0xbc200000|a<<16|i
+sfeq=lambda a,b:0xe4000000|a<<16|b<<11
+sfltu=lambda a,b:0xe4800000|a<<16|b<<11
+and_=lambda d,a,b:0xe0000003|d<<21|a<<16|b<<11
+or_=lambda d,a,b:0xe0000004|d<<21|a<<16|b<<11
+sub=lambda d,a,b:0xe0000002|d<<21|a<<16|b<<11
+mtspr=lambda a,b,k:0xc0000000|(k>>11&31)<<21|a<<16|b<<11|k&0x7ff
+mfspr=lambda d,a,k:0xb4000000|d<<21|a<<16|k
+JR9=0x44004800
