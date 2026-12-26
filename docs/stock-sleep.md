@@ -69,3 +69,15 @@ it is there, switches that off instead of DCDC1. The 24 MHz crystal stays on. Al
 Order for tests: ALDO1 + BLDO4 (this device has no camera), then BLDO3 only during standby. Switching off one of the
 always-on rails has hung the board before (see the DT comment), so test one at a time, from a one-time boot. A rail
 without a load saves next to nothing. Wi-Fi in standby and the DRAM are more likely to matter; measure Wi-Fi off first.
+
+## Measured: CPU idle doesn't lower the standby drain
+
+s2idle, unplugged, Wi-Fi on, one sleep without a wakeup each (`tests/battery/`):
+
+| TF-A | Time | Battery | Per hour |
+|---|---|---|---|
+| without CPU idle | 7.20 h | 100 -> 77 % | 3.2 % |
+| with CPU idle | 7.62 h | 83 -> 55 % | 3.7 % |
+
+All four cores stayed off for the whole second sleep. The start levels differ and the gauge isn't linear, so the
+difference may not be real, but there is no saving. The ~0.6 W go elsewhere.
