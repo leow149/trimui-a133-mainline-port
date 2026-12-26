@@ -8,6 +8,12 @@ re-initialising and closing the meter (tools/fnb58_read.py in a loop) made its
 OUT endpoint time out, after which usbhid reset it and it stayed dead until
 replugged (2026-11-08, twice).
 
+The time-out isn't understood: on 2026-12-27 it also hit a second start 20
+minutes after the first logger had been stopped, and a first start about 12 s
+after plugging in (a first start after about 19 s had worked). To be careful,
+leave the logger running for the whole session; a marker file refuses a second
+start until the meter has been replugged (its USB device number changes then).
+
 Protocol as in tools/fnb58_read.py. On a write error the logger logs it and
 exits instead of retrying, so it never hammers a wedged meter.
 """
@@ -25,9 +31,25 @@ def find_dev():
 def pkt(cmd, crc):
     return b"\x00" + bytes([0xAA, cmd]) + b"\x00" * 61 + bytes([crc])
 
+def once_per_plug(dev):
+    d = os.path.realpath("/sys/class/hidraw/%s/device" % os.path.basename(dev))
+    while d != "/" and not os.path.exists(d + "/devnum"):
+        d = os.path.dirname(d)
+    if d == "/":
+        return
+    boot = open("/proc/sys/kernel/random/boot_id").read().strip()
+    key = "%s %s %s" % (boot, os.path.basename(d), open(d + "/devnum").read().strip())
+    mark = os.path.expanduser("~/.cache/fnb58_logger.last")
+    if os.path.exists(mark) and open(mark).read() == key:
+        sys.exit("meter was already opened since it was plugged in: replug it first")
+    os.makedirs(os.path.dirname(mark), exist_ok=True)
+    with open(mark, "w") as f:
+        f.write(key)
+
 def main():
     logpath = sys.argv[1]
     dev = sys.argv[2] if len(sys.argv) > 2 else find_dev()
+    once_per_plug(dev)
     log = open(logpath, "a", buffering=1)
     fd = os.open(dev, os.O_RDWR)
     try:
