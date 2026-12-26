@@ -44,6 +44,8 @@
 !tools/wifi/
 !tools/wifi/*.py
 !tools/wifi/*.S
+!tools/perfkit/
+!tools/perfkit/*
 !tools/sync_patches.sh
 !tools/devmem.c
 !tools/drmtest.c

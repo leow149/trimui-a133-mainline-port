@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""perfkit: measure how games run on the handheld, over ssh and without anyone holding it. See README.md.
+  perfkit list
+  perfkit run [-l LABEL] [-n REPEATS] [-s SECS] [-g GOVERNOR] [-p SHELL] SCENARIO...|all
+  perfkit explore SCENARIO [EVERY_SECS]     a screenshot every few seconds, to write the button list
+  perfkit show DIR...
+  perfkit compare LABEL_A LABEL_B
+  perfkit selftest                          freeze a game on purpose and check that it is noticed"""
+import json, os, shutil, statistics as st, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); sys.dont_write_bytecode = True
+import analyze
+
+HOST = os.environ.get("PERFKIT_HOST", "rocknix"); OUT = os.environ.get("PERFKIT_OUT", os.path.join(HERE, "results")); W = "/tmp/perfkit"
+SC = json.load(open(HERE + "/scenarios.json"))
+
+
+def ssh(cmd, timeout=30, check=True):
+    r = subprocess.run(["ssh", "-o", "ConnectTimeout=10", HOST, cmd], capture_output=True, text=True, timeout=timeout)
+    if check and r.returncode: sys.exit("handheld: " + (r.stderr or r.stdout).strip()[-400:])
+    return r.stdout
+
+
+def deploy():
+    b = os.path.join(OUT, ".vbmon"); src = HERE + "/vbmon.c"; os.makedirs(OUT, exist_ok=True)
+    if not os.path.exists(b) or os.path.getmtime(b) < os.path.getmtime(src):
+        subprocess.run([os.environ.get("CC", "aarch64-linux-gnu-gcc"), "-O2", "-static", "-Wall", "-o", b, src], check=True)
+    if ssh("systemctl is-active perfkit.service", check=False).strip() in ("active", "activating"): sys.exit("another run is active, it ends on its own")
+    ssh("rm -rf %s; mkdir -p %s/out" % (W, W))
+    subprocess.run(["scp", "-q", HERE + "/device.py", HERE + "/restore.sh", HOST + ":" + W + "/"], check=True)
+    subprocess.run(["scp", "-q", b, HOST + ":" + W + "/vbmon"], check=True)
+
+
+def one(job):
+    deploy(); d = os.path.join(OUT, time.strftime("%Y%m%d-%H%M%S-") + job["name"] + ("-" + job["label"] if job.get("label") else "")); os.makedirs(d)
+    p = os.path.join(d, "job.json"); json.dump(job, open(p, "w")); subprocess.run(["scp", "-q", p, HOST + ":" + W + "/job.json"], check=True)
+    limit = job["warmup"] + job["secs"] + job.get("cool_secs", 60) + 90
+    env = "export XDG_RUNTIME_DIR=/var/run/0-runtime-dir; "
+    # a unit of its own: it finishes and cleans up even if the connection drops
+    ssh(env + "m=$(pactl get-sink-mute @DEFAULT_SINK@ | grep -o 'yes\\|no'); systemctl reset-failed perfkit 2>/dev/null; "
+        "g=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor); systemd-run -q --collect --unit=perfkit -p RuntimeMaxSec=%d -p KillMode=control-group -p \"ExecStopPost=/bin/bash %s/restore.sh $m $g\" "
+        "/bin/bash -c '. /etc/profile >/dev/null 2>&1; export XDG_RUNTIME_DIR=/var/run/0-runtime-dir WAYLAND_DISPLAY=wayland-1 HOME=/storage "
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/var/run/0-runtime-dir/bus; exec python3 %s/device.py %s/job.json >%s/out/device.log 2>&1'" % (limit, W, W, W, W))
+    end = time.time() + limit + 20
+    while time.time() < end:
+        time.sleep(4)
+        try:
+            if ssh("systemctl is-active perfkit.service", check=False).strip() not in ("active", "activating", "deactivating"): break
+        except subprocess.TimeoutExpired: pass
+    subprocess.run(["rsync", "-a", HOST + ":" + W + "/out/", d + "/"], check=True); ssh("rm -rf " + W)
+    if not os.path.exists(d + "/raw.json"): print(job["name"], "FAILED:", open(d + "/device.log").read()[-400:]); return None, d
+    r = analyze.run(d)
+    if os.path.exists(d + "/audio.raw") and not job.get("keep"): os.remove(d + "/audio.raw")
+    return r, d
+
+
+def line(r):
+    if not r: return
+    if r["error"]: print("%-11s FAILED: %s" % (r["name"], r["error"])); return
+    f, a, s = r["frames"], r["audio"], r["system"]
+    if "error" in f: print("%-11s %s" % (r["name"], f["error"])); return
+    print("%-11s %5.1f fps (%5.1f %%)  1%% low %4.1f  stutters %5.1f/min  over 50 ms %4.1f/min  longest %4d ms | sound: %d dropouts, server %s | CPU %s %%, %d MHz, %d changes/s, max %.0f C%s%s" % (
+        r["name"], f["fps"], f["speed"], f["low1"], f["stutters_min"], f["hitches_min"], f["longest_ms"], a.get("dropouts", -1) if a.get("sound_pct") else -1,
+        sum(a["server_errors"].values()), "/".join(map(str, s["cpu_busy"])), s["avg_mhz"], s["freq_changes_s"], max(s["max_temp"].values()),
+        ", THROTTLED" if s["throttled"] else "", ", %d kernel errors" % len(r["kernel_errors"]) if r["kernel_errors"] else ""))
+
+
+def results(label):
+    o = {}
+    for d in sorted(os.listdir(OUT)):
+        p = os.path.join(OUT, d, "result.json")
+        if os.path.exists(p):
+            r = json.load(open(p))
+            if r["label"] == label and not r["error"] and "fps" in r["frames"]: o.setdefault(r["name"], []).append(r)
+    return o
+
+
+# name, value, smallest difference that matters, higher is better
+METRICS = [("speed %", lambda r: r["frames"]["speed"], 1, 1), ("1% low fps", lambda r: r["frames"]["low1"], 3, 1), ("stutters/min", lambda r: r["frames"]["stutters_min"], 3, 0),
+           (">50 ms/min", lambda r: r["frames"]["hitches_min"], 1, 0), ("longest ms", lambda r: r["frames"]["longest_ms"], 34, 0), ("sound dropouts/min", lambda r: r["audio"].get("dropouts_min", 0), 1, 0),
+           ("game CPU %", lambda r: r["system"]["game_cpu_pct"], 5, 0), ("avg MHz", lambda r: r["system"]["avg_mhz"], 50, None), ("freq changes/s", lambda r: r["system"]["freq_changes_s"], 5, 0),
+           ("I2C irq/s", lambda r: r["system"]["i2c_irq_s"], 50, 0), ("max temp C", lambda r: max(r["system"]["max_temp"].values()), 3, 0)]
+
+
+def compare(a, b):
+    A, B = results(a), results(b)
+    for n in sorted(set(A) & set(B)):
+        print("%s: %s (%d runs) -> %s (%d runs)" % (n, a, len(A[n]), b, len(B[n])))
+        single = min(len(A[n]), len(B[n])) < 2
+        if single: print("  only one run on a side: the spread is unknown, differences are hints only")
+        for m, f, tol, up in METRICS:
+            x, y = [f(r) for r in A[n]], [f(r) for r in B[n]]; d = st.mean(y) - st.mean(x); sure = abs(d) >= tol and (min(y) > max(x) or max(y) < min(x))
+            print("  %-19s %8.1f [%g..%g] -> %8.1f [%g..%g]  %s" % (m, st.mean(x), min(x), max(x), st.mean(y), min(y), max(y), "same" if not sure else "different" if up is None else ("maybe " if single else "") + ("BETTER" if (d > 0) == bool(up) else "WORSE")))
+    if not set(A) & set(B): sys.exit("no common scenarios with these labels")
+
+
+def selftest():
+    job = dict(SC["smw"], name="selftest", label="selftest", secs=40, keep=True); w = job["warmup"]
+    job["faults"] = [[w + 5, .08], [w + 11, .15], [w + 17, .3], [w + 23, .15], [w + 29, .6]]
+    r, d = one(job); line(r); ok = bool(r) and not r["error"] and len(r["marks"]) == 5
+    if ok:
+        ev = r["frames"]["events"]; off = 0
+        for a, b in r["marks"]:
+            hit = [e for e in ev if e[0] - .05 <= b + .05 and e[0] + e[1] / 1000 >= a]
+            print("  frozen for %3d ms -> %s" % ((b - a) * 1000, "noticed, gap of %d ms" % max(e[1] for e in hit) if hit else "MISSED")); ok &= bool(hit)
+        off = [e for e in ev if not any(a - .1 <= e[0] <= b + .3 for a, b in r["marks"])]
+        print("  other gaps over 50 ms:", off or "none"); print("  sound dropouts found:", r["audio"].get("events"))
+    print("selftest", "OK" if ok else "FAILED"); return 0 if ok else 1
+
+
+def main():
+    v = sys.argv[1:]; c = v.pop(0) if v else ""; o = {}
+    while v and v[0] in ("-l", "-n", "-s", "-g", "-p"): o[v[0]] = v[1]; v = v[2:]
+    if c == "list": [print("%-11s %s, %s/%s, goal %d fps" % (k, x["system"], x["emulator"], x["core"], x["fps"])) for k, x in SC.items()]
+    elif c == "run" and v:
+        for i in range(int(o.get("-n", 1))):
+            for n in SC if v == ["all"] else v:
+                job = dict(SC[n], name=n, label=o.get("-l", ""))
+                if "-s" in o: job["secs"] = int(o["-s"])
+                if "-g" in o: job["governor"] = o["-g"]
+                if "-p" in o: job["pre"] = o["-p"]
+                line(one(job)[0]); sys.stdout.flush()
+    elif c == "explore" and v:
+        r, d = one(dict(SC[v[0]], name=v[0], label="explore", explore=int(v[1]) if len(v) > 1 else 10, cool_secs=0)); line(r); print(d)
+    elif c == "show": [line(analyze.run(d) if os.path.exists(d + "/audio.raw") else json.load(open(d + "/result.json"))) for d in v]
+    elif c == "compare" and len(v) == 2: compare(*v)
+    elif c == "selftest": return selftest()
+    else: print(__doc__); return 2
+
+
+if __name__ == "__main__": sys.exit(main())
