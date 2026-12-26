@@ -60,7 +60,7 @@ it is there, switches that off instead of DCDC1. The 24 MHz crystal stays on. Al
 | Rail | Consumers in the stock DT | Stock | Ours |
 |---|---|---|---|
 | TCS4838 vdd-cpu, DCDC2, ALDO4 (PLL) | | off, by the SCP | on, needed without SCP code |
-| BLDO3 3.3 V | none listed | off in suspend | always on |
+| BLDO3 3.3 V | none listed | off in the DT, but on (live, below) | always on |
 | ALDO1 1.8 V, BLDO4 1.8 V | only camera sensors | not always-on | always on |
 | CLDO1 1.8 V, CLDO4 3.3 V | panel; CLDO1 also SD 1.8 V and headphone supply | not always-on | always on, panel stays dark otherwise |
 | BLDO1 3.3 V | Wi-Fi/BT | switched by the driver | switched by the driver, on in standby |
@@ -81,3 +81,31 @@ s2idle, unplugged, Wi-Fi on, one sleep without a wakeup each (`tests/battery/`):
 
 All four cores stayed off for the whole second sleep. The start levels differ and the gauge isn't linear, so the
 difference may not be real, but there is no saving. The ~0.6 W go elsewhere.
+
+## Traced live on the stock firmware (2026-12-27)
+
+The progress markers all go through one small function. It was redirected, in the SCP's RAM only, to a recorder that
+stores the marker and registers at every step. 38 steps for one `echo mem`, in this order (only what changes):
+
+| Marker | State when it is reached |
+|---|---|
+| 0xf3f31000 to 0xf3f33002 | `0x07010000` = 0x3000002, `0x07010010` = 0, `0x07010250/254/260` = 0x10/2/1, `0x07000470` 0x11 -> 0x10 (CPU 0 off) |
+| 0xf3f33003 | DRAM in self-refresh, `0x07010250` = 0x110 |
+| 0xf3f33004 | `0x07010250` = 0x100, PLL_DDR 0x28004100, MBUS 0x1000002, `0x03001800` = 0x80000003, `0x0300180c` = 0 |
+| 0xb003 to 0xb005 | cluster off: `0x07000440` 0x10000 -> 0, `0x07000470` = 0x12 |
+| 0xf3f33006 | all PLLs off (CPU 0x0a003100, PERI0 0x3100); PSI/AHB/APB on the slow source (0x1000002, CPU 0x1000301); `0x07010000` = 0x2000002, `0x07010010` = 0x2000000 |
+| 0xf3f33007 | `0x07010250/254/260` = 0x104/1/0 |
+| 0xf3f33008 to 0xf3f36000 | supplies off, waiting for the wakeup |
+| 0xf3f37002, 7003 | supplies on, `0x07010250/254/260` = 0x100/2/1 |
+| 0xf3f37004 | PLLs and bus clocks back, `0x07010000` = 2, `0x07010010` = 0 |
+| 0xb006 to 0xb00b | cluster on again |
+| 0xf3f37006 | PLL_DDR, MBUS and the DRAM clock on, `0x07010250` = 0x110 |
+| 0xf3f37007 to 0xf3f38000 | DRAM back, `0x07010250` = 0x10, CPU 0 released (`0x07000470` = 0x11) |
+
+Supplies while asleep, read from the AXP717 right after the wakeup, before the SCP switches anything on:
+
+- off: DCDC2 (vdd-sys), ALDO4 (PLL), BLDO1 (Wi-Fi/BT), CLDO1 and CLDO4 (panel), and ALDO1, BLDO4, DCDC4, CLDO2, which
+  are off while awake as well. The TCS4838 (vdd-cpu) is the SCP's "vdd-cpu"; it was not read back.
+- on: DCDC1, DCDC3 (DRAM), ALDO2, ALDO3, BLDO2, BLDO3, CLDO3, CPUSLDO.
+
+USB input power, charger off, Wi-Fi on before: **200 and 201 mW** (two sleeps of 72 s). Ours in s2idle: 824-843 mW.
