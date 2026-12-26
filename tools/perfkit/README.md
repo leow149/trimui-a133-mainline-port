@@ -38,7 +38,7 @@ Use at least 3 repeats for that. With one run per side it only gives hints.
 
 - A game that shows the same picture twice counts as two pictures. SM64 computes 25 per second but the emulator shows 50.
 - Sound in a game that is exactly silent between two loud tones looks like a dropout. Compare numbers of the same game only.
-- NFS picks a random track. More repeats are needed there.
+- NFS picks a random track, and NSMB in DraStic runs at 39 to 92 % depending on the launch. Use 4 or more repeats there.
 - The buttons are pressed at fixed times. After an emulator update, check with `explore` that the game still gets where it should.
 - Input lag, colours and rendering errors are not measured. `before.png` and `after.png` of each run show the picture.
 
