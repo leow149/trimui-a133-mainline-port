@@ -10,7 +10,7 @@
 #define LOG	((volatile u32 *)0x12100)
 #define REGS	((volatile u32 *)0x12800)	/* controller registers before */
 #define TPUS	24
-enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_WDOG_TEST = 32, MODE_CLK_TEST = 64, MODE_SYS = 128 };	/* bits; WAKE: until an interrupt, not HOLD */
+enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_VCPU = 16, MODE_WDOG_TEST = 32, MODE_CLK_TEST = 64, MODE_SYS = 128 };	/* bits; WAKE: until an interrupt, not HOLD */
 
 static u32 now(void) { u32 t; __asm__ volatile("l.mfspr %0, r0, 0x5001" : "=r"(t)); return t; }
 void udelay(unsigned long us) { u32 t = now(); while (now() - t < us * TPUS) ; }
@@ -110,18 +110,19 @@ static u32 twi_step(u32 cntr, u32 want)
 	return st == want ? 0 : st | 0x100;
 }
 static u32 twi_byte(u32 v, u32 want) { writel(v, TWI + 8); return twi_step(0, want); }
+static u32 slave = 0x34;
 static u32 axp(bool wr, u32 reg, u32 *val)
 {
 	u32 r, t;
 
 	if ((r = twi_step(BIT(5), 0x08))) goto out;
-	if ((r = twi_byte(0x34 << 1, 0x18))) goto out;
+	if ((r = twi_byte(slave << 1, 0x18))) goto out;
 	if ((r = twi_byte(reg, 0x28))) goto out;
 	if (wr) {
 		r = twi_byte(*val, 0x28);
 	} else {
 		if ((r = twi_step(BIT(5), 0x10))) goto out;
-		if ((r = twi_byte(0x34 << 1 | 1, 0x40))) goto out;
+		if ((r = twi_byte(slave << 1 | 1, 0x40))) goto out;
 		if ((r = twi_step(0, 0x58))) goto out;
 		*val = readl(TWI + 8);
 	}
@@ -164,6 +165,43 @@ static u32 axp_mod(u32 reg, u32 clr, u32 set)
 	if (!r) r = axp(false, reg, &v);
 	log_(0x60000000 | reg << 8 | (v & 0xff), r);
 	return r || v != w;
+}
+
+/*
+ * vdd-cpu is a TCS4838 at 0x41: bit 7 of the two voltage registers is the enable bit. Which one is active depends on a
+ * pin, so use both. Only when the cluster is off.
+ */
+static bool vcpu_off;
+static u32 vcpu_sel[2];
+static void vcpu_down(void)
+{
+	twi_begin();
+	slave = 0x41;
+	if (axp(false, 0, &vcpu_sel[0]) || axp(false, 1, &vcpu_sel[1]) || !(vcpu_sel[0] & BIT(7))) {
+		log_(0xbad80000, vcpu_sel[0]);
+	} else {
+		vcpu_off = true;
+		axp_mod(1, BIT(7), 0);
+		axp_mod(0, BIT(7), 0);
+	}
+	slave = 0x34;
+	twi_end();
+}
+static void vcpu_up(void)
+{
+	u32 i;
+
+	if (!vcpu_off)
+		return;
+	twi_begin();
+	slave = 0x41;
+	for (i = 0; i < 20 && axp_mod(0, 0, vcpu_sel[0] & BIT(7)); i++)
+		udelay(1000);
+	axp_mod(1, 0, vcpu_sel[1] & BIT(7));
+	slave = 0x34;
+	twi_end();
+	udelay(3000);
+	log_(0x93, i);
 }
 
 /* Watchdog in the always-on part; the other one loses its clock and power. Writes need the key in the upper half. */
@@ -402,6 +440,8 @@ int main(void)
 	udelay(1000);
 	if (PARAM[0] & MODE_SYS) {
 		cluster_off();
+		if (PARAM[0] & MODE_VCPU)
+			vcpu_down();
 	} else if (cpus() != 0xf0000 || wake_pending()) {
 		writel(gicd_ctlr, GICD);
 		log_(0xdead0001, wake_pending());
@@ -428,8 +468,10 @@ int main(void)
 	log_(0x40, 0);
 	if (PARAM[0] & MODE_PLL)
 		plls_on();
-	if (PARAM[0] & MODE_SYS)
+	if (PARAM[0] & MODE_SYS) {
+		vcpu_up();
 		cluster_on(MBOX[2]);
+	}
 	if (PARAM[0] & MODE_DRAM) {
 	mctl_clk_init(para.clk);
 	log_(0x41, 0);	/* the controller is still locked, reading it hangs the bus */
