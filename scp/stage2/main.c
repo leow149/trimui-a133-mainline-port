@@ -2,7 +2,7 @@
  * AR100 test: while Linux sits in s2idle, put the DRAM into self-refresh, stop its clocks and PLL, wait, and bring
  * it back with a full controller and PHY setup (the U-Boot driver, included below) without losing its contents.
  *
- * Parameters (written by run.c): 0x12000 mode, 0x12004 hold in ticks, 0x12008 result. Log from 0x12100.
+ * Parameters (written by run.c): 0x12000 mode (see below), 0x12004 hold in ticks, 0x12008 result. Log from 0x12100.
  */
 #include "dram_sun50i_a133.c"
 
@@ -10,7 +10,7 @@
 #define LOG	((volatile u32 *)0x12100)
 #define REGS	((volatile u32 *)0x12800)	/* controller registers before */
 #define TPUS	24
-enum { MODE_WATCH, MODE_DRAM };
+enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4 };	/* bits; WAKE: until an interrupt, not HOLD */
 
 static u32 now(void) { u32 t; __asm__ volatile("l.mfspr %0, r0, 0x5001" : "=r"(t)); return t; }
 void udelay(unsigned long us) { u32 t = now(); while (now() - t < us * TPUS) ; }
@@ -80,6 +80,53 @@ static void dump_log(void)
 static u32 sums[32];
 static u32 dram_sum(unsigned int n) { u32 s = 0, *p = (u32 *)(0x40000000 + n * 0x2000000); for (u32 i = 0; i < 0x4000; i++) s = (s << 1 | s >> 31) + readl(&p[i]); return s; }
 
+/*
+ * Wakeup: no core may run while the DRAM is off, so the GIC distributor is turned off for that time. It doesn't show
+ * anything as pending then (tried), so look at the sources: the RTC alarm and the NMI pin (PMIC: power button, USB).
+ */
+#define GICD 0x03021000
+static u32 gicd_ctlr;
+static u32 wake_pending(void)
+{
+	return (readl(0x07000030) & readl(0x0700002c) & 1) | (readl(0x07010328) & readl(0x07010324) & 1) << 1;
+}
+
+/* All PLLs but PLL_DDR, and the bus clocks, which run from the 24 MHz crystal meanwhile. */
+static const u16 plls[] = { 0x000, 0x020, 0x028, 0x030, 0x040, 0x048, 0x050, 0x058, 0x068, 0x078 };
+static const u16 buses[] = { 0x500, 0x510, 0x51c, 0x520, 0x524 };
+static u32 pll_save[ARRAY_SIZE(plls)], bus_save[ARRAY_SIZE(buses)];
+static void plls_off(void)
+{
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(buses); i++) {
+		bus_save[i] = readl(SUNXI_CCM_BASE + buses[i]);
+		clrbits_le32(SUNXI_CCM_BASE + buses[i], 7 << 24);
+	}
+	udelay(20);
+	for (i = 0; i < ARRAY_SIZE(plls); i++) {
+		pll_save[i] = readl(SUNXI_CCM_BASE + plls[i]);
+		log_(0x70000000 | plls[i], pll_save[i]);
+		clrbits_le32(SUNXI_CCM_BASE + plls[i], BIT(31));
+	}
+	for (i = 0; i < ARRAY_SIZE(buses); i++)
+		log_(0x71000000 | buses[i], bus_save[i]);
+}
+static void plls_on(void)
+{
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(plls); i++) {
+		writel(pll_save[i], SUNXI_CCM_BASE + plls[i]);
+		if (pll_save[i] & BIT(31))
+			mctl_await_completion((u32 *)(SUNXI_CCM_BASE + plls[i]), BIT(28), BIT(28));
+	}
+	udelay(100);
+	for (i = 0; i < ARRAY_SIZE(buses); i++)
+		writel(bus_save[i], SUNXI_CCM_BASE + buses[i]);
+	udelay(5);
+}
+
 static u32 cpus(void) { return readl(0x09010080); }
 
 int main(void)
@@ -113,11 +160,30 @@ int main(void)
 	for (i = 0; i < 32; i++) if (sums[i] != dram_sum(i)) log_(0x5a000000 | i, sums[i]);
 	log_(3, 0);
 	wdog(0x8);
+	gicd_ctlr = readl(GICD);
+	writel(0, GICD);
+	udelay(1000);
+	if (cpus() != 0xf0000 || wake_pending()) {
+		writel(gicd_ctlr, GICD);
+		log_(0xdead0001, wake_pending());
+		return 0;
+	}
 	writel(0, 0x07000118);
 	dram_sleep();
 	log_(0x30, readl(0x03001010));
-	udelay(PARAM[1] / TPUS);
+	if (PARAM[0] & MODE_PLL)
+		plls_off();
+	log_(0x31, gicd_ctlr);
+	if (PARAM[0] & MODE_WAKE) {
+		u32 w, t = now();	/* HOLD is the limit here */
+		while (!(w = wake_pending()) && now() - t < PARAM[1]) { udelay(1000); wdog(0x8); }
+		log_(0x3f, w);
+		log_(0x7d200000, readl(GICD + 0x210)); log_(0x7d210000, readl(0x07021010)); log_(0x7d210004, readl(0x07021014));
+	} else
+		udelay(PARAM[1] / TPUS);
 	log_(0x40, 0);
+	if (PARAM[0] & MODE_PLL)
+		plls_on();
 	mctl_clk_init(para.clk);
 	log_(0x41, 0);	/* the controller is still locked, reading it hangs the bus */
 	mctl_com_init(&para, &cfg);
@@ -139,6 +205,7 @@ int main(void)
 	writel(bad, 0x0700011c);
 	wdog(0xb);
 	dump_log();
+	writel(gicd_ctlr, GICD);
 	PARAM[2] = 0x600d600d;
 	return 0;
 }

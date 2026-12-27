@@ -1,4 +1,4 @@
-/* run MODE HOLD_MS: start the AR100 program, suspend (s2idle, RTC wakeup after 9 s), then check 128 MB of DRAM. */
+/* run MODE HOLD_MS [WAKE_S]: start the AR100 program, suspend (s2idle, RTC wakeup after WAKE_S, default 9), then check 128 MB of DRAM. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -27,7 +27,7 @@ int main(int c,char**v)
 	if(bad||s[0x40]!=0xfc0){printf("load failed\n");return 1;}
 	for(int i=0x12000/4;i<0x12800/4;i++)s[i]=0;
 	s[0x4800]=mode;s[0x4801]=ms*24000;
-	put("/sys/class/rtc/rtc0/wakealarm","0");put("/sys/class/rtc/rtc0/wakealarm","+9");
+	put("/sys/class/rtc/rtc0/wakealarm","0");{char w[9];snprintf(w,9,"+%s",c>3?v[3]:"9");put("/sys/class/rtc/rtc0/wakealarm",w);}
 	sync();wd=open("/dev/watchdog0",O_WRONLY);ioctl(wd,WDIOC_SETTIMEOUT,&to);
 	r[0x100]=1;
 	put("/sys/power/state","freeze");
