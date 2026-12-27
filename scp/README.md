@@ -21,3 +21,22 @@ Results 2026-12-27, Linux running with all four cores:
 
 So once the PLL was off, the PHY has to be set up again with the DRAM held in self-refresh, as stock does.
 Next: the U-Boot DRAM code (controller, PHY, training) built for the AR100.
+
+`stage2/`: the U-Boot DRAM driver (unchanged, from the U-Boot tree) built for the AR100 with `or1k-elf-gcc`. `run2 1 HOLD_MS`
+suspends Linux (s2idle, RTC wakeup after 9 s). Once all cores are off for 1 s, the AR100 puts the DRAM into
+self-refresh, turns off its clocks, resets and PLL, waits, and does the full controller, PHY and calibration setup.
+The AR100 log goes to the console UART (`uartlog.py`).
+
+Results 2026-12-27: 4 of 4 runs good (1 x 1 s, 3 x 4 s): all 364 controller registers as before, no time-outs, 128 MB
+unchanged, Linux resumes. USB input power with the charger off: about 885 mW in s2idle with the AR100 busy, about
+648 mW with the DRAM part off (0.24 W less).
+
+Lessons:
+- `l.muli` gives wrong results on this AR100. `build.sh` only accepts instructions that the stock firmware uses too.
+- The DRAM controller must not be read between its reset and the unlock in `mctl_com_init()`: the bus hangs.
+- Resetting the controller loses pending accesses, so all cores (and DMA) must be off. `0x09010080` reads 0x000f0000 then.
+- Linux stops its watchdog while suspended, the AR100 has to arm it.
+- Non-secure code reads some PRCM registers as 0, the AR100 sees the real values.
+
+Open: wakeup by interrupts instead of a fixed time, the other PLLs, and vdd-cpu / vdd-sys / PLL supply off. The last one
+loses all SoC registers, so it needs PSCI SYSTEM_SUSPEND in TF-A and drivers that restore their state.
