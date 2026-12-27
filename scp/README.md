@@ -117,6 +117,16 @@ left out. 13 runs, all came back with 128 MB unchanged. Needed on the way:
 
 What still differs when written back are status and data registers (THS data, FIFO status, PWM ready bits).
 
+### Without a test program
+
+TF-A (2.16, sunxi_suspend.c) contains the firmware built with -DPRODUCTION, copies it to SRAM A2 and starts it for each
+system suspend. So `systemctl suspend` is deep sleep, 0.220 to 0.226 W. If the firmware doesn't answer, TF-A refuses, and
+systemd goes on to s2idle (SuspendState=mem standby freeze; the refusal itself is not tested). Found on the way:
+
+- The mailbox survives a restart, TF-A has to clear it at boot.
+- The system counter stands still while asleep, so TF-A moves it forward by the time from the RTC. CNTFRQ_EL0 is still 0
+  at that point of the warm boot. With an RTC alarm the clock gains about 0.5 s per sleep (RTC resolution), NTP corrects it.
+
 Seen once: after a restart Linux hung at 4.6 s with "mv64xxx: I2C bus locked" and core 0 stalled. Cause unknown, 4 of 4
 restarts after a full power-off were good.
 
