@@ -10,7 +10,7 @@
 #define LOG	((volatile u32 *)0x12100)
 #define REGS	((volatile u32 *)0x12800)	/* controller registers before */
 #define TPUS	24
-enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_VCPU = 16, MODE_WDOG_TEST = 32, MODE_CLK_TEST = 64, MODE_SYS = 128, MODE_PROBE = 256 };	/* bits; WAKE: until an interrupt, not HOLD */
+enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_VCPU = 16, MODE_WDOG_TEST = 32, MODE_CLK_TEST = 64, MODE_SYS = 128, MODE_PROBE = 256, MODE_SNAP = 512 };	/* bits; WAKE: until an interrupt, not HOLD */
 
 static u32 now(void) { u32 t; __asm__ volatile("l.mfspr %0, r0, 0x5001" : "=r"(t)); return t; }
 void udelay(unsigned long us) { u32 t = now(); while (now() - t < us * TPUS) ; }
@@ -247,6 +247,12 @@ static void aldo4_down(void)
 	}
 	writel(0, 0x030090b8);		/* the normal watchdog */
 	ar100_clk(2);
+	{	/* what Linux left on: DCDCs, LDOs */
+		u32 d = 0, l = 0, c = 0;
+
+		axp(false, 0x80, &d); axp(false, AXP_LDO_EN, &l); axp(false, 0x91, &c);
+		log_(0x92, d << 16 | l << 8 | c);
+	}
 	aldo4_off = !axp_mod(AXP_LDO_EN, BIT(3), 0);
 	log_(0x90, aldo4_off);
 }
@@ -366,6 +372,24 @@ static void core0_go(void)
 
 static u32 cpus(void) { return readl(0x09010080); }
 
+/* registers while Linux is suspended, to compare: {address, value} is read out with snapread.c. SRAM 0xc000 to 0x11fff */
+static void snap(void)
+{
+	static const struct { u32 a, n; } r[] = { { 0x03000000, 0x200 }, { 0x03001000, 0xd00 }, { 0x0300a000, 0x100 },
+		{ 0x0300b000, 0x400 }, { 0x07010000, 0x400 }, { 0x07022000, 0x200 }, { 0x04020000, 0x100 }, { 0x04021000, 0x100 },
+		{ 0x04022000, 0x100 }, { 0x05000400, 0x20 }, { 0x05096000, 0x340 }, { 0x05100400, 0x40 }, { 0x05101800, 0x20 },
+		{ 0x05200800, 0x20 }, { 0x06504000, 0x100 }, { 0x06505000, 0x120 }, { 0x06511000, 0x200 }, { 0, 0 } };
+	volatile u32 *o = (volatile u32 *)0xc000;
+	unsigned int i, j;
+
+	for (i = 0; r[i].n; i++)
+		for (j = 0; j < r[i].n; j += 4) {
+			*o++ = readl(r[i].a + j);
+			writel(r[i].a + j, 0x07000118);		/* where it stopped, if it does */
+		}
+	*o = 0x51a951a9;
+}
+
 int main(void)
 {
 	struct dram_config cfg = { .cols = 10, .rows = 15, .banks = 3, .bankgrps = 0, .ranks = 0, .bus_full_width = true };
@@ -447,6 +471,8 @@ int main(void)
 		log_(0xdead0001, wake_pending());
 		return 0;
 	}
+	if (PARAM[0] & MODE_SNAP)
+		snap();
 	writel(0, 0x07000118);
 	if (PARAM[0] & MODE_DRAM)
 		dram_sleep();
