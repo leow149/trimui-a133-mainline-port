@@ -45,6 +45,20 @@ Later the same day, mode bits 2 (wait for a wakeup) and 4 (all PLLs off, buses o
 - The GIC distributor is off meanwhile, so that no core starts. It shows nothing as pending in that state, so the AR100
   looks at the RTC and NMI registers directly. A loop that waits forever and feeds the watchdog needs a time limit.
 
+Mode bit 8 (PLL supply ALDO4 off, needs bit 4):
+- 4 of 4 runs good (mode 15, RTC wakeup), contents intact, about **510 mW**. DRAM usable less than 20 ms after the alarm.
+- Without ALDO4 the 24 MHz clock seems to be gone as well: with the AR100 on it, it stopped. It has to run from the
+  internal oscillator (13.1 MHz measured), with nothing outside the always-on part accessed.
+- Linux leaves that oscillator off (`0x07000160` bit 0). Switching the AR100 to it then hangs the AR100.
+- The I2C controller may be in reset with its clock off (runtime PM), so the AR100 turns it on and puts it back.
+- The always-on watchdog (`0x07020410`..) needs the key 0x16aa in the upper half of its config and mode registers. Tested.
+- If it fails with ALDO4 off, the watchdog reset brings the supply back too (seen twice).
+
+`stage2/fwtest MODE SECS` runs the firmware while Linux runs (32: watchdog reset, 64: clock switching), `try.sh` does one
+suspend run with the console log. If Linux refuses to suspend (`musb_bus_suspend ... a_wait_bcon`), unbind `musb-hdrc`:
+a USB-C charger pulls the ID line low, and the USB controller can get stuck in host mode after boot. That also blocks the
+normal standby, so it needs a real fix.
+
 Open: telling the AR100 when Linux really suspends (idle cores alone aren't enough: the display reads
 the DRAM), loading this at boot, and vdd-cpu / vdd-sys / PLL supply off. The last one
 loses all SoC registers, so it needs PSCI SYSTEM_SUSPEND in TF-A and drivers that restore their state.
