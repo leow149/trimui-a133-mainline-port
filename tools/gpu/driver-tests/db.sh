@@ -1,3 +1,3 @@
 #!/bin/bash
 # db.sh: build the handheld driver and copy it there; fails when the build failed
-cd $(dirname $0); ./dev.sh start; ./dev.sh get > db.log 2>&1; if grep -qE " error:|FAILED|stopped" db.log; then grep -E " error:|FAILED" db.log | head -8; echo BUILD FAILED; exit 1; fi; scp -q dev.so rocknix:/tmp/g/dev.so; ls -l --time-style=+%T dev.so | awk '{print "built", $6}'
+cd $(dirname $0); ./dev.sh start; ./dev.sh get > db.log 2>&1; if grep -qE " error:|FAILED|stopped" db.log; then grep -E " error:|FAILED" db.log | head -8; echo BUILD FAILED; exit 1; fi; ssh root@192.168.1.118 'cd /mnt/ext1/rocknix; cmp -s mesa-263-build/src/imagination/pco/usclib/pco_usclib.cpp shim-263/src/imagination/pco/usclib/pco_usclib.cpp' || { echo 'BUILD FAILED: built-in shaders made by different tools (run mk.sh first)'; exit 1; }; scp -q dev.so rocknix:/tmp/g/dev.so; ls -l --time-style=+%T dev.so | awk '{print "built", $6}'

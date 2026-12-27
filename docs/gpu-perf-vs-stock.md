@@ -141,3 +141,31 @@ Still open: 10-15% on small shaders. Stock needs nearly the same time for every 
 only uses uniforms, which suggests that it evaluates them once per draw. Blend modes that multiply the
 source with a destination factor need 1.7x stock's time. Not re-measured since: vertex-heavy scenes,
 glReadPixels (35 ms against 10.7 ms).
+
+## Crash in PPSSPP and what it was (27 December 2026)
+
+The new driver crashed now and then in Need for Speed, in `pco_ra` on one of
+PPSSPP's compile threads. The trigger was one shader pair the game only uses in
+some races: it discards fragments and computes its own depth *after* the
+colour. `lower_isp_fb()` placed the ISP feedback before the first colour store
+and so read the depth before it was computed. Release builds don't validate,
+so the register allocator then used a value without a definition. The placement
+comes from upstream Mesa 26.3; the feedback now goes at the end of the shader.
+
+Found on the way:
+
+- Hoisted UBO loads kept their offset in dwords, but `nir_opt_shrink_vectors()`
+  adds bytes when it drops leading components: a shader using only the last
+  components of a `vec4` uniform read the wrong constant. Offsets are bytes now.
+- `preproc_vecs()` (upstream) freed a vec that later recorded uses still
+  pointed to. No known shader reaches it; the uses are moved now.
+
+How to test the compiler without the handheld, `tools/gpu/driver-tests/`:
+
+- `genfuzz.py N SEED` writes PPSSPP-like shader pairs, `fz.sh DIR FROM TO
+  THREADS` compiles them on the simulator driver: `lib` (validator and asserts),
+  `asanlib` (AddressSanitizer), `tsanlib` (ThreadSanitizer). Check the `DRIVER`
+  line it prints: an early version silently loaded the wrong driver.
+- Real shaders: run the game with `MESA_SPIRV_DUMP_PATH=<dir>` and
+  `MESA_SHADER_CACHE_DISABLE=true`, then `pairs.py` and `DIR=<pairs> fz.sh`.
+  This found the crash at once, 6000 generated pipelines did not.
