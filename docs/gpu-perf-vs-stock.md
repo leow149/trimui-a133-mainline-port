@@ -78,3 +78,27 @@ feature").
   Vulkan / glcore), `/root/shot.sh <name> <video_driver>` (grim screenshot; grim installed in the chroot),
   `/root/vkm.sh` (vkmark).
 - Shader dumps: `PCO_DEBUG_PRINT=fs,stats`.
+
+## 2026-12-27: compiler changes (Mesa branch `gpu-perf`)
+
+1. Unroll loops up to 64 iterations; keep up to 8 shared constants in registers.
+2. Two independent F32 operations (FADD/FMUL/FMAD/MBYP) in one instruction group (phases 0 and 1).
+3. Pack straight to, and unpack straight from, the output registers.
+
+`glcmp`, ms per frame at 720x1280:
+
+| test | before | after | stock |
+|---|---|---|---|
+| clear + flat | 2.7 | 2.4 | 1.8 |
+| textured | 4.6 | 4.5 | 2.7 |
+| 2 layers, blended | 10.7 | 8.4 | 2.7 |
+| 8 layers, blended | 38.7 | 30.1 | 4.6 |
+| heavy shader | 208 | 32.2 | 21.5 |
+| 60000 triangles | 6.9 | 6.7 | 5.5 |
+
+glmark2 off-screen 720x1280, FPS before -> after: texture 235 -> 237, phong 100 -> 112, bump 137 -> 165, effect2d 32 -> 32,
+blur 20 -> 21, shadow 68 -> 77, jellyfish 40 -> 50, refract 13 -> 13 (one run of 3 s each).
+
+`glcrc`: 50 shaders, pictures byte-identical to the driver without the changes. Leaving out the fence after DITR (three groups
+fewer) changes neither pictures nor times. A blended layer costs about 0.17 ms per ALU group. Next: F16SOP on U8 colours; its
+encoding is unknown, `glbin` collects compiler output for our own shaders on the stock system.

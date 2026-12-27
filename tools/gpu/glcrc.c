@@ -75,6 +75,7 @@ int main(int argc, char **argv)
 		else { /* v[0..7]: chains of multiply, add, multiply-add with signs, constants and clamps */
 			n = sprintf(b, "float v0=uv.x,v1=uv.y,v2=uv.x*0.7+0.1,v3=0.9-uv.y,v4=0.3,v5=uv.x*uv.y,v6=0.55,v7=uv.y+0.2;");
 			for (int i = 0; i < 60; i++) { int d = X() & 7, a = X() & 7, c = X() & 7, e = X() & 7; const char *g = X() & 1 ? "-" : ""; F cst = (X() % 19 - 9) * 0.1f;
+				if (i % 4 == 3) { int z = (i / 4) & 7; n += sprintf(b + n, "v%d=v%d/(1.0+abs(v%d))+0.01;", z, z, z); } /* keep values finite */
 				switch (X() % 7) {
 				case 0: n += sprintf(b + n, "v%d=v%d*v%d;", d, a, c); break;
 				case 1: n += sprintf(b + n, "v%d=%sv%d+v%d*0.5;", d, g, a, c); break;
@@ -83,7 +84,7 @@ int main(int argc, char **argv)
 				case 4: n += sprintf(b + n, "v%d=clamp(v%d+v%d,0.0,1.0);", d, a, c); break;
 				case 5: n += sprintf(b + n, "v%d=abs(v%d)*%.2f-abs(v%d);", d, a, cst, e); break;
 				case 6: n += sprintf(b + n, "v%d=fract(v%d*3.0);v%d=v%d;", d, a, a, c); break; } }
-			strcpy(b + n, "o=fract(abs(vec4(v0+v4,v1-v5,v2+v6,v3*v7)));"); }
+			strcpy(b + n, "o=fract(abs(vec4(v0+v4+uv.x,v1-v5+uv.y,v2+v6,v3+v7))*3.0);"); }
 		sprintf(src, "precision highp float; varying vec2 uv; uniform sampler2D t; void main(){ vec4 o; %s gl_FragColor=o; }", b);
 		U p = prog(src); glUseProgram(p); glBindTexture(0x0DE1, st); glClearColor(0.2, 0.4, 0.6, 0.8); glClear(0x4000);
 		if (k == 8) { glEnable(0x0BE2); glBlendFunc(1, 0x0303); } if (k == 9) { glEnable(0x0BE2); glBlendFunc(0x0302, 0x0303); }
