@@ -1,0 +1,286 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 13:45:39 +0100
+Subject: [PATCH] WIP: pco: read shared registers directly, check only one
+ min/max operand for NaN
+
+---
+ src/imagination/pco/pco_debug.c    |   3 +
+ src/imagination/pco/pco_internal.h |   2 +
+ src/imagination/pco/pco_ir.c       |   1 +
+ src/imagination/pco/pco_nir_alu.c  |  46 ++++++++--
+ src/imagination/pco/pco_opt.c      | 133 +++++++++++++++++++++++++++++
+ 5 files changed, 177 insertions(+), 8 deletions(-)
+
+diff --git a/src/imagination/pco/pco_debug.c b/src/imagination/pco/pco_debug.c
+index bb15d669e7e0..768ff9fc12c1 100644
+--- a/src/imagination/pco/pco_debug.c
++++ b/src/imagination/pco/pco_debug.c
+@@ -48,6 +48,9 @@ static const struct debug_named_value pco_debug_options[] = {
+    { "no_ditr_fence",
+      PCO_DEBUG_NO_DITR_FENCE,
+      "Don't insert a fence after DITR/DITRP (experiment)." },
++   { "no_shared_srcs",
++     PCO_DEBUG_NO_SHARED_SRCS,
++     "Always copy shared registers before using them." },
+    { "no_itrsmp",
+      PCO_DEBUG_NO_ITRSMP,
+      "Don't combine iteration and sampling." },
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index 0723e4c5a1fe..c59f0e143146 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -75,6 +75,7 @@ enum pco_debug {
+    PCO_DEBUG_NO_DITR_FENCE = BITFIELD64_BIT(11),
+    PCO_DEBUG_NO_SOP = BITFIELD64_BIT(12),
+    PCO_DEBUG_NO_ITRSMP = BITFIELD64_BIT(13),
++   PCO_DEBUG_NO_SHARED_SRCS = BITFIELD64_BIT(14),
+ };
+ 
+ /**
+@@ -1845,6 +1846,7 @@ bool pco_bool(pco_shader *shader);
+ bool pco_cf(pco_shader *shader);
+ bool pco_dce(pco_shader *shader);
+ bool pco_opt_itrsmp(pco_shader *shader);
++bool pco_opt_shared_srcs(pco_shader *shader);
+ bool pco_post_ra_legalize(pco_shader *shader);
+ bool pco_pre_ra_legalize(pco_shader *shader);
+ bool pco_end(pco_shader *shader);
+diff --git a/src/imagination/pco/pco_ir.c b/src/imagination/pco/pco_ir.c
+index e2bb6204dd33..11d3a330bf3b 100644
+--- a/src/imagination/pco/pco_ir.c
++++ b/src/imagination/pco/pco_ir.c
+@@ -43,6 +43,7 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
+    PCO_PASS(_, shader, pco_const_imms);
+    PCO_PASS(_, shader, pco_opt_comp_only_vecs);
+    PCO_PASS(_, shader, pco_opt);
++   PCO_PASS(_, shader, pco_opt_shared_srcs);
+ 
+    do {
+       progress = false;
+diff --git a/src/imagination/pco/pco_nir_alu.c b/src/imagination/pco/pco_nir_alu.c
+index 25f7a5c5327a..42fd9a390ff7 100644
+--- a/src/imagination/pco/pco_nir_alu.c
++++ b/src/imagination/pco/pco_nir_alu.c
+@@ -9,6 +9,7 @@
+  *
+  * \brief PCO NIR per-ALU instruction pass.
+  */
++#include <math.h>
+ #include "compiler/nir/nir.h"
+ #include "compiler/nir/nir_builder.h"
+ #include "compiler/nir/nir_builder_opcodes.h"
+@@ -17,6 +18,21 @@
+ #include "nir_defines.h"
+ #include "pco_internal.h"
+ 
++/** Checks if all used components of a source are constant and not NaN. */
++static bool src_is_const_number(nir_alu_instr *alu, unsigned src)
++{
++   if (!nir_src_is_const(alu->src[src].src))
++      return false;
++
++   for (unsigned c = 0; c < nir_ssa_alu_instr_src_components(alu, src); ++c) {
++      if (isnan(nir_src_comp_as_float(alu->src[src].src,
++                                      alu->src[src].swizzle[c])))
++         return false;
++   }
++
++   return true;
++}
++
+ /**
+  * \brief Lowers ALU instructions with float_controls2 decorations.
+  *
+@@ -35,14 +51,31 @@ pco_nir_lower_alu_instr(nir_builder *b, nir_alu_instr *alu, void *cb_data)
+    switch (alu->op) {
+    case nir_op_fmax:
+    case nir_op_fmin:
+-      /* All hardware comparison instructions return false if any operand is NaN
+-       * so a NaN check before is needed.
+-       * Directly return the other operand if one of the operands is NaN,
+-       * otherwise return the operation result.
++      /* All hardware comparison instructions return false if any operand is
++       * NaN, in which case the second operand is selected. That's already the
++       * right one if the first operand is NaN, so only the second operand has
++       * to be checked, unless it's known to be a number.
+        */
+       if (!nir_alu_instr_is_nan_preserve(alu))
+          break;
+ 
++      bool swap = nir_src_is_const(alu->src[0].src) &&
++                  !nir_src_is_const(alu->src[1].src);
++      if (swap) {
++         nir_def *src0 = alu->src[0].src.ssa;
++         nir_def *src1 = alu->src[1].src.ssa;
++         uint8_t swizzle[NIR_MAX_VEC_COMPONENTS];
++         memcpy(swizzle, alu->src[1].swizzle, sizeof(swizzle));
++         memcpy(alu->src[1].swizzle, alu->src[0].swizzle, sizeof(swizzle));
++         memcpy(alu->src[0].swizzle, swizzle, sizeof(swizzle));
++         nir_src_rewrite(&alu->src[0].src, src1);
++         nir_src_rewrite(&alu->src[1].src, src0);
++      }
++
++      /* Keep the flag, so that nothing else changes the result for NaN. */
++      if (src_is_const_number(alu, 1))
++         return swap;
++
+       b->cursor = nir_after_instr(&alu->instr);
+       b->fp_math_ctrl = alu->fp_math_ctrl;
+       alu->fp_math_ctrl &= ~nir_fp_preserve_nan;
+@@ -51,10 +84,7 @@ pco_nir_lower_alu_instr(nir_builder *b, nir_alu_instr *alu, void *cb_data)
+       nir_def *src1_def = nir_ssa_for_alu_src(b, alu, 1);
+ 
+       nir_def *fminmax_nan =
+-         nir_bcsel(b,
+-                   nir_fisnan(b, src0_def),
+-                   src1_def,
+-                   nir_bcsel(b, nir_fisnan(b, src1_def), src0_def, &alu->def));
++         nir_bcsel(b, nir_fisnan(b, src1_def), src0_def, &alu->def);
+       nir_def_rewrite_uses_after(&alu->def, fminmax_nan);
+ 
+       b->fp_math_ctrl = old_fp_math_ctrl;
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index c04bcc7722ad..86b59c0e1ad4 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -607,6 +607,139 @@ bool pco_opt(pco_shader *shader)
+    return progress;
+ }
+ 
++/**
++ * \brief Returns the sources of an instruction that can be shared registers.
++ *
++ * The second and fifth source of a group can't be shared registers.
++ */
++static unsigned shared_src_mask(const pco_instr *instr)
++{
++   switch (instr->op) {
++   case PCO_OP_MBYP:
++   case PCO_OP_FADD:
++   case PCO_OP_FMUL:
++   case PCO_OP_FRCP:
++   case PCO_OP_FRSQ:
++   case PCO_OP_FLOG:
++   case PCO_OP_FEXP:
++      return BITFIELD_BIT(0);
++
++   case PCO_OP_FMAD:
++      return BITFIELD_BIT(0) | BITFIELD_BIT(2);
++
++   case PCO_OP_MIN:
++   case PCO_OP_MAX:
++   case PCO_OP_SCMP:
++   case PCO_OP_BCMP:
++      return BITFIELD_BIT(0) | BITFIELD_BIT(1);
++
++   case PCO_OP_CSEL:
++   case PCO_OP_BCSEL:
++      return BITFIELD_BIT(1) | BITFIELD_BIT(2);
++
++   case PCO_OP_F16SOP:
++      return BITFIELD_BIT(0) | BITFIELD_BIT(2) | BITFIELD_BIT(3) |
++             BITFIELD_BIT(5);
++
++   default:
++      return 0;
++   }
++}
++
++/** Returns the shared register that a source is just a copy of. */
++static const pco_ref *shared_copy_src(pco_instr **writes, pco_ref src)
++{
++   if (!pco_ref_is_ssa(src) || pco_ref_get_chans(src) != 1)
++      return NULL;
++
++   const pco_instr *copy = writes[src.val];
++   if (!copy || copy->op != PCO_OP_MBYP || pco_instr_get_rpt(copy) > 1)
++      return NULL;
++
++   const pco_ref *from = &copy->src[0];
++   if (!pco_ref_is_reg(*from) ||
++       pco_ref_get_reg_class(*from) != PCO_REG_CLASS_SHARED ||
++       pco_ref_has_mods_set(*from) ||
++       pco_ref_get_chans(*from) != 1 ||
++       pco_ref_get_bits(*from) != pco_ref_get_bits(src))
++      return NULL;
++
++   return from;
++}
++
++/**
++ * \brief Reads shared registers directly where that's possible, instead of
++ * copying them first.
++ *
++ * \param[in,out] shader PCO shader.
++ * \return True if the pass made progress.
++ */
++bool pco_opt_shared_srcs(pco_shader *shader)
++{
++   bool progress = false;
++
++   if (PCO_DEBUG(NO_SHARED_SRCS) || shader->stage != MESA_SHADER_FRAGMENT)
++      return false;
++
++   pco_foreach_func_in_shader (func, shader) {
++      bool shared_written = false;
++      pco_instr **writes =
++         rzalloc_array_size(NULL, sizeof(*writes), func->next_ssa);
++
++      pco_foreach_instr_in_func (instr, func) {
++         pco_foreach_instr_dest (pdest, instr) {
++            if (pco_ref_is_ssa(*pdest))
++               writes[pdest->val] = instr;
++            else if (pco_ref_is_idx_reg(*pdest) ||
++                     (pco_ref_is_reg(*pdest) &&
++                      pco_ref_get_reg_class(*pdest) == PCO_REG_CLASS_SHARED))
++               shared_written = true;
++         }
++      }
++
++      if (shared_written) {
++         ralloc_free(writes);
++         continue;
++      }
++
++      pco_foreach_instr_in_func (instr, func) {
++         unsigned mask = shared_src_mask(instr);
++         if (!mask)
++            continue;
++
++         /* Move shared registers to where they can be used. */
++         if ((instr->op == PCO_OP_FADD || instr->op == PCO_OP_FMUL ||
++              instr->op == PCO_OP_FMAD) &&
++             !shared_copy_src(writes, instr->src[0]) &&
++             shared_copy_src(writes, instr->src[1]) &&
++             !pco_ref_has_mods_set(instr->src[0]) &&
++             !pco_ref_has_mods_set(instr->src[1])) {
++            pco_ref tmp = instr->src[0];
++            instr->src[0] = instr->src[1];
++            instr->src[1] = tmp;
++         }
++
++         u_foreach_bit (s, mask) {
++            pco_ref *psrc = &instr->src[s];
++            const pco_ref *from = shared_copy_src(writes, *psrc);
++            if (!from || psrc->oneminus || psrc->clamp || psrc->elem)
++               continue;
++
++            pco_ref repl = *from;
++            repl.neg = psrc->neg;
++            repl.abs = psrc->abs;
++            repl.flr = psrc->flr;
++            *psrc = repl;
++            progress = true;
++         }
++      }
++
++      ralloc_free(writes);
++   }
++
++   return progress;
++}
++
+ /** Checks for registers that ITRSMP(P) can address. */
+ static inline bool itrsmp_reg_ok(pco_ref ref, enum pco_reg_class reg_class)
+ {

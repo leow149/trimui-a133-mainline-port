@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 04:11:34 +0100
+Subject: [PATCH] WIP: pco: check the source slots of the second instruction
+
+---
+ src/imagination/pco/pco_group_instrs.c | 40 ++++++++++++--------------
+ 1 file changed, 19 insertions(+), 21 deletions(-)
+
+diff --git a/src/imagination/pco/pco_group_instrs.c b/src/imagination/pco/pco_group_instrs.c
+index 298df11e58af..e9676ff1452f 100644
+--- a/src/imagination/pco/pco_group_instrs.c
++++ b/src/imagination/pco/pco_group_instrs.c
+@@ -188,25 +188,8 @@ static bool refs_overlap(pco_ref a, pco_ref b)
+           b.val < a.val + pco_ref_get_chans(a);
+ }
+ 
+-/** Checks if a source can be read through any of S0 to S5. */
+-static bool can_pair_src(pco_ref src)
+-{
+-   if (!pco_ref_is_reg(src) || !pco_ref_is_scalar(src))
+-      return false;
+-
+-   switch (pco_ref_get_reg_class(src)) {
+-   case PCO_REG_CLASS_TEMP:
+-   case PCO_REG_CLASS_CONST:
+-   case PCO_REG_CLASS_SHARED:
+-      return true;
+-
+-   default:
+-      return false;
+-   }
+-}
+-
+ /** Checks if an instruction can be one half of a pair. */
+-static bool can_pair_instr(pco_instr *instr)
++static bool can_pair_instr(pco_instr *instr, bool phase1)
+ {
+    switch (instr->op) {
+    case PCO_OP_FADD:
+@@ -230,7 +213,22 @@ static bool can_pair_instr(pco_instr *instr)
+       return false;
+ 
+    pco_foreach_instr_src (psrc, instr) {
+-      if (!can_pair_src(*psrc))
++      if (!pco_ref_is_reg(*psrc) || !pco_ref_is_scalar(*psrc))
++         return false;
++
++      switch (pco_ref_get_reg_class(*psrc)) {
++      case PCO_REG_CLASS_TEMP:
++      case PCO_REG_CLASS_CONST:
++      case PCO_REG_CLASS_SHARED:
++         break;
++
++      default:
++         return false;
++      }
++
++      /* Not all registers can be read through all sources. */
++      enum pco_io io = (phase1 ? PCO_IO_S3 : PCO_IO_S0) + (psrc - instr->src);
++      if (!ref_src_map_valid(*psrc, io, NULL))
+          return false;
+    }
+ 
+@@ -296,7 +294,7 @@ depends_on(const pco_instr *instr, const pco_instr *prev, bool same_group)
+ /** Finds a later instruction that can run in phase 1 of instr's group. */
+ static pco_instr *find_pair(pco_instr *instr, struct list_head *instrs)
+ {
+-   if (!can_pair_instr(instr))
++   if (!can_pair_instr(instr, false))
+       return NULL;
+ 
+    unsigned count = 0;
+@@ -308,7 +306,7 @@ static pco_instr *find_pair(pco_instr *instr, struct list_head *instrs)
+       if (++count > PAIR_WINDOW)
+          return NULL;
+ 
+-      if (can_pair_instr(next) && !depends_on(next, instr, true)) {
++      if (can_pair_instr(next, true) && !depends_on(next, instr, true)) {
+          bool blocked = false;
+          list_for_each_entry_from (pco_instr,
+                                    between,

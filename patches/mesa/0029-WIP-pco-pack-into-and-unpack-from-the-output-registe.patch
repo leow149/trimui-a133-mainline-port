@@ -1,0 +1,207 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 05:44:45 +0100
+Subject: [PATCH] WIP: pco: pack into and unpack from the output registers
+ directly
+
+---
+ src/imagination/pco/pco_debug.c    |   6 ++
+ src/imagination/pco/pco_internal.h |   2 +
+ src/imagination/pco/pco_legalize.c |   3 +-
+ src/imagination/pco/pco_opt.c      | 104 ++++++++++++++++++++---------
+ 4 files changed, 81 insertions(+), 34 deletions(-)
+
+diff --git a/src/imagination/pco/pco_debug.c b/src/imagination/pco/pco_debug.c
+index f4000f45bde0..4419dea6f018 100644
+--- a/src/imagination/pco/pco_debug.c
++++ b/src/imagination/pco/pco_debug.c
+@@ -42,6 +42,12 @@ static const struct debug_named_value pco_debug_options[] = {
+      PCO_DEBUG_RA_SKIP_OPT,
+      "Skip attempting to allocate temps with the optimal amount during RA." },
+    { "no_dma_cache", PCO_DEBUG_NO_DMA_CACHE, "Disable DMA cache." },
++   { "no_pixout_prop",
++     PCO_DEBUG_NO_PIXOUT_PROP,
++     "Don't use output registers in place of temps." },
++   { "no_ditr_fence",
++     PCO_DEBUG_NO_DITR_FENCE,
++     "Don't insert a fence after DITR/DITRP (experiment)." },
+    { "no_pairs",
+      PCO_DEBUG_NO_PAIRS,
+      "Don't put two instructions into one instruction group." },
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index bf0662da0324..5e03abbe127e 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -71,6 +71,8 @@ enum pco_debug {
+    PCO_DEBUG_RA_SKIP_OPT = BITFIELD64_BIT(7),
+    PCO_DEBUG_NO_DMA_CACHE = BITFIELD64_BIT(8),
+    PCO_DEBUG_NO_PAIRS = BITFIELD64_BIT(9),
++   PCO_DEBUG_NO_PIXOUT_PROP = BITFIELD64_BIT(10),
++   PCO_DEBUG_NO_DITR_FENCE = BITFIELD64_BIT(11),
+ };
+ 
+ extern uint64_t pco_debug;
+diff --git a/src/imagination/pco/pco_legalize.c b/src/imagination/pco/pco_legalize.c
+index 925d18bfbd61..06d9f38e04c2 100644
+--- a/src/imagination/pco/pco_legalize.c
++++ b/src/imagination/pco/pco_legalize.c
+@@ -885,7 +885,8 @@ static bool try_legalize_ditr_fence(pco_instr *instr)
+       pco_builder_create(instr->parent_func, pco_cursor_after_instr(instr));
+ 
+    /* Always insert a post-fence to enforce WDF ordering. */
+-   pco_fence(&b);
++   if (!PCO_DEBUG(NO_DITR_FENCE))
++      pco_fence(&b);
+ 
+    if (ditr_needs_pre_fence(instr)) {
+       b.cursor = pco_cursor_before_instr(instr);
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index deac962de3cd..c99018fda585 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -227,6 +227,67 @@ static inline void xfer_set_op_mods(pco_instr *to, const pco_instr *from)
+    }
+ }
+ 
++/** Checks if a reference is an output register. */
++static inline bool is_pixout(pco_ref ref)
++{
++   return pco_ref_is_reg(ref) &&
++          pco_ref_get_reg_class(ref) == PCO_REG_CLASS_PIXOUT;
++}
++
++/**
++ * \brief Checks if an output register access can move between two instructions.
++ *
++ * Both have to be in the same block, with nothing but plain ALU instructions
++ * in between that don't use the output registers.
++ *
++ * \param[in] first The earlier instruction.
++ * \param[in] last The later instruction.
++ * \return True if the access can move.
++ */
++static inline bool can_move_pixout(pco_instr *first, pco_instr *last)
++{
++   if (PCO_DEBUG(NO_PIXOUT_PROP) || first->parent_block != last->parent_block)
++      return false;
++
++   list_for_each_entry_from (pco_instr,
++                             instr,
++                             first->link.next,
++                             &first->parent_block->instrs,
++                             link) {
++      if (instr == last)
++         return true;
++
++      switch (instr->op) {
++      case PCO_OP_FADD:
++      case PCO_OP_FMUL:
++      case PCO_OP_FMAD:
++      case PCO_OP_MOV:
++      case PCO_OP_MBYP:
++      case PCO_OP_MOVI32:
++      case PCO_OP_PCK:
++      case PCO_OP_UNPCK:
++      case PCO_OP_VEC:
++      case PCO_OP_COMP:
++         break;
++
++      default:
++         return false;
++      }
++
++      pco_foreach_instr_dest (pdest, instr) {
++         if (is_pixout(*pdest))
++            return false;
++      }
++
++      pco_foreach_instr_src (psrc, instr) {
++         if (is_pixout(*psrc))
++            return false;
++      }
++   }
++
++   return false;
++}
++
+ /**
+  * \brief Tries to back-propagate an instruction.
+  *
+@@ -261,34 +322,10 @@ static inline bool try_back_prop_instr(struct pco_use *uses, pco_instr *instr)
+    if (pco_ref_is_idx_reg(*pdest_from))
+       return false;
+ 
+-   if (pco_ref_is_reg(*pdest_from) &&
+-       pco_ref_get_reg_class(*pdest_from) == PCO_REG_CLASS_PIXOUT) {
++   if (is_pixout(*pdest_from) &&
++       (instr->op != PCO_OP_PCK || !can_move_pixout(instr, use->instr)))
+       return false;
+ 
+-      bool has_isp_fb = false;
+-
+-      pco_foreach_instr_in_func_from_rev (rev_instr, use->instr) {
+-         if (rev_instr == instr)
+-            break;
+-
+-         if (rev_instr->op == PCO_OP_ALPHAF || rev_instr->op == PCO_OP_DEPTHF) {
+-            has_isp_fb = true;
+-            break;
+-         }
+-      }
+-
+-      if (has_isp_fb)
+-         return false;
+-
+-      /* Don't move pixout regs into instructions that already use them. */
+-      pco_foreach_instr_src (psrc, instr) {
+-         if (pco_ref_is_reg(*psrc) &&
+-             pco_ref_get_reg_class(*psrc) == PCO_REG_CLASS_PIXOUT) {
+-            return false;
+-         }
+-      }
+-   }
+-
+    assert(pco_ref_get_bits(*pdest_from) == pco_ref_get_bits(*pdest_to));
+    assert(pco_ref_get_chans(*pdest_from) == pco_ref_get_chans(*pdest_to));
+    assert(!pco_ref_has_mods_set(*pdest_from) &&
+@@ -349,13 +386,15 @@ static inline bool pco_opt_back_prop(pco_shader *shader)
+  *
+  * \param[in] to_instr Instruction being forward-propagated to.
+  * \param[in] to Source being forward-propagated to.
+- * \param[in] from Source being forward-propagated from.
++ * \param[in] from_instr Mov with the source being forward-propagated.
+  * \return True if from can be forward-propagated.
+  */
+-static inline bool can_fwd_prop_src(const pco_instr *to_instr,
++static inline bool can_fwd_prop_src(pco_instr *to_instr,
+                                     const pco_ref *to,
+-                                    const pco_ref *from)
++                                    pco_instr *from_instr)
+ {
++   const pco_ref *from = &from_instr->src[0];
++
+    /* Check sizes. */
+    if (pco_ref_get_bits(*from) != pco_ref_get_bits(*to))
+       return false;
+@@ -386,10 +425,9 @@ static inline bool can_fwd_prop_src(const pco_instr *to_instr,
+     * feature/arch-agnostic.
+     */
+ 
+-   if (pco_ref_is_reg(*from) &&
+-       pco_ref_get_reg_class(*from) == PCO_REG_CLASS_PIXOUT) {
++   if (is_pixout(*from) && (to_instr->op != PCO_OP_UNPCK ||
++                            !can_move_pixout(from_instr, to_instr)))
+       return false;
+-   }
+ 
+    return true;
+ }
+@@ -411,7 +449,7 @@ static inline bool try_fwd_prop_instr(pco_instr **writes, pco_instr *instr)
+       if (!parent_instr || parent_instr->op != PCO_OP_MOV)
+          continue;
+ 
+-      if (!can_fwd_prop_src(instr, psrc, &parent_instr->src[0]))
++      if (!can_fwd_prop_src(instr, psrc, parent_instr))
+          continue;
+ 
+       /* Propagate the source. */

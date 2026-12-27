@@ -1,0 +1,226 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 13:54:52 +0100
+Subject: [PATCH] WIP: pco: check min/max operands for NaN in one instruction,
+ skip it for known numbers
+
+---
+ src/compiler/nir/nir_opcodes.py     |  3 ++
+ src/imagination/pco/pco_map.py      | 34 +++++++++++++++++
+ src/imagination/pco/pco_nir_alu.c   | 57 ++++++++++++++++++++---------
+ src/imagination/pco/pco_ops.py      |  1 +
+ src/imagination/pco/pco_opt.c       |  3 ++
+ src/imagination/pco/pco_trans_nir.c |  4 ++
+ 6 files changed, 85 insertions(+), 17 deletions(-)
+
+diff --git a/src/compiler/nir/nir_opcodes.py b/src/compiler/nir/nir_opcodes.py
+index 0adf32cc31ce..eb3b75d3ff98 100644
+--- a/src/compiler/nir/nir_opcodes.py
++++ b/src/compiler/nir/nir_opcodes.py
+@@ -1155,6 +1155,9 @@ def triop_horiz(name, output_size, src1_size, src2_size, src3_size, const_expr,
+    [src1_size, src2_size, src3_size],
+    [tuint, tuint, tuint], False, "", const_expr, description)
+ 
++triop("fcsel_num_pco", tfloat32, "", "isnan(src0) ? src2 : src1",
++      description = "Selects src1 if src0 is a number, src2 if it is NaN.")
++
+ triop("fmad", tfloat, _2src_commutative, """
+ if (nir_is_rounding_mode_rtz(execution_mode, bit_size)) {
+    if (bit_size == 64)
+diff --git a/src/imagination/pco/pco_map.py b/src/imagination/pco/pco_map.py
+index ff0c34b66272..fe94fce0ee06 100644
+--- a/src/imagination/pco/pco_map.py
++++ b/src/imagination/pco/pco_map.py
+@@ -2643,6 +2643,40 @@ group_map(O_CSEL,
+    ]
+ )
+ 
++# src0 is compared with itself, which is only false for NaN.
++group_map(O_NCSEL,
++   hdr=(I_IGRP_HDR_MAIN, [
++      ('oporg', 'p0_p1_p2'),
++      ('olchk', OM_OLCHK),
++      ('w1p', False),
++      ('w0p', True),
++      ('cc', OM_EXEC_CND),
++      ('end', OM_END),
++      ('atom', OM_ATOM),
++      ('rpt', OM_RPT)
++   ]),
++   enc_ops=[
++      ('0', O_MBYP, ['ft0'], [SRC(1)]),
++      ('1', O_MBYP, ['ft1'], [SRC(2)]),
++      ('2_tst', O_TST, ['ftt', '_'], [SRC(0), 'is2'], [(OM_TST_OP_MAIN, 'equal'), (OM_TST_TYPE_MAIN, 'f32'), (OM_PHASE2END, True)]),
++      ('2_mov', O_MOVC, [DEST(0), '_'], ['ftt', 'ft0', 'is4', '_', '_'])
++   ],
++   srcs=[
++      ('s[0]', ('0', SRC(0)), 's0'),
++      ('s[2]', ('2_tst', SRC(0)), 'is1'),
++      ('s[3]', ('1', SRC(0)), 's3'),
++   ],
++   iss=[
++      ('is[0]', 's2'),
++      ('is[1]', 'fte'),
++      ('is[2]', 'fte'),
++      ('is[4]', 'ft1'),
++   ],
++   dests=[
++      ('w[0]', ('2_mov', DEST(0)), 'w0'),
++   ]
++)
++
+ group_map(O_PSEL,
+    hdr=(I_IGRP_HDR_MAIN, [
+       ('oporg', 'p0_p1_p2'),
+diff --git a/src/imagination/pco/pco_nir_alu.c b/src/imagination/pco/pco_nir_alu.c
+index 42fd9a390ff7..876479d12a2e 100644
+--- a/src/imagination/pco/pco_nir_alu.c
++++ b/src/imagination/pco/pco_nir_alu.c
+@@ -12,25 +12,29 @@
+ #include <math.h>
+ #include "compiler/nir/nir.h"
+ #include "compiler/nir/nir_builder.h"
++#include "compiler/nir/nir_range_analysis.h"
+ #include "compiler/nir/nir_builder_opcodes.h"
+ #include "compiler/nir/nir_opcodes.h"
+ #include "compiler/nir/nir_builtin_builder.h"
+ #include "nir_defines.h"
+ #include "pco_internal.h"
+ 
+-/** Checks if all used components of a source are constant and not NaN. */
+-static bool src_is_const_number(nir_alu_instr *alu, unsigned src)
++/** Checks if a source is known not to be NaN. */
++static bool src_is_number(nir_fp_analysis_state *state,
++                          const nir_alu_instr *alu,
++                          unsigned src)
+ {
+-   if (!nir_src_is_const(alu->src[src].src))
+-      return false;
++   if (nir_src_is_const(alu->src[src].src)) {
++      for (unsigned c = 0; c < nir_ssa_alu_instr_src_components(alu, src); ++c) {
++         if (isnan(nir_src_comp_as_float(alu->src[src].src,
++                                         alu->src[src].swizzle[c])))
++            return false;
++      }
+ 
+-   for (unsigned c = 0; c < nir_ssa_alu_instr_src_components(alu, src); ++c) {
+-      if (isnan(nir_src_comp_as_float(alu->src[src].src,
+-                                      alu->src[src].swizzle[c])))
+-         return false;
++      return true;
+    }
+ 
+-   return true;
++   return !(nir_analyze_fp_class(state, alu->src[src].src.ssa) & FP_CLASS_NAN);
+ }
+ 
+ /**
+@@ -59,8 +63,9 @@ pco_nir_lower_alu_instr(nir_builder *b, nir_alu_instr *alu, void *cb_data)
+       if (!nir_alu_instr_is_nan_preserve(alu))
+          break;
+ 
+-      bool swap = nir_src_is_const(alu->src[0].src) &&
+-                  !nir_src_is_const(alu->src[1].src);
++      nir_fp_analysis_state *state = cb_data;
++      bool src1_is_number = src_is_number(state, alu, 1);
++      bool swap = !src1_is_number && src_is_number(state, alu, 0);
+       if (swap) {
+          nir_def *src0 = alu->src[0].src.ssa;
+          nir_def *src1 = alu->src[1].src.ssa;
+@@ -73,7 +78,7 @@ pco_nir_lower_alu_instr(nir_builder *b, nir_alu_instr *alu, void *cb_data)
+       }
+ 
+       /* Keep the flag, so that nothing else changes the result for NaN. */
+-      if (src_is_const_number(alu, 1))
++      if (swap || src1_is_number)
+          return swap;
+ 
+       b->cursor = nir_after_instr(&alu->instr);
+@@ -84,7 +89,9 @@ pco_nir_lower_alu_instr(nir_builder *b, nir_alu_instr *alu, void *cb_data)
+       nir_def *src1_def = nir_ssa_for_alu_src(b, alu, 1);
+ 
+       nir_def *fminmax_nan =
+-         nir_bcsel(b, nir_fisnan(b, src1_def), src0_def, &alu->def);
++         alu->def.bit_size == 32
++            ? nir_fcsel_num_pco(b, src1_def, &alu->def, src0_def)
++            : nir_bcsel(b, nir_fisnan(b, src1_def), src0_def, &alu->def);
+       nir_def_rewrite_uses_after(&alu->def, fminmax_nan);
+ 
+       b->fp_math_ctrl = old_fp_math_ctrl;
+@@ -116,6 +123,14 @@ pco_nir_lower_alu_instr(nir_builder *b, nir_alu_instr *alu, void *cb_data)
+    return false;
+ }
+ 
++static bool lower_alu_instr_cb(nir_builder *b, nir_instr *instr, void *cb_data)
++{
++   if (instr->type != nir_instr_type_alu)
++      return false;
++
++   return pco_nir_lower_alu_instr(b, nir_instr_as_alu(instr), cb_data);
++}
++
+ /**
+  * \brief Pass that lowers ALU instructions based on special conditions.
+  *
+@@ -124,8 +139,16 @@ pco_nir_lower_alu_instr(nir_builder *b, nir_alu_instr *alu, void *cb_data)
+  */
+ bool pco_nir_lower_alu(nir_shader *shader)
+ {
+-   return nir_shader_alu_pass(shader,
+-                              pco_nir_lower_alu_instr,
+-                              nir_metadata_control_flow,
+-                              NULL);
++   bool progress = false;
++
++   nir_foreach_function_impl (impl, shader) {
++      nir_fp_analysis_state state = nir_create_fp_analysis_state(impl);
++      progress |= nir_function_instructions_pass(impl,
++                                                 lower_alu_instr_cb,
++                                                 nir_metadata_control_flow,
++                                                 &state);
++      nir_free_fp_analysis_state(&state);
++   }
++
++   return progress;
+ }
+diff --git a/src/imagination/pco/pco_ops.py b/src/imagination/pco/pco_ops.py
+index 09ddc76eb0fb..9e131947f1fc 100644
+--- a/src/imagination/pco/pco_ops.py
++++ b/src/imagination/pco/pco_ops.py
+@@ -505,6 +505,7 @@ O_SCMP = hw_op('scmp', OM_ALU + [OM_TST_OP_MAIN], 1, 2, [], [[RM_ABS, RM_NEG], [
+ O_BCMP = hw_op('bcmp', OM_ALU + [OM_TST_OP_MAIN, OM_TST_TYPE_MAIN], 1, 2, [], [[RM_ABS, RM_NEG], [RM_ABS, RM_NEG]])
+ O_BCSEL = hw_op('bcsel', OM_ALU, 1, 3, [], [[], [RM_ABS, RM_NEG], [RM_ABS, RM_NEG]])
+ O_CSEL = hw_op('csel', OM_ALU + [OM_TST_OP_MAIN, OM_TST_TYPE_MAIN], 1, 3, [], [[], [RM_ABS, RM_NEG], [RM_ABS, RM_NEG]])
++O_NCSEL = hw_op('ncsel', OM_ALU, 1, 3, [], [[], [RM_ABS, RM_NEG], [RM_ABS, RM_NEG]])
+ O_PSEL = hw_op('psel', OM_ALU, 1, 3)
+ O_PSEL_TRIG = hw_op('psel_trig', OM_ALU, 1, 3)
+ O_FSIGN = hw_op('fsign', OM_ALU, 1, 1)
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index 86b59c0e1ad4..2ce004a607e5 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -633,6 +633,9 @@ static unsigned shared_src_mask(const pco_instr *instr)
+    case PCO_OP_BCMP:
+       return BITFIELD_BIT(0) | BITFIELD_BIT(1);
+ 
++   case PCO_OP_NCSEL:
++      return BITFIELD_BIT(0) | BITFIELD_BIT(1) | BITFIELD_BIT(2);
++
+    case PCO_OP_CSEL:
+    case PCO_OP_BCSEL:
+       return BITFIELD_BIT(1) | BITFIELD_BIT(2);
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index 7441b543ea92..28540a7a517b 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -4048,6 +4048,10 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
+       instr = pco_bcsel(&tctx->b, dest, src[0], src[1], src[2]);
+       break;
+ 
++   case nir_op_fcsel_num_pco:
++      instr = pco_ncsel(&tctx->b, dest, src[0], src[1], src[2]);
++      break;
++
+    case nir_op_fcsel:
+    case nir_op_fcsel_gt:
+    case nir_op_fcsel_ge:

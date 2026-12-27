@@ -1,0 +1,297 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 04:09:06 +0100
+Subject: [PATCH] WIP: pco: put two independent F32 operations into one
+ instruction group
+
+---
+ src/imagination/pco/pco_debug.c        |   3 +
+ src/imagination/pco/pco_group_instrs.c | 219 ++++++++++++++++++++++++-
+ src/imagination/pco/pco_internal.h     |   1 +
+ 3 files changed, 221 insertions(+), 2 deletions(-)
+
+diff --git a/src/imagination/pco/pco_debug.c b/src/imagination/pco/pco_debug.c
+index 7e5f9ca951c2..f4000f45bde0 100644
+--- a/src/imagination/pco/pco_debug.c
++++ b/src/imagination/pco/pco_debug.c
+@@ -42,6 +42,9 @@ static const struct debug_named_value pco_debug_options[] = {
+      PCO_DEBUG_RA_SKIP_OPT,
+      "Skip attempting to allocate temps with the optimal amount during RA." },
+    { "no_dma_cache", PCO_DEBUG_NO_DMA_CACHE, "Disable DMA cache." },
++   { "no_pairs",
++     PCO_DEBUG_NO_PAIRS,
++     "Don't put two instructions into one instruction group." },
+    DEBUG_NAMED_VALUE_END,
+ };
+ 
+diff --git a/src/imagination/pco/pco_group_instrs.c b/src/imagination/pco/pco_group_instrs.c
+index b46a2b163196..298df11e58af 100644
+--- a/src/imagination/pco/pco_group_instrs.c
++++ b/src/imagination/pco/pco_group_instrs.c
+@@ -14,6 +14,7 @@
+ #include "pco.h"
+ #include "pco_builder.h"
+ #include "pco_map.h"
++#include "util/list.h"
+ #include "util/macros.h"
+ 
+ #include <stdbool.h>
+@@ -171,20 +172,225 @@ static inline void calc_align_padding(pco_igrp *last_igrp,
+    }
+ }
+ 
++/* How far to look for the second instruction of a pair. */
++#define PAIR_WINDOW 16
++
++/** Checks if two register references overlap. */
++static bool refs_overlap(pco_ref a, pco_ref b)
++{
++   if (!pco_ref_is_reg(a) || !pco_ref_is_reg(b))
++      return false;
++
++   if (pco_ref_get_reg_class(a) != pco_ref_get_reg_class(b))
++      return false;
++
++   return a.val < b.val + pco_ref_get_chans(b) &&
++          b.val < a.val + pco_ref_get_chans(a);
++}
++
++/** Checks if a source can be read through any of S0 to S5. */
++static bool can_pair_src(pco_ref src)
++{
++   if (!pco_ref_is_reg(src) || !pco_ref_is_scalar(src))
++      return false;
++
++   switch (pco_ref_get_reg_class(src)) {
++   case PCO_REG_CLASS_TEMP:
++   case PCO_REG_CLASS_CONST:
++   case PCO_REG_CLASS_SHARED:
++      return true;
++
++   default:
++      return false;
++   }
++}
++
++/** Checks if an instruction can be one half of a pair. */
++static bool can_pair_instr(pco_instr *instr)
++{
++   switch (instr->op) {
++   case PCO_OP_FADD:
++   case PCO_OP_FMUL:
++   case PCO_OP_FMAD:
++   case PCO_OP_MBYP:
++      break;
++
++   default:
++      return false;
++   }
++
++   if (pco_instr_get_olchk(instr) || pco_instr_get_atom(instr) ||
++       pco_instr_get_end(instr) || pco_instr_get_rpt(instr) > 1 ||
++       pco_instr_get_exec_cnd(instr) != PCO_EXEC_CND_E1_ZX)
++      return false;
++
++   pco_ref dest = instr->dest[0];
++   if (!pco_ref_is_reg(dest) || !pco_ref_is_scalar(dest) ||
++       pco_ref_get_reg_class(dest) != PCO_REG_CLASS_TEMP)
++      return false;
++
++   pco_foreach_instr_src (psrc, instr) {
++      if (!can_pair_src(*psrc))
++         return false;
++   }
++
++   return true;
++}
++
++/** Checks if an instruction can be moved past, going by its sources and
++ *  destinations alone.
++ */
++static bool can_look_past(pco_instr *instr)
++{
++   if (pco_instr_has_rpt(instr) && pco_instr_get_rpt(instr) > 1)
++      return false;
++
++   switch (instr->op) {
++   case PCO_OP_FADD:
++   case PCO_OP_FMUL:
++   case PCO_OP_FMAD:
++   case PCO_OP_MBYP:
++   case PCO_OP_MOVI32:
++   case PCO_OP_PCK:
++   case PCO_OP_UNPCK:
++   case PCO_OP_FRCP:
++   case PCO_OP_FRSQ:
++      return true;
++
++   default:
++      return false;
++   }
++}
++
++/** Checks if instr has to stay behind the earlier instruction prev. With
++ *  same_group, both read their sources before either writes.
++ */
++static bool
++depends_on(const pco_instr *instr, const pco_instr *prev, bool same_group)
++{
++   pco_foreach_instr_dest (prev_dest, prev) {
++      pco_foreach_instr_src (psrc, instr) {
++         if (refs_overlap(*psrc, *prev_dest))
++            return true;
++      }
++
++      pco_foreach_instr_dest (pdest, instr) {
++         if (refs_overlap(*pdest, *prev_dest))
++            return true;
++      }
++   }
++
++   if (same_group)
++      return false;
++
++   pco_foreach_instr_src (prev_src, prev) {
++      pco_foreach_instr_dest (pdest, instr) {
++         if (refs_overlap(*pdest, *prev_src))
++            return true;
++      }
++   }
++
++   return false;
++}
++
++/** Finds a later instruction that can run in phase 1 of instr's group. */
++static pco_instr *find_pair(pco_instr *instr, struct list_head *instrs)
++{
++   if (!can_pair_instr(instr))
++      return NULL;
++
++   unsigned count = 0;
++   list_for_each_entry_from (pco_instr,
++                             next,
++                             instr->link.next,
++                             instrs,
++                             link) {
++      if (++count > PAIR_WINDOW)
++         return NULL;
++
++      if (can_pair_instr(next) && !depends_on(next, instr, true)) {
++         bool blocked = false;
++         list_for_each_entry_from (pco_instr,
++                                   between,
++                                   instr->link.next,
++                                   instrs,
++                                   link) {
++            if (between == next)
++               break;
++
++            if (depends_on(next, between, false)) {
++               blocked = true;
++               break;
++            }
++         }
++
++         if (!blocked)
++            return next;
++      }
++
++      if (!can_look_past(next))
++         return NULL;
++   }
++
++   return NULL;
++}
++
++/** Adds an instruction to a mapped group, in phase 1. */
++static void add_phase1_instr(pco_igrp *igrp, pco_instr *instr)
++{
++   static const enum pco_io srcs[] = { PCO_IO_S3, PCO_IO_S4, PCO_IO_S5 };
++
++   /* Map it to a group of its own, then move it to the second half. */
++   pco_igrp *tmp = rzalloc(NULL, pco_igrp);
++   pco_map_igrp(tmp, instr);
++
++   igrp->hdr.oporg = PCO_OPORG_P0_P1;
++   igrp->hdr.w1p = true;
++
++   ralloc_steal(igrp, instr);
++   igrp->instrs[PCO_OP_PHASE_1] = instr;
++   instr->phase = PCO_OP_PHASE_1;
++   instr->parent_igrp = igrp;
++
++   for (unsigned s = 0; s < instr->num_srcs; ++s) {
++      igrp->srcs.s[3 + s] = tmp->srcs.s[s];
++      pco_ref src = pco_ref_io(srcs[s]);
++      pco_ref_xfer_mods(&src, &instr->src[s], true);
++      instr->src[s] = src;
++   }
++
++   igrp->iss.is[5] = pco_ref_io(PCO_IO_FT1);
++   igrp->dests.w[1] = tmp->dests.w[0];
++   instr->dest[0] = pco_ref_io(PCO_IO_FT1);
++
++   igrp->variant.instr[PCO_OP_PHASE_1] = tmp->variant.instr[PCO_OP_PHASE_0];
++   igrp->variant.hdr = pco_igrp_hdr_variant(igrp);
++   igrp->variant.lower_src = pco_igrp_src_variant(igrp, false);
++   igrp->variant.upper_src = pco_igrp_src_variant(igrp, true);
++   igrp->variant.iss = pco_igrp_iss_variant(igrp);
++   igrp->variant.dest = pco_igrp_dest_variant(igrp);
++
++   ralloc_free(tmp);
++}
++
+ /**
+  * \brief Converts a PCO instruction to an instruction group.
+  *
+  * \param[in] b PCO builder.
+  * \param[in] instr PCO instruction.
++ * \param[in] pair Second instruction for the same group, or NULL.
+  * \param[out] igrp PCO instruction group.
+  * \param[in,out] offset_bytes The cumulative shader offset (in bytes).
+  */
+ static void pco_instr_to_igrp(pco_builder *b,
+                               pco_instr *instr,
++                              pco_instr *pair,
+                               pco_igrp *igrp,
+                               unsigned *offset_bytes)
+ {
+    pco_map_igrp(igrp, instr);
++   if (pair)
++      add_phase1_instr(igrp, pair);
+    calc_lengths(igrp, offset_bytes);
+    pco_builder_insert_igrp(b, igrp);
+ }
+@@ -209,9 +415,18 @@ bool pco_group_instrs(pco_shader *shader)
+        */
+       pco_foreach_block_in_func (block, func) {
+          b = pco_builder_create(func, pco_cursor_before_block(block));
+-         pco_foreach_instr_in_block_safe (instr, block) {
++         struct list_head instrs;
++         list_replace(&block->instrs, &instrs);
++         list_inithead(&block->instrs);
++
++         /* Mapping takes the instructions off the list. */
++         while (!list_is_empty(&instrs)) {
++            pco_instr *instr = list_first_entry(&instrs, pco_instr, link);
++            pco_instr *pair =
++               PCO_DEBUG(NO_PAIRS) ? NULL : find_pair(instr, &instrs);
++
+             igrp = pco_igrp_create(func);
+-            pco_instr_to_igrp(&b, instr, igrp, &offset_bytes);
++            pco_instr_to_igrp(&b, instr, pair, igrp, &offset_bytes);
+          }
+       }
+ 
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index 1e7fe681f5fc..bf0662da0324 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -70,6 +70,7 @@ enum pco_debug {
+    PCO_DEBUG_RA_FORCE_SPILL = BITFIELD64_BIT(6),
+    PCO_DEBUG_RA_SKIP_OPT = BITFIELD64_BIT(7),
+    PCO_DEBUG_NO_DMA_CACHE = BITFIELD64_BIT(8),
++   PCO_DEBUG_NO_PAIRS = BITFIELD64_BIT(9),
+ };
+ 
+ extern uint64_t pco_debug;

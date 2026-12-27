@@ -1,0 +1,153 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 13:59:30 +0100
+Subject: [PATCH] WIP: pco: compare into the predicate for discards, pack
+ colours after the ISP feedback
+
+---
+ src/imagination/pco/pco_map.py      | 27 ++++++++++++++++++++++++
+ src/imagination/pco/pco_nir_pvfio.c |  8 ++++++++
+ src/imagination/pco/pco_ops.py      |  1 +
+ src/imagination/pco/pco_opt.c       |  1 +
+ src/imagination/pco/pco_trans_nir.c | 32 +++++++++++++++++++++++------
+ 5 files changed, 63 insertions(+), 6 deletions(-)
+
+diff --git a/src/imagination/pco/pco_map.py b/src/imagination/pco/pco_map.py
+index fe94fce0ee06..a85dd8b8ce9c 100644
+--- a/src/imagination/pco/pco_map.py
++++ b/src/imagination/pco/pco_map.py
+@@ -3023,6 +3023,33 @@ group_map(O_UADD_SAT,
+    ]
+ )
+ 
++# Comparison which only sets a predicate.
++group_map(O_PCMP,
++   hdr=(I_IGRP_HDR_MAIN, [
++      ('oporg', 'p0_p1_p2'),
++      ('olchk', OM_OLCHK),
++      ('w1p', False),
++      ('w0p', False),
++      ('cc', OM_EXEC_CND),
++      ('end', OM_END),
++      ('atom', OM_ATOM),
++      ('rpt', OM_RPT)
++   ]),
++   enc_ops=[
++      ('0', O_MBYP, ['ft0'], [SRC(0)]),
++      ('1', O_MBYP, ['ft1'], [SRC(1)]),
++      ('2_tst', O_TST, ['ftt', DEST(0)], ['is1', 'is2'], [(OM_TST_OP_MAIN, OM_TST_OP_MAIN), (OM_TST_TYPE_MAIN, OM_TST_TYPE_MAIN), (OM_PHASE2END, True)])
++   ],
++   srcs=[
++      ('s[0]', ('0', SRC(0)), 's0'),
++      ('s[3]', ('1', SRC(0)), 's3'),
++   ],
++   iss=[
++      ('is[1]', 'ft0'),
++      ('is[2]', 'ft1'),
++   ]
++)
++
+ group_map(O_TSTZ,
+    hdr=(I_IGRP_HDR_MAIN, [
+       ('oporg', 'p0_p2'),
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index a59a3110268a..0c32950a9c8d 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -1165,6 +1165,14 @@ static bool sink_outputs(nir_shader *shader, struct pfo_state *state)
+       nir_instr *instr = &(*store)->instr;
+ 
+       progress |= nir_instr_move(nir_after_instr(after_instr), instr);
++
++      /* Pack the colour after the ISP feedback, right into the output. */
++      nir_intrinsic_instr *sop = nir_src_as_intrinsic((*store)->src[0]);
++      if (state->fs->uses.discard && sop &&
++          sop->intrinsic == nir_intrinsic_f16sop_pco &&
++          list_is_singular(&sop->def.uses))
++         progress |= nir_instr_move(nir_before_instr(instr), &sop->instr);
++
+       after_instr = instr;
+    }
+ 
+diff --git a/src/imagination/pco/pco_ops.py b/src/imagination/pco/pco_ops.py
+index 9e131947f1fc..9bfad35da0e6 100644
+--- a/src/imagination/pco/pco_ops.py
++++ b/src/imagination/pco/pco_ops.py
+@@ -519,6 +519,7 @@ O_IMUL32 = hw_op('imul32', OM_ALU + [OM_S], 1, 3, [], [[RM_ABS, RM_NEG], [RM_ABS
+ O_UADD_CARRY = hw_op('uadd_carry', OM_ALU, 2, 2)
+ O_UADD_SAT = hw_op('uadd_sat', OM_ALU, 1, 3)
+ 
++O_PCMP = hw_op('pcmp', OM_ALU + [OM_TST_OP_MAIN, OM_TST_TYPE_MAIN], 1, 2, [], [[RM_ABS, RM_NEG], [RM_ABS, RM_NEG]])
+ O_TSTZ = hw_op('tstz', OM_ALU + [OM_TST_TYPE_MAIN], 2, 1, [], [[RM_ELEM]])
+ O_ST32 = hw_op('st32', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
+ O_ST32_REGBL = hw_op('st32.regbl', OM_ALU_RPT1 + [OM_MCU_CACHE_MODE_ST, OM_IDF], 0, 5)
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index 2ce004a607e5..a2bdb7e362de 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -631,6 +631,7 @@ static unsigned shared_src_mask(const pco_instr *instr)
+    case PCO_OP_MAX:
+    case PCO_OP_SCMP:
+    case PCO_OP_BCMP:
++   case PCO_OP_PCMP:
+       return BITFIELD_BIT(0) | BITFIELD_BIT(1);
+ 
+    case PCO_OP_NCSEL:
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index 28540a7a517b..31f11bdad5c7 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -2246,6 +2246,8 @@ static pco_instr *lower_alphatst(trans_ctx *tctx,
+                    pco_zero);
+ }
+ 
++static inline enum pco_tst_op_main to_tst_op_main(nir_op op);
++
+ static pco_instr *lower_isp_feedback(trans_ctx *tctx,
+                                      nir_intrinsic_instr *intr,
+                                      pco_ref discard_src,
+@@ -2259,12 +2261,30 @@ static pco_instr *lower_isp_feedback(trans_ctx *tctx,
+    if (!does_discard && !does_depthf)
+       return NULL;
+ 
++   enum pco_exec_cnd pass_cnd = PCO_EXEC_CND_E1_Z1;
+    if (does_discard) {
+-      pco_tstz(&tctx->b,
+-               pco_ref_null(),
+-               pco_ref_pred(PCO_PRED_P0),
+-               discard_src,
+-               .tst_type_main = PCO_TST_TYPE_MAIN_U32);
++      nir_alu_instr *cmp = nir_src_as_alu(intr->src[0]);
++
++      if (cmp && nir_src_bit_size(cmp->src[0].src) == 32 &&
++          (cmp->op == nir_op_flt || cmp->op == nir_op_fge ||
++           cmp->op == nir_op_feq || cmp->op == nir_op_fneu)) {
++         /* Compare directly into the predicate. This isn't inverted, unlike the
++          * test for zero below, as that'd be wrong for NaN.
++          */
++         pco_pcmp(&tctx->b,
++                  pco_ref_pred(PCO_PRED_P0),
++                  pco_ref_nir_alu_src_t(cmp, 0, tctx),
++                  pco_ref_nir_alu_src_t(cmp, 1, tctx),
++                  .tst_op_main = to_tst_op_main(cmp->op),
++                  .tst_type_main = PCO_TST_TYPE_MAIN_F32);
++         pass_cnd = PCO_EXEC_CND_E1_Z0;
++      } else {
++         pco_tstz(&tctx->b,
++                  pco_ref_null(),
++                  pco_ref_pred(PCO_PRED_P0),
++                  discard_src,
++                  .tst_type_main = PCO_TST_TYPE_MAIN_U32);
++      }
+    }
+ 
+    pco_instr *instr;
+@@ -2284,7 +2304,7 @@ static pco_instr *lower_isp_feedback(trans_ctx *tctx,
+    }
+ 
+    if (does_discard)
+-      pco_instr_set_exec_cnd(instr, PCO_EXEC_CND_E1_Z1);
++      pco_instr_set_exec_cnd(instr, pass_cnd);
+ 
+    return instr;
+ }

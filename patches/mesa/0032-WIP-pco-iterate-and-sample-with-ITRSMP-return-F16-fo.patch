@@ -1,0 +1,611 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 13:37:07 +0100
+Subject: [PATCH] WIP: pco: iterate and sample with ITRSMP, return F16 for
+ F16SOP, keep alpha for 565
+
+---
+ src/imagination/pco/pco_debug.c     |   3 +
+ src/imagination/pco/pco_internal.h  |  20 ++++-
+ src/imagination/pco/pco_ir.c        |   1 +
+ src/imagination/pco/pco_legalize.c  |   9 +-
+ src/imagination/pco/pco_map.py      |  83 +++++++++++++++++++
+ src/imagination/pco/pco_nir.c       |  15 ++--
+ src/imagination/pco/pco_nir_pvfio.c | 121 +++++++++++++++++++++++++++
+ src/imagination/pco/pco_ops.py      |   4 +
+ src/imagination/pco/pco_opt.c       | 122 ++++++++++++++++++++++++++++
+ src/imagination/pco/pco_schedule.c  |   7 ++
+ src/imagination/pco/pco_trans_nir.c |   5 +-
+ src/imagination/pco/pco_validate.c  |   6 ++
+ 12 files changed, 382 insertions(+), 14 deletions(-)
+
+diff --git a/src/imagination/pco/pco_debug.c b/src/imagination/pco/pco_debug.c
+index 1d6578ddcc36..bb15d669e7e0 100644
+--- a/src/imagination/pco/pco_debug.c
++++ b/src/imagination/pco/pco_debug.c
+@@ -48,6 +48,9 @@ static const struct debug_named_value pco_debug_options[] = {
+    { "no_ditr_fence",
+      PCO_DEBUG_NO_DITR_FENCE,
+      "Don't insert a fence after DITR/DITRP (experiment)." },
++   { "no_itrsmp",
++     PCO_DEBUG_NO_ITRSMP,
++     "Don't combine iteration and sampling." },
+    { "no_sop",
+      PCO_DEBUG_NO_SOP,
+      "Don't use F16SOP for blending and packing." },
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index fadbb646704c..0723e4c5a1fe 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -74,6 +74,7 @@ enum pco_debug {
+    PCO_DEBUG_NO_PIXOUT_PROP = BITFIELD64_BIT(10),
+    PCO_DEBUG_NO_DITR_FENCE = BITFIELD64_BIT(11),
+    PCO_DEBUG_NO_SOP = BITFIELD64_BIT(12),
++   PCO_DEBUG_NO_ITRSMP = BITFIELD64_BIT(13),
+ };
+ 
+ /**
+@@ -1829,7 +1830,8 @@ typedef union PACKED _pco_smp_flags {
+       bool array : 1;
+       bool integer : 1;
+       bool wrt : 1;
+-      unsigned pad : 2;
++      bool f16 : 1; /** Return pairs of F16. */
++      unsigned pad : 1;
+    };
+ 
+    uint16_t _;
+@@ -1842,6 +1844,7 @@ bool pco_const_imms(pco_shader *shader);
+ bool pco_bool(pco_shader *shader);
+ bool pco_cf(pco_shader *shader);
+ bool pco_dce(pco_shader *shader);
++bool pco_opt_itrsmp(pco_shader *shader);
+ bool pco_post_ra_legalize(pco_shader *shader);
+ bool pco_pre_ra_legalize(pco_shader *shader);
+ bool pco_end(pco_shader *shader);
+@@ -1874,6 +1877,7 @@ bool pco_nir_lower_tex(nir_shader *shader, pco_data *data, pco_ctx *ctx);
+ bool pco_nir_lower_variables(nir_shader *shader, bool inputs, bool outputs);
+ bool pco_nir_lower_vk(nir_shader *shader, pco_data *data);
+ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs);
++bool pco_nir_opt_f16_tex(nir_shader *shader);
+ bool pco_nir_can_use_sop(const pco_fs_data *fs, unsigned rt);
+ bool pco_nir_point_size(nir_shader *shader);
+ bool pco_nir_point_size_xfb(nir_shader *shader);
+@@ -2264,6 +2268,20 @@ static inline unsigned pco_ref_get_coeff(pco_ref ref)
+    return pco_ref_get_reg_index(ref);
+ }
+ 
++/**
++ * \brief Returns the shared register index from a reference type.
++ *
++ * \param[in] ref Reference.
++ * \return Shared register index.
++ */
++static inline unsigned pco_ref_get_shared(pco_ref ref)
++{
++   assert(pco_ref_is_reg(ref));
++   assert(pco_ref_get_reg_class(ref) == PCO_REG_CLASS_SHARED);
++
++   return pco_ref_get_reg_index(ref);
++}
++
+ /**
+  * \brief Returns the I/O from its reference type.
+  *
+diff --git a/src/imagination/pco/pco_ir.c b/src/imagination/pco/pco_ir.c
+index defcd0d43537..e2bb6204dd33 100644
+--- a/src/imagination/pco/pco_ir.c
++++ b/src/imagination/pco/pco_ir.c
+@@ -52,6 +52,7 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
+    /* TODO: schedule after RA instead as e.g. vecs may no longer be the first
+     * time a drc result is used.
+     */
++   PCO_PASS(_, shader, pco_opt_itrsmp);
+    PCO_PASS(_, shader, pco_schedule);
+    PCO_PASS(_, shader, pco_pre_ra_legalize);
+    PCO_PASS(_, shader, pco_ra);
+diff --git a/src/imagination/pco/pco_legalize.c b/src/imagination/pco/pco_legalize.c
+index 06d9f38e04c2..1f3002fe33cb 100644
+--- a/src/imagination/pco/pco_legalize.c
++++ b/src/imagination/pco/pco_legalize.c
+@@ -878,14 +878,17 @@ static bool ditr_needs_pre_fence(pco_instr *instr)
+  */
+ static bool try_legalize_ditr_fence(pco_instr *instr)
+ {
+-   if (instr->op != PCO_OP_DITR && instr->op != PCO_OP_DITRP)
++   bool itrsmp = instr->op == PCO_OP_ITRSMP || instr->op == PCO_OP_ITRSMPP;
++   if (instr->op != PCO_OP_DITR && instr->op != PCO_OP_DITRP && !itrsmp)
+       return false;
+ 
+    pco_builder b =
+       pco_builder_create(instr->parent_func, pco_cursor_after_instr(instr));
+ 
+-   /* Always insert a post-fence to enforce WDF ordering. */
+-   if (!PCO_DEBUG(NO_DITR_FENCE))
++   /* Always insert a post-fence to enforce WDF ordering, except when the
++    * instruction waits for its own data.
++    */
++   if (!itrsmp && !PCO_DEBUG(NO_DITR_FENCE))
+       pco_fence(&b);
+ 
+    if (ditr_needs_pre_fence(instr)) {
+diff --git a/src/imagination/pco/pco_map.py b/src/imagination/pco/pco_map.py
+index d445392b3d6f..ff0c34b66272 100644
+--- a/src/imagination/pco/pco_map.py
++++ b/src/imagination/pco/pco_map.py
+@@ -44,6 +44,7 @@ REF_MAP = enum_type('ref_map', [
+    ('drc', 'drc'),
+    ('temp', 'temp'),
+    ('coeff', 'coeff'),
++   ('shared', 'shared'),
+ ])
+ 
+ # Enum mappings.
+@@ -1862,6 +1863,64 @@ encode_map(O_DITRP,
+    op_ref_maps=[('ctrl', ['temp'], ['drc', 'coeff', 'coeff', 'imm'])]
+ )
+ 
++encode_map(O_ITRSMP,
++   encodings=[
++      (I_ITRSMP, [
++         ('dest', ('pco_ref_get_temp', DEST(0))),
++
++         ('coff', ('pco_ref_get_coeff', SRC(1))),
++         ('p', 'none'),
++
++         ('texoff', ('pco_ref_get_shared', SRC(2))),
++         ('drc', ('pco_ref_get_drc', SRC(0))),
++         ('mode', 'pixel'),
++
++         ('smpoff', ('pco_ref_get_shared', SRC(3))),
++         ('dmn', OM_DIM),
++
++         ('woff', 0),
++         ('proj', False),
++         ('sat', False),
++
++         ('f16', OM_F16),
++         ('sched_ctrl', OM_SCHED),
++         ('chan', ('pco_ref_get_imm', SRC(4))),
++         ('nncoords', OM_NNCOORDS),
++         ('fcnorm', OM_FCNORM)
++      ])
++   ],
++   op_ref_maps=[('ctrl', ['temp'], ['drc', 'coeff', 'shared', 'shared', 'imm'])]
++)
++
++encode_map(O_ITRSMPP,
++   encodings=[
++      (I_ITRSMP, [
++         ('dest', ('pco_ref_get_temp', DEST(0))),
++
++         ('coff', ('pco_ref_get_coeff', SRC(1))),
++         ('p', 'iter_mul'),
++
++         ('texoff', ('pco_ref_get_shared', SRC(3))),
++         ('drc', ('pco_ref_get_drc', SRC(0))),
++         ('mode', 'pixel'),
++
++         ('smpoff', ('pco_ref_get_shared', SRC(4))),
++         ('dmn', OM_DIM),
++
++         ('woff', ('pco_ref_get_coeff', SRC(2))),
++         ('proj', False),
++         ('sat', False),
++
++         ('f16', OM_F16),
++         ('sched_ctrl', OM_SCHED),
++         ('chan', ('pco_ref_get_imm', SRC(5))),
++         ('nncoords', OM_NNCOORDS),
++         ('fcnorm', OM_FCNORM)
++      ])
++   ],
++   op_ref_maps=[('ctrl', ['temp'], ['drc', 'coeff', 'coeff', 'shared', 'shared', 'imm'])]
++)
++
+ encode_map(O_CNDST,
+    encodings=[
+       (I_CND, [
+@@ -3883,6 +3942,30 @@ group_map(O_DITRP,
+    enc_ops=[('ctrl', O_DITRP)]
+ )
+ 
++group_map(O_ITRSMP,
++   hdr=(I_IGRP_HDR_CONTROL, [
++      ('olchk', False),
++      ('w1p', False),
++      ('w0p', False),
++      ('cc', OM_EXEC_CND),
++      ('miscctl', False),
++      ('ctrlop', 'itrsmp')
++   ]),
++   enc_ops=[('ctrl', O_ITRSMP)]
++)
++
++group_map(O_ITRSMPP,
++   hdr=(I_IGRP_HDR_CONTROL, [
++      ('olchk', False),
++      ('w1p', False),
++      ('w0p', False),
++      ('cc', OM_EXEC_CND),
++      ('miscctl', False),
++      ('ctrlop', 'itrsmp')
++   ]),
++   enc_ops=[('ctrl', O_ITRSMPP)]
++)
++
+ group_map(O_CNDST,
+    hdr=(I_IGRP_HDR_CONTROL, [
+       ('olchk', False),
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index c507772b6c89..a7419e1c0528 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -1302,16 +1302,8 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+          if (!pco_nir_can_use_sop(&data->fs, rt))
+             continue;
+ 
+-         const nir_lower_blend_channel replace = {
+-            .func = PIPE_BLEND_ADD,
+-            .src_factor = PIPE_BLENDFACTOR_ONE,
+-            .dst_factor = PIPE_BLENDFACTOR_ZERO,
+-         };
+-
+          data->fs.sop_outputs |= BITFIELD_BIT(rt);
+-         blend_opts.rt[rt].rgb = replace;
+-         blend_opts.rt[rt].alpha = replace;
+-         blend_opts.rt[rt].colormask = BITFIELD_MASK(4);
++         blend_opts.rt[rt].format = PIPE_FORMAT_NONE;
+       }
+ 
+       NIR_PASS(_, nir, nir_lower_blend, &blend_opts);
+@@ -1409,6 +1401,11 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+ 
+    pco_nir_opt(ctx, nir, data, true);
+ 
++   if (nir->info.stage == MESA_SHADER_FRAGMENT && data->fs.sop_outputs) {
++      NIR_PASS(_, nir, pco_nir_opt_f16_tex);
++      NIR_PASS(_, nir, nir_opt_dce);
++   }
++
+    if (pco_should_print_nir(nir)) {
+       puts("after pco_lower_nir:");
+       nir_print_shader(nir, stdout);
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index 82f231652a7b..390c5eac9d8f 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -613,6 +613,127 @@ static nir_def *blend_with_sop(nir_builder *b,
+    return build_sop(b, 1, srcs, &blend);
+ }
+ 
++/** Bytes of the b operands which read the four components from s1 to s4. */
++#define SOP_COPY_B                                          \
++   (PCO_SOP_S1_F32 | (PCO_SOP_S2_F32 << 8) | (PCO_SOP_S3_F32 << 16) | \
++    ((uint32_t)PCO_SOP_S4_F32 << 24))
++
++/** Finds the F16SOP reading a component of a texture sample, if it only reads
++ *  this sample.
++ */
++static bool f16_tex_use(nir_intrinsic_instr *smp, nir_intrinsic_instr *sop)
++{
++   if (sop->intrinsic != nir_intrinsic_f16sop_pco ||
++       nir_intrinsic_sop_b_pco(sop) != SOP_COPY_B)
++      return false;
++
++   for (unsigned u = 0; u < 4; ++u) {
++      nir_scalar s = nir_scalar_resolved(sop->src[1 + u].ssa, 0);
++      if (s.def != &smp->def)
++         return false;
++   }
++
++   return true;
++}
++
++/* A sample that is only blended and written can be returned as F16, and used
++ * without any conversion.
++ */
++static bool opt_f16_tex(nir_builder *b,
++                        nir_intrinsic_instr *smp,
++                        UNUSED void *cb_data)
++{
++   if (smp->intrinsic != nir_intrinsic_smp_pco || smp->def.num_components != 4)
++      return false;
++
++   pco_smp_flags smp_flags = { ._ = nir_intrinsic_smp_flags_pco(smp) };
++   if (!smp_flags.fcnorm || smp_flags.f16)
++      return false;
++
++   nir_intrinsic_instr *sops[4];
++   unsigned num_sops = 0;
++
++   nir_foreach_use_including_if (use, &smp->def) {
++      if (nir_src_is_if(use))
++         return false;
++
++      nir_instr *instr = nir_src_use_instr(use);
++      if (instr->type != nir_instr_type_alu)
++         return false;
++
++      nir_alu_instr *mov = nir_instr_as_alu(instr);
++      if (mov->op != nir_op_mov || mov->def.num_components != 1)
++         return false;
++
++      nir_foreach_use_including_if (mov_use, &mov->def) {
++         if (nir_src_is_if(mov_use) ||
++             nir_src_use_instr(mov_use)->type != nir_instr_type_intrinsic)
++            return false;
++
++         nir_intrinsic_instr *sop =
++            nir_instr_as_intrinsic(nir_src_use_instr(mov_use));
++         if (!f16_tex_use(smp, sop))
++            return false;
++
++         bool found = false;
++         for (unsigned u = 0; u < num_sops; ++u)
++            found |= sops[u] == sop;
++
++         if (found)
++            continue;
++
++         if (num_sops == ARRAY_SIZE(sops))
++            return false;
++
++         sops[num_sops++] = sop;
++      }
++   }
++
++   if (!num_sops)
++      return false;
++
++   b->cursor = nir_after_instr(&smp->instr);
++   smp_flags.f16 = true;
++   nir_def *f16 = nir_smp_pco(b,
++                              2,
++                              smp->src[0].ssa,
++                              smp->src[1].ssa,
++                              smp->src[2].ssa,
++                              .smp_flags_pco = smp_flags._,
++                              .range = nir_intrinsic_range(smp),
++                              .access = nir_intrinsic_access(smp));
++
++   for (unsigned u = 0; u < num_sops; ++u) {
++      uint32_t ops = 0;
++      for (unsigned c = 0; c < 4; ++c) {
++         nir_scalar s = nir_scalar_resolved(sops[u]->src[1 + c].ssa, 0);
++         ops |= (uint32_t)sop_src(s.comp) << (c * 8);
++      }
++
++      b->cursor = nir_before_instr(&sops[u]->instr);
++      nir_def *undef = nir_undef(b, 1, 32);
++      nir_src_rewrite(&sops[u]->src[1], nir_channel(b, f16, 0));
++      nir_src_rewrite(&sops[u]->src[2], nir_channel(b, f16, 1));
++      nir_src_rewrite(&sops[u]->src[3], undef);
++      nir_src_rewrite(&sops[u]->src[4], undef);
++      nir_intrinsic_set_sop_b_pco(sops[u], ops);
++   }
++
++   /* Samples aren't removed automatically. */
++   b->cursor = nir_before_instr(&smp->instr);
++   nir_def_replace(&smp->def, nir_undef(b, 4, 32));
++
++   return true;
++}
++
++bool pco_nir_opt_f16_tex(nir_shader *shader)
++{
++   return nir_shader_intrinsics_pass(shader,
++                                     opt_f16_tex,
++                                     nir_metadata_control_flow,
++                                     NULL);
++}
++
+ static bool lower_pfo_store(nir_builder *b,
+                             nir_intrinsic_instr *intr,
+                             struct pfo_state *state)
+diff --git a/src/imagination/pco/pco_ops.py b/src/imagination/pco/pco_ops.py
+index 12e537910e8c..09ddc76eb0fb 100644
+--- a/src/imagination/pco/pco_ops.py
++++ b/src/imagination/pco/pco_ops.py
+@@ -480,6 +480,10 @@ O_DITRP = hw_op('ditrp', [OM_EXEC_CND, OM_ITR_MODE, OM_SAT, OM_SCHED, OM_F16], 1
+ O_DITRP_WRITE = hw_op('ditrp.write', [OM_EXEC_CND, OM_ITR_MODE, OM_SAT, OM_SCHED, OM_F16], 1, 4)
+ O_DITRP_READ = hw_op('ditrp.read', [OM_EXEC_CND, OM_ITR_MODE, OM_SAT, OM_SCHED, OM_F16], 1, 3)
+ 
++# { drc, coeffs, (w coeffs,) tex state, smp state, chans }
++O_ITRSMP = hw_op('itrsmp', [OM_EXEC_CND, OM_DIM, OM_FCNORM, OM_NNCOORDS, OM_SCHED, OM_F16], 1, 5)
++O_ITRSMPP = hw_op('itrsmpp', [OM_EXEC_CND, OM_DIM, OM_FCNORM, OM_NNCOORDS, OM_SCHED, OM_F16], 1, 6)
++
+ O_CNDST = hw_op('cndst', [OM_EXEC_CND, OM_CND], 2, 2)
+ O_CNDEF = hw_op('cndef', [OM_EXEC_CND, OM_CND], 2, 2)
+ O_CNDSM = hw_op('cndsm', [OM_EXEC_CND, OM_CND], 2, 2)
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index db3d3d5c6043..c04bcc7722ad 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -607,6 +607,128 @@ bool pco_opt(pco_shader *shader)
+    return progress;
+ }
+ 
++/** Checks for registers that ITRSMP(P) can address. */
++static inline bool itrsmp_reg_ok(pco_ref ref, enum pco_reg_class reg_class)
++{
++   return pco_ref_is_reg(ref) && pco_ref_get_reg_class(ref) == reg_class &&
++          pco_ref_get_reg_index(ref) < 256 &&
++          pco_ref_get_reg_index(ref) % 4 == 0;
++}
++
++/** Checks if a sample does nothing that ITRSMP(P) can't do. */
++static bool smp_can_iterate(pco_instr *smp)
++{
++   return pco_instr_get_lod_mode(smp) == PCO_LOD_MODE_NORMAL &&
++          pco_instr_get_sb_mode(smp) == PCO_SB_MODE_NONE &&
++          pco_instr_get_mcu_cache_mode_ld(smp) ==
++             PCO_MCU_CACHE_MODE_LD_NORMAL &&
++          !pco_instr_get_proj(smp) && !pco_instr_get_pplod(smp) &&
++          !pco_instr_get_tao(smp) && !pco_instr_get_soo(smp) &&
++          !pco_instr_get_sno(smp) && !pco_instr_get_array(smp) &&
++          !pco_instr_get_integer(smp) && pco_ref_is_null(smp->src[4]) &&
++          itrsmp_reg_ok(smp->src[1], PCO_REG_CLASS_SHARED) &&
++          itrsmp_reg_ok(smp->src[3], PCO_REG_CLASS_SHARED);
++}
++
++/**
++ * \brief Combines the iteration of texture coordinates with the sample using
++ * them.
++ *
++ * \param[in,out] shader PCO shader.
++ * \return True if the pass made progress.
++ */
++bool pco_opt_itrsmp(pco_shader *shader)
++{
++   bool progress = false;
++
++   if (PCO_DEBUG(NO_ITRSMP))
++      return false;
++
++   pco_foreach_func_in_shader (func, shader) {
++      pco_instr **writes =
++         rzalloc_array_size(NULL, sizeof(*writes), func->next_ssa);
++      unsigned *uses = rzalloc_array_size(writes, sizeof(*uses), func->next_ssa);
++
++      pco_foreach_instr_in_func (instr, func) {
++         pco_foreach_instr_dest_ssa (pdest, instr) {
++            writes[pdest->val] = instr;
++         }
++         pco_foreach_instr_src_ssa (psrc, instr) {
++            ++uses[psrc->val];
++         }
++      }
++
++      pco_foreach_instr_in_func_safe (smp, func) {
++         if (smp->op != PCO_OP_SMP || !pco_ref_is_ssa(smp->src[2]) ||
++             uses[smp->src[2].val] != 1 || !smp_can_iterate(smp))
++            continue;
++
++         pco_instr *itr = writes[smp->src[2].val];
++
++         /* The coordinates may just be copied. */
++         pco_instr *copy = NULL;
++         if (itr && itr->op == PCO_OP_VEC && itr->num_srcs == 1 &&
++             pco_ref_is_ssa(itr->src[0]) &&
++             !pco_ref_has_mods_set(itr->src[0]) &&
++             uses[itr->src[0].val] == 1) {
++            copy = itr;
++            itr = writes[itr->src[0].val];
++         }
++
++         if (!itr || (itr->op != PCO_OP_DITR && itr->op != PCO_OP_DITRP) ||
++             itr->parent_block != smp->parent_block)
++            continue;
++
++         bool persp = itr->op == PCO_OP_DITRP;
++         unsigned coords = pco_ref_get_imm(itr->src[2 + persp]);
++         unsigned dim_coords = pco_instr_get_dim(smp) == PCO_DIM_1D   ? 1
++                               : pco_instr_get_dim(smp) == PCO_DIM_2D ? 2
++                                                                      : 3;
++
++         if (coords != dim_coords ||
++             coords != pco_ref_get_chans(smp->src[2]) ||
++             pco_instr_get_itr_mode(itr) != PCO_ITR_MODE_PIXEL ||
++             pco_instr_get_sat(itr) || pco_instr_get_f16(itr) ||
++             pco_instr_get_exec_cnd(itr) != pco_instr_get_exec_cnd(smp) ||
++             !itrsmp_reg_ok(itr->src[1], PCO_REG_CLASS_COEFF) ||
++             (persp && !itrsmp_reg_ok(itr->src[2], PCO_REG_CLASS_COEFF)))
++            continue;
++
++         pco_instr *instr = pco_instr_create(func, 1, 5 + persp);
++         instr->op = persp ? PCO_OP_ITRSMPP : PCO_OP_ITRSMP;
++         instr->dest[0] = smp->dest[0];
++
++         unsigned s = 0;
++         instr->src[s++] = smp->src[0];
++         instr->src[s++] = itr->src[1];
++         if (persp)
++            instr->src[s++] = itr->src[2];
++         instr->src[s++] = smp->src[1];
++         instr->src[s++] = smp->src[3];
++         instr->src[s++] = smp->src[5];
++
++         pco_instr_set_exec_cnd(instr, pco_instr_get_exec_cnd(smp));
++         pco_instr_set_dim(instr, pco_instr_get_dim(smp));
++         pco_instr_set_fcnorm(instr, pco_instr_get_fcnorm(smp));
++         pco_instr_set_nncoords(instr, pco_instr_get_nncoords(smp));
++         pco_instr_set_f16(instr, pco_instr_get_f16(smp));
++
++         pco_builder b = pco_builder_create(func, pco_cursor_before_instr(smp));
++         pco_builder_insert_instr(&b, instr);
++
++         pco_instr_delete(smp);
++         if (copy)
++            pco_instr_delete(copy);
++         pco_instr_delete(itr);
++         progress = true;
++      }
++
++      ralloc_free(writes);
++   }
++
++   return progress;
++}
++
+ /**
+  * \brief Checks whether an instruction has side-effects.
+  *
+diff --git a/src/imagination/pco/pco_schedule.c b/src/imagination/pco/pco_schedule.c
+index 2577096e96a8..c48a7a74307e 100644
+--- a/src/imagination/pco/pco_schedule.c
++++ b/src/imagination/pco/pco_schedule.c
+@@ -33,6 +33,13 @@ bool pco_schedule(pco_shader *shader)
+          if (instr->op == PCO_OP_WDF || instr->op == PCO_OP_IDF)
+             continue;
+ 
++         /* These can wait for their data themselves. */
++         if (instr->op == PCO_OP_ITRSMP || instr->op == PCO_OP_ITRSMPP) {
++            pco_instr_set_sched(instr, PCO_SCHED_WDF);
++            progress = true;
++            continue;
++         }
++
+          pco_foreach_instr_src (psrc, instr) {
+             if (!pco_ref_is_drc(*psrc))
+                continue;
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index 82bfa4742954..7441b543ea92 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -2103,7 +2103,9 @@ static pco_instr *lower_smp(trans_ctx *tctx,
+       break;
+ 
+    case nir_intrinsic_smp_pco:
+-      /* Destination and chans should be correct. */
++      /* Destination and chans should be correct, unless they're F16 pairs. */
++      if (smp_flags.f16)
++         chans *= 2;
+       break;
+ 
+    case nir_intrinsic_smp_write_pco:
+@@ -2212,6 +2214,7 @@ static pco_instr *lower_smp(trans_ctx *tctx,
+    pco_instr_set_sb_mode(smp, sb_mode);
+    pco_instr_set_array(smp, smp_flags.array);
+    pco_instr_set_integer(smp, smp_flags.integer);
++   pco_instr_set_f16(smp, smp_flags.f16);
+ 
+    if (smp_flags.wrt)
+       pco_instr_set_mcu_cache_mode_st(smp, get_st_cache_mode(intr, tctx));
+diff --git a/src/imagination/pco/pco_validate.c b/src/imagination/pco/pco_validate.c
+index 4ec56f04e2db..c24032924770 100644
+--- a/src/imagination/pco/pco_validate.c
++++ b/src/imagination/pco/pco_validate.c
+@@ -344,6 +344,12 @@ static inline bool ref_is_in_map(pco_ref ref, enum pco_ref_map ref_maps)
+             return true;
+          break;
+ 
++      case PCO_REF_MAP_SHARED:
++         if ((pco_ref_is_reg(ref) || pco_ref_is_idx_reg(ref)) &&
++             pco_ref_get_reg_class(ref) == PCO_REG_CLASS_SHARED)
++            return true;
++         break;
++
+       default:
+          UNREACHABLE("");
+       }
