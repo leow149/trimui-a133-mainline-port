@@ -2,6 +2,8 @@
  * AR100 test: while Linux sits in s2idle, put the DRAM into self-refresh, stop its clocks and PLL, wait, and bring
  * it back with a full controller and PHY setup (the U-Boot driver, included below) without losing its contents.
  *
+ * With -DPRODUCTION it is the version that TF-A loads: no checksums, no console output, waits for a wakeup without limit.
+ *
  * Parameters (written by run.c): 0x12000 mode (see below), 0x12004 hold in ticks, 0x12008 result. Log from 0x12100.
  */
 #include "dram_sun50i_a133.c"
@@ -61,6 +63,9 @@ static void dram_sleep(void)
 /* Linux stops its watchdog while suspended, so arm it here. n: 0x8 = 10 s, 0xb = 16 s. Linux takes over on resume. */
 static void wdog(u32 n)
 {
+#ifdef PRODUCTION
+	return;		/* Linux stopped it, and starts it again */
+#endif
 	writel(1, 0x030090b4);
 	writel(n << 4 | 1, 0x030090b8);
 	writel(0xa57 << 1 | 1, 0x030090b0);
@@ -604,8 +609,10 @@ int main(void)
 		}
 	log_(2, cpus());
 	for (i = 0; i < 0x5b0 / 4; i++) REGS[i] = readl(&r[i]);
+#ifndef PRODUCTION
 	for (i = 0; i < 32; i++) sums[i] = dram_sum(i);
 	for (i = 0; i < 32; i++) if (sums[i] != dram_sum(i)) log_(0x5a000000 | i, sums[i]);
+#endif
 	log_(3, 0);
 	wdog(0x8);
 	gicd_ctlr = readl(GICD);
@@ -666,7 +673,7 @@ int main(void)
 	}
 	if (PARAM[0] & MODE_WAKE) {
 		u32 w, t = now();	/* HOLD is the limit here */
-		while (!(w = wake_pending()) && now() - t < PARAM[1]) { udelay(1000); if (!aldo4_off) wdog(0x8); writel(0xa57 << 1 | 1, 0x07020410); }
+		while (!(w = wake_pending()) && (!PARAM[1] || now() - t < PARAM[1])) { udelay(1000); if (!aldo4_off) wdog(0x8); writel(0xa57 << 1 | 1, 0x07020410); }
 		log_(0x3f, w);
 	} else
 		udelay(PARAM[1] / TPUS);
@@ -683,7 +690,9 @@ int main(void)
 		plls_on();
 	if (vsys_is_off) {
 		sys_restore();
+#ifndef PRODUCTION
 		uart_init();
+#endif
 	}
 	if (PARAM[0] & MODE_SYS) {
 		vcpu_up();
@@ -706,18 +715,24 @@ int main(void)
 	log_(0x45, mctl_calibrate_phy(&para, &cfg));
 	nsi_set_master_priority();	/* lost with the MBUS reset; without it the display underruns under GPU load */
 	writel(REGS[0x30 / 4], &CTL->pwrctl);
+#ifndef PRODUCTION
 	for (i = 0; i < 0x5b0 / 4; i++)
 		if (REGS[i] != readl(&r[i]) && bad++ < 20) { log_(0xd1ff0000 | i * 4, REGS[i]); log_(0xd2ff0000 | i * 4, readl(&r[i])); }
+#endif
 	}
 	log_(0x50, bad); log_(0x51, timeouts);
+#ifndef PRODUCTION
 	for (i = 0, bad = 0; i < 32; i++) {
 		u32 a = dram_sum(i), b = dram_sum(i);
 		if (a != sums[i]) { bad++; log_(0x5b000000 | i, a); log_(0x5c000000 | i, b); }
 	}
+#endif
 	log_(0x52, bad);
 	r_wdog(PARAM[0] & MODE_SYS ? 0xb : 0);
 	wdog(0xb);
+#ifndef PRODUCTION
 	dump_log();
+#endif
 	writel(gicd_ctlr, GICD);
 	PARAM[2] = 0x600d600d;
 	if (PARAM[0] & MODE_SYS)
