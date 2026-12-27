@@ -97,6 +97,10 @@ so a running stream stayed on. Found with mode 512 (records registers while Linu
 With the callbacks (`snd_soc_pm_ops`) and the menu running: s2idle 0.62 W (2 runs), mode 159 0.29 W (1 run), playback goes on
 after each sleep. The audio PLL and the codec clock still stay on.
 
+The MBUS reset in `dram_sleep()` also clears the NSI port priorities that U-Boot sets (0x03100000). Without them the
+display underruns under GPU load (random lines in games): 359 and 375 underflows in 7 s, 0 with them (glmark2 texture,
+`tools/tcon_underflow.c`). The firmware now sets them again; anything that resets the MBUS has to.
+
 Wi-Fi came back after every sleep once the `driver_ready` race in xradio was fixed. Without that fix it stayed off once.
 Compare dumps on the laptop: the BusyBox `diff` on the device prints the unified format, `grep '^[<>]'` finds nothing.
 

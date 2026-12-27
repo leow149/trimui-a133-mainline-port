@@ -536,6 +536,7 @@ int main(void)
 	mctl_dfi_init(&para);
 	log_(0x44, readl(&CTL->statr));
 	log_(0x45, mctl_calibrate_phy(&para, &cfg));
+	nsi_set_master_priority();	/* lost with the MBUS reset; without it the display underruns under GPU load */
 	writel(REGS[0x30 / 4], &CTL->pwrctl);
 	for (i = 0; i < 0x5b0 / 4; i++)
 		if (REGS[i] != readl(&r[i]) && bad++ < 20) { log_(0xd1ff0000 | i * 4, REGS[i]); log_(0xd2ff0000 | i * 4, readl(&r[i])); }
