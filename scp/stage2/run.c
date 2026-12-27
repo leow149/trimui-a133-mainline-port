@@ -30,7 +30,8 @@ int main(int c,char**v)
 	put("/sys/class/rtc/rtc0/wakealarm","0");{char w[9];snprintf(w,9,"+%s",c>3?v[3]:"9");put("/sys/class/rtc/rtc0/wakealarm",w);}
 	sync();wd=open("/dev/watchdog0",O_WRONLY);ioctl(wd,WDIOC_SETTIMEOUT,&to);
 	r[0x100]=1;
-	put("/sys/power/state","freeze");
+	/* the USB controller refuses now and then, shortly after boot */
+	for(int i=0;i<4&&put("/sys/power/state","freeze")<0;i++)usleep(700000);
 	ioctl(wd,WDIOC_KEEPALIVE,0);
 	for(int i=0;i<120&&s[0x4802]!=0x600d600d;i++)usleep(100000);
 	r[0x100]=0;

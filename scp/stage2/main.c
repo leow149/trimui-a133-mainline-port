@@ -10,7 +10,7 @@
 #define LOG	((volatile u32 *)0x12100)
 #define REGS	((volatile u32 *)0x12800)	/* controller registers before */
 #define TPUS	24
-enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_WDOG_TEST = 32 };	/* bits; WAKE: until an interrupt, not HOLD */
+enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_WDOG_TEST = 32, MODE_CLK_TEST = 64 };	/* bits; WAKE: until an interrupt, not HOLD */
 
 static u32 now(void) { u32 t; __asm__ volatile("l.mfspr %0, r0, 0x5001" : "=r"(t)); return t; }
 void udelay(unsigned long us) { u32 t = now(); while (now() - t < us * TPUS) ; }
@@ -130,9 +130,28 @@ out:
 	for (t = now(); readl(TWI_CNTR) & BIT(4) && now() - t < 1000 * TPUS; ) ;
 	return r;
 }
-static u32 twi_save[2];
-static void twi_begin(void) { twi_save[0] = readl(TWI_CNTR); twi_save[1] = readl(TWI + 0x14); writel(1, TWI + 0x18); udelay(10); writel(twi_save[1], TWI + 0x14); writel(BIT(6), TWI_CNTR); }
-static void twi_end(void) { writel(twi_save[1], TWI + 0x14); writel(twi_save[0] & ~BIT(3), TWI_CNTR); }
+/* Linux may have stopped the clock of the I2C controller and put it into reset (runtime PM). */
+#define R_TWI_BGR 0x0701019c
+static u32 twi_save[3];
+static void twi_begin(void)
+{
+	twi_save[0] = readl(R_TWI_BGR);
+	writel(twi_save[0] | BIT(0) | BIT(16), R_TWI_BGR);
+	udelay(10);
+	twi_save[1] = readl(TWI_CNTR);
+	twi_save[2] = readl(TWI + 0x14);
+	writel(1, TWI + 0x18);
+	udelay(10);
+	writel(5 << 3 | 1, TWI + 0x14);		/* 24 MHz / 2 / 6 / 10 = 200 kHz */
+	writel(BIT(6), TWI_CNTR);
+	udelay(10);
+}
+static void twi_end(void)
+{
+	writel(twi_save[2], TWI + 0x14);
+	writel(twi_save[1] & ~(BIT(3) | BIT(4) | BIT(5)), TWI_CNTR);
+	writel(twi_save[0], R_TWI_BGR);
+}
 
 /* Change bits of an AXP717 register, read back. */
 static u32 axp_mod(u32 reg, u32 clr, u32 set)
@@ -155,12 +174,56 @@ static void r_wdog(u32 n)
 	writel(0xa57 << 1 | 1, 0x07020410);
 }
 
-/* The AR100 and its I2C on the 24 MHz crystal (0) or the internal oscillator (2), about 16 MHz. */
+/*
+ * The AR100 and its I2C on the 24 MHz crystal (0) or the internal oscillator (2), 13 MHz measured. Linux leaves that one
+ * off, and switching to a clock that doesn't run hangs the AR100.
+ */
+#define DCXO_CTRL 0x07000160
+#define RC16M_EN BIT(0)
 static void ar100_clk(u32 src)
 {
+	if (src == 2) {
+		setbits_le32(DCXO_CTRL, RC16M_EN);
+		udelay(500);
+	}
 	clrsetbits_le32(SUNXI_PRCM_BASE + 0x10, 7 << 24, src << 24);
 	clrsetbits_le32(SUNXI_PRCM_BASE, 7 << 24, src << 24);
 	udelay(10);
+	if (!src)
+		clrbits_le32(DCXO_CTRL, RC16M_EN);
+}
+
+/*
+ * ALDO4 supplies the PLLs, and without it the 24 MHz clock seems to be gone too (the AR100 stopped). So the AR100 runs
+ * from the internal oscillator, and nothing outside the always-on part may be accessed until ALDO4 is back. Only switch it off when the PMIC answers, and when it reads as on. */
+#define AXP_LDO_EN 0x90
+static bool aldo4_off;
+static void aldo4_down(void)
+{
+	u32 v = 0;
+
+	twi_begin();
+	if (axp(false, AXP_LDO_EN, &v) || !(v & BIT(3)) || axp_mod(AXP_LDO_EN, 0, 0)) {
+		log_(0xbad90000, v);
+		return;
+	}
+	writel(0, 0x030090b8);		/* the normal watchdog */
+	ar100_clk(2);
+	aldo4_off = !axp_mod(AXP_LDO_EN, BIT(3), 0);
+	log_(0x90, aldo4_off);
+}
+static void aldo4_up(void)
+{
+	u32 i;
+
+	for (i = 0; i < 20 && axp_mod(AXP_LDO_EN, 0, BIT(3)); i++)
+		udelay(1000);
+	log_(0x91, i);
+	udelay(5000);
+	ar100_clk(0);
+	log_(0x92, 0);
+	wdog(0x8);
+	twi_end();
 }
 
 /* All PLLs but PLL_DDR, and the bus clocks, which run from the 24 MHz crystal meanwhile. */
@@ -214,6 +277,27 @@ int main(void)
 		r_wdog(4);
 		return 0;
 	}
+	if (PARAM[0] == MODE_CLK_TEST) {	/* ticks per RTC second at each clock, Linux keeps running */
+		static const struct { u32 reg, val; } step[] = {
+			{ 0, 0 }, { 0x10, 2 << 24 }, { 0x00, 2 << 24 | 2 }, { 0x00, 2 << 24 }, { 0x00, 0 }, { 0x10, 0 } };
+		r_wdog(0xb);
+		setbits_le32(DCXO_CTRL, RC16M_EN);
+		udelay(500);
+		log_(0x7d000160, readl(0x07000160)); log_(0x7d000000, readl(0x07000000));
+		for (i = 0; i < ARRAY_SIZE(step); i++) {
+			u32 s, t;
+			log_(0xc0000000 | i, 0);
+			if (i) writel(step[i].val, SUNXI_PRCM_BASE + step[i].reg);
+			log_(0xc1000000 | i, readl(SUNXI_PRCM_BASE + step[i].reg));
+			for (s = readl(0x07000014); s == readl(0x07000014); ) ;
+			for (t = now(), s = readl(0x07000014); s == readl(0x07000014); ) ;
+			log_(0xc2000000 | i, now() - t);
+		}
+		clrbits_le32(DCXO_CTRL, RC16M_EN);
+		r_wdog(0);
+		PARAM[2] = 0x600d600d;
+		return 0;
+	}
 	if (PARAM[0] == MODE_WATCH) {
 		/* per 250 ms: bits that were always set, bits that were ever set, number of changes */
 		for (i = 0; i < 56; i++) {
@@ -250,14 +334,18 @@ int main(void)
 	log_(0x30, readl(0x03001010));
 	if (PARAM[0] & MODE_PLL)
 		plls_off();
+	r_wdog(0xb);
+	if ((PARAM[0] & (MODE_ALDO4 | MODE_PLL)) == (MODE_ALDO4 | MODE_PLL))
+		aldo4_down();
 	log_(0x31, gicd_ctlr);
 	if (PARAM[0] & MODE_WAKE) {
 		u32 w, t = now();	/* HOLD is the limit here */
-		while (!(w = wake_pending()) && now() - t < PARAM[1]) { udelay(1000); wdog(0x8); }
+		while (!(w = wake_pending()) && now() - t < PARAM[1]) { udelay(1000); if (!aldo4_off) wdog(0x8); writel(0xa57 << 1 | 1, 0x07020410); }
 		log_(0x3f, w);
-		log_(0x7d200000, readl(GICD + 0x210)); log_(0x7d210000, readl(0x07021010)); log_(0x7d210004, readl(0x07021014));
 	} else
 		udelay(PARAM[1] / TPUS);
+	if ((PARAM[0] & (MODE_ALDO4 | MODE_PLL)) == (MODE_ALDO4 | MODE_PLL))
+		aldo4_up();
 	log_(0x40, 0);
 	if (PARAM[0] & MODE_PLL)
 		plls_on();
@@ -280,6 +368,7 @@ int main(void)
 	}
 	log_(0x52, bad);
 	writel(bad, 0x0700011c);
+	r_wdog(0);
 	wdog(0xb);
 	dump_log();
 	writel(gicd_ctlr, GICD);
