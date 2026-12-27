@@ -59,6 +59,38 @@ suspend run with the console log. If Linux refuses to suspend (`musb_bus_suspend
 a USB-C charger pulls the ID line low, and the USB controller can get stuck in host mode after boot. That also blocks the
 normal standby, so it needs a real fix.
 
+## System suspend with TF-A (2026-12-27)
+
+TF-A branch `a133-2.16-suspend` offers PSCI SYSTEM_SUSPEND, but only for the boot after `dsmark` (mark 0x44534c50 in RTC
+register 0x0700011c, cleared at once), and it refuses the call unless the AR100 firmware has set the ready word in the
+mailbox (SRAM 0x112e00). BL31 flushes the caches and waits in WFI, the AR100 does the rest and starts core 0 from reset.
+Test code: the OS can write the mailbox, which holds register ranges for BL31 to save (not used yet).
+
+| Mode | Off | Result | Power |
+|---|---|---|---|
+| 130 | CPU cluster | 1 of 1 | not measured |
+| 143 | + DRAM, all PLLs, ALDO4 | 1 of 1 | 514 mW |
+| 159 | + vdd-cpu (TCS4838) | 1 of 1 | 505 mW |
+
+RTC wakeup, 128 MB compared, all four cores back.
+
+One-way test (mode 415, ends with a watchdog reset) with more supplies off, one after the other:
+
+| Also off | Power | Saves |
+|---|---|---|
+| DCDC2 (vdd-sys) | 397 mW | 108 mW |
+| BLDO1 (Wi-Fi/BT) | 303 mW | 94 mW |
+| CLDO1 + CLDO4 (panel) | 228 mW | 75 mW |
+| ALDO1, BLDO4, CLDO2, DCDC4 | 228 mW | nothing |
+
+Stock: 180 to 200 mW. HOLD is in 24 MHz ticks, so waits on the 13 MHz oscillator take 1.8 times as long.
+
+Seen once: after a restart Linux hung at 4.6 s with "mv64xxx: I2C bus locked" and core 0 stalled. Cause unknown, 4 of 4
+restarts after a full power-off were good.
+
+Open: restoring the SoC registers after vdd-sys was off, Wi-Fi and panel supplies off in suspend (kernel), loading the
+firmware at boot. (The older notes on this follow.)
+
 Open: telling the AR100 when Linux really suspends (idle cores alone aren't enough: the display reads
 the DRAM), loading this at boot, and vdd-cpu / vdd-sys / PLL supply off. The last one
 loses all SoC registers, so it needs PSCI SYSTEM_SUSPEND in TF-A and drivers that restore their state.

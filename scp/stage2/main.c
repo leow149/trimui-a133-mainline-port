@@ -10,7 +10,7 @@
 #define LOG	((volatile u32 *)0x12100)
 #define REGS	((volatile u32 *)0x12800)	/* controller registers before */
 #define TPUS	24
-enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_VCPU = 16, MODE_WDOG_TEST = 32, MODE_CLK_TEST = 64, MODE_SYS = 128 };	/* bits; WAKE: until an interrupt, not HOLD */
+enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_VCPU = 16, MODE_WDOG_TEST = 32, MODE_CLK_TEST = 64, MODE_SYS = 128, MODE_PROBE = 256 };	/* bits; WAKE: until an interrupt, not HOLD */
 
 static u32 now(void) { u32 t; __asm__ volatile("l.mfspr %0, r0, 0x5001" : "=r"(t)); return t; }
 void udelay(unsigned long us) { u32 t = now(); while (now() - t < us * TPUS) ; }
@@ -457,6 +457,34 @@ int main(void)
 	if ((PARAM[0] & (MODE_ALDO4 | MODE_PLL)) == (MODE_ALDO4 | MODE_PLL))
 		aldo4_down();
 	log_(0x31, gicd_ctlr);
+	if (PARAM[0] & MODE_PROBE) {
+		/*
+		 * One way: turn off supplies one after the other and measure outside, HOLD each. The same ones are off on the
+		 * stock system. Then everything on again and a watchdog reset.
+		 */
+		static const struct { u8 reg, off; } rail[] = {
+			{ 0x80, BIT(1) },			/* DCDC2, vdd-sys */
+			{ 0x90, BIT(4) },			/* BLDO1, Wi-Fi */
+			{ 0x91, BIT(0) | BIT(3) },		/* CLDO1, CLDO4: panel */
+			{ 0x90, BIT(0) | BIT(7) },		/* ALDO1, BLDO4 */
+			{ 0x91, BIT(1) },			/* CLDO2 */
+			{ 0x80, BIT(3) } };			/* DCDC4 */
+		u32 was[3] = { 0, 0, 0 }, t;
+
+		axp(false, 0x80, &was[0]); axp(false, 0x90, &was[1]); axp(false, 0x91, &was[2]);
+		clrbits_le32(SUNXI_PRCM_BASE + 0x260, BIT(0));
+		clrsetbits_le32(SUNXI_PRCM_BASE + 0x254, BIT(1), BIT(0));
+		setbits_le32(SUNXI_PRCM_BASE + 0x250, BIT(2));
+		for (i = 0; i < ARRAY_SIZE(rail); i++) {
+			axp_mod(rail[i].reg, rail[i].off, 0);
+			for (t = now(); now() - t < PARAM[1]; udelay(1000))
+				writel(0xa57 << 1 | 1, 0x07020410);
+		}
+		axp_mod(0x80, 0, was[0]); axp_mod(0x90, 0, was[1]); axp_mod(0x91, 0, was[2]);
+		log_(0x7777, was[0] << 16 | was[1] << 8 | was[2]);
+		r_wdog(1);
+		for (;;) ;
+	}
 	if (PARAM[0] & MODE_WAKE) {
 		u32 w, t = now();	/* HOLD is the limit here */
 		while (!(w = wake_pending()) && now() - t < PARAM[1]) { udelay(1000); if (!aldo4_off) wdog(0x8); writel(0xa57 << 1 | 1, 0x07020410); }
