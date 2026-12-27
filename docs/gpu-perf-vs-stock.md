@@ -132,7 +132,7 @@ jellyfish 1.88x, refract 1.00x). There are no glmark2 numbers from the stock sys
 
 Correctness against the installed driver: 822 blend combinations, 160 pictures (at most 2 of 255
 levels apart), 648 min/max cases with NaN and infinity, and 60 colour/depth pictures with discard on
-small triangles (identical). Not tested yet: menu and games on screen.
+small triangles (identical).
 
 Measuring: the menu keeps drawing and takes a varying share of the GPU, the same driver gave between
 47 and 167 fps in glmark2's texture scene. Always alternate the drivers and compare the best runs.
@@ -169,3 +169,42 @@ How to test the compiler without the handheld, `tools/gpu/driver-tests/`:
 - Real shaders: run the game with `MESA_SPIRV_DUMP_PATH=<dir>` and
   `MESA_SHADER_CACHE_DISABLE=true`, then `pairs.py` and `DIR=<pairs> fz.sh`.
   This found the crash at once, 6000 generated pipelines did not.
+
+## Work per draw, triangle edges, and a GPU hang (27 December 2026)
+
+Two losses showed up in firmware traces of Mario Kart 64's slow scene (one 320x240 job took 27 ms):
+
+- 25-45% of the calculations in GLideN64's fragment shaders only depend on uniforms and were
+  repeated for every pixel. `nir_opt_preamble` now moves them into a small program that runs before
+  the draw and leaves its results in shared registers (`PCO_DEBUG=no_preamble` turns it off).
+  Full-screen rectangle: 4.33 -> 3.20 ms.
+- Pixel and triangle merging was switched off. Pixels along the edge between two triangles were
+  shaded twice; the background is made of strips two pixels high, so that was a third of the work.
+  Merging is on now, except for draws whose shader looks at neighbouring pixels (automatic mip level,
+  dFdx), alpha test, own depth, multisampling, lines and points.
+
+Mario Kart 64: the scene from second 18 to 36 went from 39 to 50 fps, the whole run from 48.9 to 50.0.
+
+Bugs found on the way:
+
+- Upstream: `calc_align_padding()` could make an instruction group longer than its length field
+  allows. It now pads an earlier group.
+- Ours, never installed: shaders that use the driver's built-in library lost their preamble
+  (`nir_remove_non_entrypoints()`), and the GPU then ran the whole pixel program in its place. Need for
+  Speed hung at the start of a race, always in the first frame that used such a shader. An assert in
+  `pco_encode_ir()` catches it on the simulator now. Mario Kart's shaders did not trigger it, PPSSPP's did:
+  always run both sets of recorded shaders.
+- Ours, never installed: the merging flag was only updated on a pipeline change, not when depth or
+  stencil state changed.
+
+Three of the 100 `gluni` pictures differ from the old driver. `gluulp` shows why: the old driver
+flips the same pixels when a uniform changes by the smallest possible step (`fract()` near a whole number).
+
+What limits the games now: Need for Speed's race keeps the GPU 50-60% busy, New Super Mario Bros. 33%.
+Processor time in the race: PSP emulation about 40%, kwin about 17%, the Vulkan driver's thread about 12%.
+kwin has to rotate and draw every PPSSPP and DraStic frame again (3 ms of GPU time each);
+RetroArch rotates its own picture and avoids that.
+
+Tools: `fwcap.sh` + `fwan.py` (who uses the GPU, per job), `fps.py` (frames per second over time; the
+average hides slow scenes), `abr.sh` (a game per driver, counts GPU resets), `profg.sh` (CPU profile),
+`gdbg.sh` (a game under gdb).
