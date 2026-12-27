@@ -94,6 +94,9 @@ With a kernel that turns off the Wi-Fi and panel supplies in suspend (linux-7.4 
 
 The difference is the DAC, its clock and the speaker amplifier (PH6): the sun4i-codec driver had no suspend callbacks,
 so a running stream stayed on. Found with mode 512 (records registers while Linux is suspended, `snapread` prints them).
+With the callbacks (`snd_soc_pm_ops`) and the menu running: s2idle 0.62 W (2 runs), mode 159 0.29 W (1 run), playback goes on
+after each sleep. The audio PLL and the codec clock still stay on.
+
 Wi-Fi came back after every sleep once the `driver_ready` race in xradio was fixed. Without that fix it stayed off once.
 Compare dumps on the laptop: the BusyBox `diff` on the device prints the unified format, `grep '^[<>]'` finds nothing.
 
