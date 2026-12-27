@@ -102,3 +102,42 @@ blur 20 -> 21, shadow 68 -> 77, jellyfish 40 -> 50, refract 13 -> 13 (one run of
 `glcrc`: 50 shaders, pictures byte-identical to the driver without the changes. Leaving out the fence after DITR (three groups
 fewer) changes neither pictures nor times. A blended layer costs about 0.17 ms per ALU group. Next: F16SOP on U8 colours; its
 encoding is unknown, `glbin` collects compiler output for our own shaders on the stock system.
+
+## 2026-12-27: Mesa changes (branch `gpu-perf`, not installed yet)
+
+Cause of the slow texturing: Zink enables `VK_EXT_image_2d_view_of_3d`. PCO checked the
+`image2DViewOf3D` feature where it needed `sampler2DViewOf3D`, so every 2D texture sample was
+compiled as a 3D sample with a per-pixel LOD, which runs at a quarter of the rate. A blended,
+textured full-screen layer went from 3.4 ms to about 0.35 ms (stock: about 0.32 ms).
+
+Other changes, all in the PCO compiler:
+
+- Blending and packing of U8888 and 565 outputs with F16SOP (four components per instruction).
+- Iterating and sampling in one instruction (ITRSMP).
+- Uniforms read directly from shared registers. Source slots 1 and 4 can't address them.
+- `min`/`max`: one instruction for the NaN check, none if an operand is known to be a number.
+- `discard`: no coverage read with a single sample, comparison straight into the predicate.
+
+Results at 720x1280, GPU at 696 MHz:
+
+| | Installed driver | New driver | Stock |
+|---|---|---|---|
+| 128 small shaders, sum | 639 ms | 356-366 ms | 303 ms |
+| Median against stock | 2.1x | about 1.10x | 1x |
+| Shaders with `discard` | not measured separately | 2.6-3.1 ms | 2.3-2.4 ms |
+
+glmark2 off-screen, best of three alternating runs: 1.57x on average over 8 scenes (texture 1.19x,
+phong 1.20x, bump 1.47x, 3x3 blur kernel 3.27x, desktop blur 1.62x, desktop shadow 1.74x,
+jellyfish 1.88x, refract 1.00x). There are no glmark2 numbers from the stock system.
+
+Correctness against the installed driver: 822 blend combinations, 160 pictures (at most 2 of 255
+levels apart), 648 min/max cases with NaN and infinity, and 60 colour/depth pictures with discard on
+small triangles (identical). Not tested yet: menu and games on screen.
+
+Measuring: the menu keeps drawing and takes a varying share of the GPU, the same driver gave between
+47 and 167 fps in glmark2's texture scene. Always alternate the drivers and compare the best runs.
+
+Still open: about 10% on small shaders. Stock needs nearly the same time for every shader that
+only uses uniforms, which suggests that it evaluates them once per draw. Blend modes that multiply the
+source with a destination factor need 1.7x stock's time. Not re-measured since: vertex-heavy scenes,
+glReadPixels (35 ms against 10.7 ms).
