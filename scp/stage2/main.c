@@ -10,7 +10,7 @@
 #define LOG	((volatile u32 *)0x12100)
 #define REGS	((volatile u32 *)0x12800)	/* controller registers before */
 #define TPUS	24
-enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_WDOG_TEST = 32, MODE_CLK_TEST = 64 };	/* bits; WAKE: until an interrupt, not HOLD */
+enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_WDOG_TEST = 32, MODE_CLK_TEST = 64, MODE_SYS = 128 };	/* bits; WAKE: until an interrupt, not HOLD */
 
 static u32 now(void) { u32 t; __asm__ volatile("l.mfspr %0, r0, 0x5001" : "=r"(t)); return t; }
 void udelay(unsigned long us) { u32 t = now(); while (now() - t < us * TPUS) ; }
@@ -262,6 +262,70 @@ static void plls_on(void)
 	udelay(5);
 }
 
+/*
+ * MODE_SYS: full system suspend with our TF-A (branch a133-2.16-suspend). BL31 flushes the caches, writes the command to
+ * the mailbox and waits in WFI. Core 0 starts again from reset, at the entry point that BL31 left in the mailbox.
+ */
+#define MBOX ((volatile u32 *)0x12e00)
+#define CPUCFG 0x09010000
+#define R_CPUCFG 0x07000400
+#define CORE_REG(n) (CPUCFG + 0x60 + 4 * (n))
+#define CORE_PWR(n) (R_CPUCFG + 0x70 + 4 * (n))
+static void cluster_off(void)
+{
+	u32 i, t = now();
+
+	setbits_le32(CPUCFG + 0x14, BIT(0));		/* no more snoops, then the L2 cache goes idle */
+	while (!(readl(CPUCFG + 0x80) & BIT(0)) && now() - t < 20000 * TPUS)
+		;
+	log_(0xa0, readl(CPUCFG + 0x80));
+	for (i = 0; i < 4; i++)
+		clrbits_le32(CORE_REG(i), BIT(8) | 7);	/* debug, resets */
+	writel(0, CPUCFG);
+	writel(0, R_CPUCFG + 0x40);
+	for (i = 0; i < 4; i++)
+		clrbits_le32(CORE_PWR(i), BIT(0));
+	writel(0, R_CPUCFG + 0xa0);
+	udelay(1000);
+	setbits_le32(CORE_PWR(0), BIT(1));		/* output clamp */
+	writel(0xff, R_CPUCFG + 0x50);			/* power switch */
+	log_(0xa1, 0);
+}
+static void cluster_on(u32 entry)
+{
+	static const u8 steps[] = { 0xfe, 0xf8, 0xe0, 0x80, 0x00 };
+	u32 i;
+
+	for (i = 0; i < ARRAY_SIZE(steps); i++) {
+		writel(steps[i], R_CPUCFG + 0x50);
+		udelay(20);
+	}
+	clrbits_le32(CORE_PWR(0), BIT(1));
+	writel(1, R_CPUCFG + 0xa0);
+	writel(BIT(16), R_CPUCFG + 0x40);
+	udelay(10);
+	writel(0, CPUCFG);
+	clrbits_le32(CPUCFG + 0x10, BIT(4));		/* clear the caches on reset */
+	for (i = 0; i < 4; i++)
+		clrbits_le32(CORE_REG(i), BIT(4) | 7);
+	clrbits_le32(CPUCFG + 0x14, BIT(0));
+	udelay(10);
+	writel(0x13000100, CPUCFG);
+	for (i = 0; i < 4; i++)
+		setbits_le32(CORE_REG(i), 0x106);
+	writel(entry, 0x08100040);
+	writel(0, 0x08100044);
+	setbits_le32(0x08100020, BIT(0));		/* AArch64 */
+	log_(0xa2, readl(0x08100040));
+}
+static void core0_go(void)
+{
+	log_(0xa3, 0);
+	setbits_le32(CORE_PWR(0), BIT(0));
+	udelay(10);
+	setbits_le32(CORE_REG(0), BIT(0));
+}
+
 static u32 cpus(void) { return readl(0x09010080); }
 
 int main(void)
@@ -309,7 +373,19 @@ int main(void)
 		PARAM[2] = 0x600d600d;
 		return 0;
 	}
-	/* all cores in WFI or off for a whole second */
+	if (PARAM[0] & MODE_SYS) {
+		MBOX[1] = 0;
+		MBOX[3] = 0;
+		MBOX[0] = 0x5c9a11fe;
+		r_wdog(0xb);	/* stays on until run2 is running again */
+		while (MBOX[1] != 0x5c9a50ff || !(readl(CPUCFG + 0x80) & BIT(16)))
+			if (now() - t0 > 20000000u * TPUS) { MBOX[0] = 0; log_(0xdead0002, cpus()); r_wdog(0); return 0; }
+			else
+				writel(0xa57 << 1 | 1, 0x07020410);
+		MBOX[0] = 0;
+		udelay(1000);
+		log_(4, MBOX[2]);
+	} else	/* all cores in WFI or off for a whole second */
 	for (last = now(); now() - last < 1000000u * TPUS; )
 		if (cpus() != 0xf0000) {	/* all four off */
 			last = now();
@@ -324,13 +400,16 @@ int main(void)
 	gicd_ctlr = readl(GICD);
 	writel(0, GICD);
 	udelay(1000);
-	if (cpus() != 0xf0000 || wake_pending()) {
+	if (PARAM[0] & MODE_SYS) {
+		cluster_off();
+	} else if (cpus() != 0xf0000 || wake_pending()) {
 		writel(gicd_ctlr, GICD);
 		log_(0xdead0001, wake_pending());
 		return 0;
 	}
 	writel(0, 0x07000118);
-	dram_sleep();
+	if (PARAM[0] & MODE_DRAM)
+		dram_sleep();
 	log_(0x30, readl(0x03001010));
 	if (PARAM[0] & MODE_PLL)
 		plls_off();
@@ -349,6 +428,9 @@ int main(void)
 	log_(0x40, 0);
 	if (PARAM[0] & MODE_PLL)
 		plls_on();
+	if (PARAM[0] & MODE_SYS)
+		cluster_on(MBOX[2]);
+	if (PARAM[0] & MODE_DRAM) {
 	mctl_clk_init(para.clk);
 	log_(0x41, 0);	/* the controller is still locked, reading it hangs the bus */
 	mctl_com_init(&para, &cfg);
@@ -361,17 +443,19 @@ int main(void)
 	writel(REGS[0x30 / 4], &CTL->pwrctl);
 	for (i = 0; i < 0x5b0 / 4; i++)
 		if (REGS[i] != readl(&r[i]) && bad++ < 20) { log_(0xd1ff0000 | i * 4, REGS[i]); log_(0xd2ff0000 | i * 4, readl(&r[i])); }
+	}
 	log_(0x50, bad); log_(0x51, timeouts);
 	for (i = 0, bad = 0; i < 32; i++) {
 		u32 a = dram_sum(i), b = dram_sum(i);
 		if (a != sums[i]) { bad++; log_(0x5b000000 | i, a); log_(0x5c000000 | i, b); }
 	}
 	log_(0x52, bad);
-	writel(bad, 0x0700011c);
-	r_wdog(0);
+	r_wdog(PARAM[0] & MODE_SYS ? 0xb : 0);
 	wdog(0xb);
 	dump_log();
 	writel(gicd_ctlr, GICD);
 	PARAM[2] = 0x600d600d;
+	if (PARAM[0] & MODE_SYS)
+		core0_go();
 	return 0;
 }

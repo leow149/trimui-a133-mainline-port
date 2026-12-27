@@ -15,7 +15,7 @@ static int put(const char*p,const char*s){int f=open(p,O_WRONLY);int r=write(f,s
 int main(int c,char**v)
 {
 	int mode=atoi(v[1]),ms=atoi(v[2]),f=open("/dev/mem",O_RDWR|O_SYNC),wd,to=16,bad=0;
-	volatile uint32_t*s=mmap(0,0x14000,3,MAP_SHARED,f,0x100000),*r=mmap(0,0x1000,3,MAP_SHARED,f,0x7000000);
+	volatile uint32_t*s=mmap(0,0x14000,3,MAP_SHARED,f,0x100000),*r=mmap(0,0x21000,3,MAP_SHARED,f,0x7000000);
 	uint32_t*b=mmap(0,SZ,3,MAP_PRIVATE|MAP_ANONYMOUS|MAP_POPULATE,-1,0),x=0x12345678;
 	if((void*)s==MAP_FAILED||(void*)r==MAP_FAILED||b==MAP_FAILED){perror("mmap");return 1;}
 	mlockall(MCL_CURRENT);
@@ -31,8 +31,12 @@ int main(int c,char**v)
 	sync();wd=open("/dev/watchdog0",O_WRONLY);ioctl(wd,WDIOC_SETTIMEOUT,&to);
 	r[0x100]=1;
 	/* the USB controller refuses now and then, shortly after boot */
-	for(int i=0;i<4&&put("/sys/power/state","freeze")<0;i++)usleep(700000);
+	int sys=atoi(v[1])&128;	/* with our TF-A, after a restart with the mark in RTC 0x0700011c */
+	if(sys)put("/sys/power/mem_sleep","deep");
+	for(int i=0;i<4&&put("/sys/power/state",sys?"mem":"freeze")<0;i++)usleep(700000);
 	ioctl(wd,WDIOC_KEEPALIVE,0);
+	if(sys)r[0x20418/4]=0x16aa0000;	/* watchdog off */
+	if(sys)put("/sys/power/mem_sleep","s2idle");
 	for(int i=0;i<120&&s[0x4802]!=0x600d600d;i++)usleep(100000);
 	r[0x100]=0;
 	bad=0;x=0x12345678;for(unsigned i=0;i<SZ/4;i++)bad+=b[i]!=NEXT(x);
