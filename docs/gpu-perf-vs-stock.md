@@ -208,3 +208,25 @@ RetroArch rotates its own picture and avoids that.
 Tools: `fwcap.sh` + `fwan.py` (who uses the GPU, per job), `fps.py` (frames per second over time; the
 average hides slow scenes), `abr.sh` (a game per driver, counts GPU resets), `profg.sh` (CPU profile),
 `gdbg.sh` (a game under gdb).
+
+## Shader cache (27 December 2026)
+
+The driver ignored `VkPipelineCache` and Mesa's disk cache, so every pipeline was compiled again at each start.
+Super Mario 64 needs 25 pipelines, 2.3 s of CPU time in total. The driver now stores the finished machine code of a
+graphics pipeline with its `pco_data`.
+
+- The key covers the SPIR-V, the shader data after the state is applied, the render targets, the subpass and the
+  pipeline layout. Names in the SPIR-V are left out: Zink emits other names once its own cache is filled.
+- Transform feedback, statistics capture and `PCO_DEBUG` bypass the cache.
+- Check: a debug build compiled again on every hit and compared the result byte by byte, no difference in the
+  simulator (recorded game shaders and generated ones) or on the device. Damaged cache files are compiled again.
+
+| From the second start on | Before | With all of the changes |
+|---|---|---|
+| Mario Kart 64, average | 47.5 fps | 50.5 fps |
+| Mario Kart 64, slowest 1 % | 17 fps | 29 fps |
+| Mario Kart 64, longest pause | 186-203 ms | 34-51 ms |
+| Super Mario 64, slowest 1 % | 21-22 fps | 29-30 fps |
+| Super Mario 64, longest pause | 203 ms | 34-51 ms |
+
+The first start of a game after a driver update still stutters, Zink's cache is empty then as well (pauses above 1 s).
