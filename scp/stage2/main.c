@@ -66,6 +66,20 @@ static void wdog(u32 n)
 	writel(0xa57 << 1 | 1, 0x030090b0);
 }
 
+/* The Linux console UART. Its clock may be gated while suspended. */
+static void putch(char c) { u32 t = now(); while (!(readl(0x05000014) & BIT(5)) && now() - t < 2000 * TPUS) ; writel(c, 0x05000000); }
+static void puthex(u32 v) { for (int i = 28; i >= 0; i -= 4) putch("0123456789abcdef"[v >> i & 15]); putch(' '); }
+static void dump_log(void)
+{
+	setbits_le32(0x0300190c, BIT(16)); setbits_le32(0x0300190c, BIT(0));
+	putch('\n');
+	for (unsigned int i = 0; i < pos; i += 3) { putch('S'); puthex(LOG[i]); puthex(LOG[i + 1]); puthex(LOG[i + 2]); putch('\r'); putch('\n'); }
+}
+
+/* checksums of 64 KB every 32 MB, directly after each other they must not change while all cores are off */
+static u32 sums[32];
+static u32 dram_sum(unsigned int n) { u32 s = 0, *p = (u32 *)(0x40000000 + n * 0x2000000); for (u32 i = 0; i < 0x4000; i++) s = (s << 1 | s >> 31) + readl(&p[i]); return s; }
+
 static u32 cpus(void) { return readl(0x09010080); }
 
 int main(void)
@@ -95,6 +109,9 @@ int main(void)
 		}
 	log_(2, cpus());
 	for (i = 0; i < 0x5b0 / 4; i++) REGS[i] = readl(&r[i]);
+	for (i = 0; i < 32; i++) sums[i] = dram_sum(i);
+	for (i = 0; i < 32; i++) if (sums[i] != dram_sum(i)) log_(0x5a000000 | i, sums[i]);
+	log_(3, 0);
 	wdog(0x8);
 	writel(0, 0x07000118);
 	dram_sleep();
@@ -102,7 +119,7 @@ int main(void)
 	udelay(PARAM[1] / TPUS);
 	log_(0x40, 0);
 	mctl_clk_init(para.clk);
-	log_(0x41, readl(&CTL->statr));
+	log_(0x41, 0);	/* the controller is still locked, reading it hangs the bus */
 	mctl_com_init(&para, &cfg);
 	log_(0x42, readl(&CTL->statr));
 	mctl_phy_init(&para, &cfg);
@@ -114,7 +131,14 @@ int main(void)
 	for (i = 0; i < 0x5b0 / 4; i++)
 		if (REGS[i] != readl(&r[i]) && bad++ < 20) { log_(0xd1ff0000 | i * 4, REGS[i]); log_(0xd2ff0000 | i * 4, readl(&r[i])); }
 	log_(0x50, bad); log_(0x51, timeouts);
+	for (i = 0, bad = 0; i < 32; i++) {
+		u32 a = dram_sum(i), b = dram_sum(i);
+		if (a != sums[i]) { bad++; log_(0x5b000000 | i, a); log_(0x5c000000 | i, b); }
+	}
+	log_(0x52, bad);
+	writel(bad, 0x0700011c);
 	wdog(0xb);
+	dump_log();
 	PARAM[2] = 0x600d600d;
 	return 0;
 }
