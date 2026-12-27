@@ -38,5 +38,13 @@ Lessons:
 - Linux stops its watchdog while suspended, the AR100 has to arm it.
 - Non-secure code reads some PRCM registers as 0, the AR100 sees the real values.
 
-Open: wakeup by interrupts instead of a fixed time, the other PLLs, and vdd-cpu / vdd-sys / PLL supply off. The last one
+Later the same day, mode bits 2 (wait for a wakeup) and 4 (all PLLs off, buses on the 24 MHz crystal):
+- wakeup by the RTC alarm: 5 of 5 (1 x mode 3, 4 x mode 7), DRAM usable about 7 ms after the alarm. The PMIC interrupt is
+  watched too, but not tested yet. HOLD_MS is the time limit then.
+- power with everything off: **561 mW** (648 with only the DRAM part off).
+- The GIC distributor is off meanwhile, so that no core starts. It shows nothing as pending in that state, so the AR100
+  looks at the RTC and NMI registers directly. A loop that waits forever and feeds the watchdog needs a time limit.
+
+Open: the power button, telling the AR100 when Linux really suspends (idle cores alone aren't enough: the display reads
+the DRAM), loading this at boot, and vdd-cpu / vdd-sys / PLL supply off. The last one
 loses all SoC registers, so it needs PSCI SYSTEM_SUSPEND in TF-A and drivers that restore their state.
