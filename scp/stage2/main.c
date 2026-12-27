@@ -10,7 +10,7 @@
 #define LOG	((volatile u32 *)0x12100)
 #define REGS	((volatile u32 *)0x12800)	/* controller registers before */
 #define TPUS	24
-enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4 };	/* bits; WAKE: until an interrupt, not HOLD */
+enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_WDOG_TEST = 32 };	/* bits; WAKE: until an interrupt, not HOLD */
 
 static u32 now(void) { u32 t; __asm__ volatile("l.mfspr %0, r0, 0x5001" : "=r"(t)); return t; }
 void udelay(unsigned long us) { u32 t = now(); while (now() - t < us * TPUS) ; }
@@ -91,6 +91,78 @@ static u32 wake_pending(void)
 	return (readl(0x07000030) & readl(0x0700002c) & 1) | (readl(0x07010328) & readl(0x07010324) & 1) << 1;
 }
 
+/*
+ * R_I2C to the AXP717, polled. The registers that Linux uses are put back. Returns 0 or the state where it failed.
+ */
+#define TWI SUNXI_R_TWI
+#define SUNXI_R_TWI 0x07081400
+#define TWI_CNTR (TWI + 0x0c)
+#define TWI_STAT (TWI + 0x10)
+static u32 twi_step(u32 cntr, u32 want)
+{
+	u32 t = now(), st;
+
+	writel(cntr | BIT(6) | BIT(3), TWI_CNTR);
+	while (!(readl(TWI_CNTR) & BIT(3)))
+		if (now() - t > 5000 * TPUS)
+			return 0xff;
+	st = readl(TWI_STAT);
+	return st == want ? 0 : st | 0x100;
+}
+static u32 twi_byte(u32 v, u32 want) { writel(v, TWI + 8); return twi_step(0, want); }
+static u32 axp(bool wr, u32 reg, u32 *val)
+{
+	u32 r, t;
+
+	if ((r = twi_step(BIT(5), 0x08))) goto out;
+	if ((r = twi_byte(0x34 << 1, 0x18))) goto out;
+	if ((r = twi_byte(reg, 0x28))) goto out;
+	if (wr) {
+		r = twi_byte(*val, 0x28);
+	} else {
+		if ((r = twi_step(BIT(5), 0x10))) goto out;
+		if ((r = twi_byte(0x34 << 1 | 1, 0x40))) goto out;
+		if ((r = twi_step(0, 0x58))) goto out;
+		*val = readl(TWI + 8);
+	}
+out:
+	writel(BIT(6) | BIT(4) | BIT(3), TWI_CNTR);
+	for (t = now(); readl(TWI_CNTR) & BIT(4) && now() - t < 1000 * TPUS; ) ;
+	return r;
+}
+static u32 twi_save[2];
+static void twi_begin(void) { twi_save[0] = readl(TWI_CNTR); twi_save[1] = readl(TWI + 0x14); writel(1, TWI + 0x18); udelay(10); writel(twi_save[1], TWI + 0x14); writel(BIT(6), TWI_CNTR); }
+static void twi_end(void) { writel(twi_save[1], TWI + 0x14); writel(twi_save[0] & ~BIT(3), TWI_CNTR); }
+
+/* Change bits of an AXP717 register, read back. */
+static u32 axp_mod(u32 reg, u32 clr, u32 set)
+{
+	u32 v = 0, r = axp(false, reg, &v), w;
+
+	if (r) { log_(0xbadc0000 | reg, r); return r; }
+	w = (v & ~clr) | set;
+	r = axp(true, reg, &w);
+	if (!r) r = axp(false, reg, &v);
+	log_(0x60000000 | reg << 8 | (v & 0xff), r);
+	return r || v != w;
+}
+
+/* Watchdog in the always-on part; the other one loses its clock and power. Writes need the key in the upper half. */
+static void r_wdog(u32 n)
+{
+	writel(0x16aa0001, 0x07020414);
+	writel(0x16aa0000 | (n ? n << 4 | 1 : 0), 0x07020418);
+	writel(0xa57 << 1 | 1, 0x07020410);
+}
+
+/* The AR100 and its I2C on the 24 MHz crystal (0) or the internal oscillator (2), about 16 MHz. */
+static void ar100_clk(u32 src)
+{
+	clrsetbits_le32(SUNXI_PRCM_BASE + 0x10, 7 << 24, src << 24);
+	clrsetbits_le32(SUNXI_PRCM_BASE, 7 << 24, src << 24);
+	udelay(10);
+}
+
 /* All PLLs but PLL_DDR, and the bus clocks, which run from the 24 MHz crystal meanwhile. */
 static const u16 plls[] = { 0x000, 0x020, 0x028, 0x030, 0x040, 0x048, 0x050, 0x058, 0x068, 0x078 };
 static const u16 buses[] = { 0x500, 0x510, 0x51c, 0x520, 0x524 };
@@ -137,6 +209,11 @@ int main(void)
 	u32 t0 = now(), last = 0, i, bad = 0, *r = (u32 *)SUNXI_DRAM_CTL0_BASE;
 
 	for (i = 0; i < ARRAY_SIZE(watch); i++) log_(watch[i], readl(watch[i]));
+	if (PARAM[0] == MODE_WDOG_TEST) {
+		log_(0x7d020400, readl(0x07020400)); log_(0x7d020414, readl(0x07020414)); log_(0x7d020418, readl(0x07020418));
+		r_wdog(4);
+		return 0;
+	}
 	if (PARAM[0] == MODE_WATCH) {
 		/* per 250 ms: bits that were always set, bits that were ever set, number of changes */
 		for (i = 0; i < 56; i++) {
