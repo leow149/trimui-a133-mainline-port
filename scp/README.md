@@ -104,6 +104,19 @@ display underruns under GPU load (random lines in games): 359 and 375 underflows
 Wi-Fi came back after every sleep once the `driver_ready` race in xradio was fixed. Without that fix it stayed off once.
 Compare dumps on the laptop: the BusyBox `diff` on the device prints the unified format, `grep '^[<>]'` finds nothing.
 
+### vdd-sys off (mode 1024, so 1183 for everything)
+
+**0.225 W**, menu running, charger off (stock 0.18 to 0.20 W). DCDC2 is off, with the PRCM isolation in the order of the
+stock firmware. The AR100 saves the CCU and the registers of 27 blocks to SRAM (`blocks[]` in main.c) and writes them back
+before core 0 starts, because most Linux drivers don't. No changes to TF-A or the kernel were needed. Blocks in reset are
+left out. 13 runs, all came back with 128 MB unchanged. Needed on the way:
+
+- PLL_COM (0x060) was missing in the PLL list: the display engine runs from it, no vblanks without it.
+- `mctl_clk_init()` leaves the MBUS clock (0x540) at 24 MHz: 26 fps and underflows. Put back after it, with 0x804.
+- glmark2 texture (7 s) after a fresh boot 59 and 67 fps, after a sleep 63 and 61; no underflows beyond 1 at the start.
+
+What still differs when written back are status and data registers (THS data, FIFO status, PWM ready bits).
+
 Seen once: after a restart Linux hung at 4.6 s with "mv64xxx: I2C bus locked" and core 0 stalled. Cause unknown, 4 of 4
 restarts after a full power-off were good.
 

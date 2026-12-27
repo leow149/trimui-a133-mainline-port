@@ -7,6 +7,6 @@ SECTIONS {
 	__bss_start = .;
 	.bss : { *(.bss*) *(.sbss*) *(COMMON) . = ALIGN(4); }
 	__bss_end = .;
-	ASSERT(. < 0x12000, "too big")
+	ASSERT(. < 0xc000, "too big")
 	/DISCARD/ : { *(.comment) *(.eh_frame*) *(.note*) }
 }

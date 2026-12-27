@@ -10,7 +10,7 @@
 #define LOG	((volatile u32 *)0x12100)
 #define REGS	((volatile u32 *)0x12800)	/* controller registers before */
 #define TPUS	24
-enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_VCPU = 16, MODE_WDOG_TEST = 32, MODE_CLK_TEST = 64, MODE_SYS = 128, MODE_PROBE = 256, MODE_SNAP = 512 };	/* bits; WAKE: until an interrupt, not HOLD */
+enum { MODE_WATCH, MODE_DRAM = 1, MODE_WAKE = 2, MODE_PLL = 4, MODE_ALDO4 = 8, MODE_VCPU = 16, MODE_WDOG_TEST = 32, MODE_CLK_TEST = 64, MODE_SYS = 128, MODE_PROBE = 256, MODE_SNAP = 512, MODE_VSYS = 1024 };	/* bits; WAKE: until an interrupt, not HOLD */
 
 static u32 now(void) { u32 t; __asm__ volatile("l.mfspr %0, r0, 0x5001" : "=r"(t)); return t; }
 void udelay(unsigned long us) { u32 t = now(); while (now() - t < us * TPUS) ; }
@@ -271,7 +271,7 @@ static void aldo4_up(void)
 }
 
 /* All PLLs but PLL_DDR, and the bus clocks, which run from the 24 MHz crystal meanwhile. */
-static const u16 plls[] = { 0x000, 0x020, 0x028, 0x030, 0x040, 0x048, 0x050, 0x058, 0x068, 0x078 };
+static const u16 plls[] = { 0x000, 0x020, 0x028, 0x030, 0x040, 0x048, 0x050, 0x058, 0x060, 0x068, 0x078 };
 static const u16 buses[] = { 0x500, 0x510, 0x51c, 0x520, 0x524 };
 static u32 pll_save[ARRAY_SIZE(plls)], bus_save[ARRAY_SIZE(buses)];
 static void plls_off(void)
@@ -390,6 +390,155 @@ static void snap(void)
 	*o = 0x51a951a9;
 }
 
+/*
+ * MODE_VSYS: also turn off DCDC2, vdd-sys. Everything outside of the always-on part (RTC, PRCM, R_ devices, SRAM A2)
+ * loses its registers then, and most Linux drivers don't restore them. So save them here, and write them back before
+ * core 0 starts. Blocks that are in reset are left out, their drivers set them up on resume. The DRAM controller, the
+ * NSI and the CPU cluster are set up from scratch.
+ */
+static const struct { u32 addr; u16 size, bgr; } blocks[] = {
+	{ 0x03000000, 0x200, 0 },	/* SYS_CFG */
+	{ 0x0300b000, 0x400, 0 },	/* PIO */
+	{ 0x03009000, 0x0c0, 0 },	/* timers, watchdog */
+	{ 0x03002000, 0x030, 0x70c },	/* DMA, common part */
+	{ 0x030f0000, 0x0a0, 0x7bc },	/* IOMMU */
+	{ 0x0300a000, 0x200, 0x7ac },	/* PWM */
+	{ 0x05070400, 0x100, 0x9fc },	/* THS */
+	{ 0x05070800, 0x010, 0xa9c },	/* LRADC */
+	{ 0x05096000, 0x340, 0xa5c },	/* codec */
+	{ 0x06000000, 0x040, 0x60c },	/* DE clocks */
+	{ 0x06100000, 0x010, 0x60c },	/* mixer: global, blender, layers */
+	{ 0x06101000, 0x100, 0x60c },
+	{ 0x06102000, 0x100, 0x60c },
+	{ 0x06103000, 0x090, 0x60c },
+	{ 0x06104000, 0x090, 0x60c },
+	{ 0x06510000, 0x040, 0xabc },	/* DPSS_TOP */
+	{ 0x06504000, 0x200, 0xb4c },	/* DSI, D-PHY */
+	{ 0x06505000, 0x120, 0xb4c },
+	{ 0x06511000, 0x200, 0xb7c },	/* TCON */
+	{ 0x05100400, 0x040, 0xa8c },	/* USB PHYs */
+	{ 0x05101800, 0x020, 0xa8c },
+	{ 0x05200800, 0x020, 0xa8c },
+	{ 0x03021004, 0x004, 0 },	/* GIC distributor, without the enable register */
+	{ 0x03021080, 0x020, 0 }, { 0x03021100, 0x020, 0 }, { 0x03021400, 0x100, 0 }, { 0x03021800, 0x100, 0 },
+	{ 0x03021c00, 0x040, 0 },
+};
+#define SYS_SAVE	((volatile u32 *)0xc000)	/* up to 0x11fff */
+#define SYS_SAVE_END	((volatile u32 *)0x12000)
+static bool vsys_saved, vsys_is_off;
+static u32 ccu_save[0xd00 / 4], blocks_used;
+
+static bool ccu_later(u32 off)	/* PLLs, bus clocks, and what the DRAM setup does */
+{
+	unsigned int i;
+
+	if (off < 0x100 || (off >= 0x800 && off <= 0x80c) || off == 0x540)
+		return true;
+	for (i = 0; i < ARRAY_SIZE(buses); i++)
+		if (off == buses[i])
+			return true;
+	return false;
+}
+/* while the PLLs are still on */
+static void sys_save(void)
+{
+	volatile u32 *o = SYS_SAVE;
+	unsigned int i, j;
+
+	for (i = 0; i < ARRAY_SIZE(ccu_save); i++)
+		ccu_save[i] = readl(SUNXI_CCM_BASE + 4 * i);
+	for (i = 0; i < ARRAY_SIZE(blocks); i++) {
+		u32 bgr = blocks[i].bgr;
+
+		/* the IOMMU has no reset bit */
+		if (bgr && !(ccu_save[bgr / 4] & (bgr == 0x7bc ? 1 : 0xffff0000)))
+			continue;
+		if (o + blocks[i].size / 4 > SYS_SAVE_END) {
+			log_(0xbad50000 | i, (u32)o);
+			return;
+		}
+		if (bgr)	/* gates on, to be able to read it */
+			writel(ccu_save[bgr / 4] | ccu_save[bgr / 4] >> 16, SUNXI_CCM_BASE + bgr);
+		udelay(2);
+		writel(blocks[i].addr, 0x07000118);
+		for (j = 0; j < blocks[i].size; j += 4)
+			*o++ = readl(blocks[i].addr + j);
+		if (bgr)
+			writel(ccu_save[bgr / 4], SUNXI_CCM_BASE + bgr);
+		blocks_used |= BIT(i);
+	}
+	vsys_saved = true;
+	log_(0xb0, (u32)o); log_(0xb1, blocks_used);
+}
+/* needs plls_on() first */
+static void sys_restore(void)
+{
+	volatile u32 *o = SYS_SAVE;
+	unsigned int i, j, n = 0;
+
+	for (i = 0; i < ARRAY_SIZE(blocks); i++) {
+		u32 bgr = blocks[i].bgr;
+
+		if (!(blocks_used & BIT(i)))
+			continue;
+		if (bgr)
+			writel(ccu_save[bgr / 4] | ccu_save[bgr / 4] >> 16, SUNXI_CCM_BASE + bgr);
+		udelay(5);
+		writel(blocks[i].addr, 0x07000118);
+		for (j = 0; j < blocks[i].size; j += 4)
+			writel(o[j / 4], blocks[i].addr + j);
+		for (j = 0; j < blocks[i].size; j += 4)
+			if (readl(blocks[i].addr + j) != o[j / 4] && n++ < 40) {
+				log_(0xc1000000 | ((blocks[i].addr + j) & 0xffffff), o[j / 4]);
+				log_(0xc2000000 | ((blocks[i].addr + j) & 0xffffff), readl(blocks[i].addr + j));
+			}
+		o += blocks[i].size / 4;
+		if (bgr)
+			writel(ccu_save[bgr / 4], SUNXI_CCM_BASE + bgr);
+	}
+	log_(0xb4, n);
+}
+static void ccu_restore(void)
+{
+	unsigned int i;
+
+	for (i = 0x100 / 4; i < ARRAY_SIZE(ccu_save); i++)
+		if (!ccu_later(4 * i))
+			writel(ccu_save[i], SUNXI_CCM_BASE + 4 * i);
+}
+static void vsys_down(void)
+{
+	clrbits_le32(SUNXI_PRCM_BASE + 0x260, BIT(0));
+	clrsetbits_le32(SUNXI_PRCM_BASE + 0x254, BIT(1), BIT(0));
+	setbits_le32(SUNXI_PRCM_BASE + 0x250, BIT(2));
+	vsys_is_off = !axp_mod(0x80, BIT(1), 0);
+	log_(0xb2, vsys_is_off);
+}
+static void vsys_up(void)
+{
+	unsigned int i;
+
+	for (i = 0; i < 20 && axp_mod(0x80, 0, BIT(1)); i++)
+		udelay(1000);
+	udelay(5000);
+	log_(0xb3, i);
+}
+static void vsys_connect(void)
+{
+	setbits_le32(SUNXI_PRCM_BASE + 0x260, BIT(0));
+	clrsetbits_le32(SUNXI_PRCM_BASE + 0x254, BIT(0), BIT(1));
+	clrbits_le32(SUNXI_PRCM_BASE + 0x250, BIT(2));
+	udelay(100);
+	ccu_restore();
+	log_(0xb5, 0);
+}
+static void uart_init(void)
+{
+	setbits_le32(0x0300190c, BIT(16)); setbits_le32(0x0300190c, BIT(0));
+	udelay(10);
+	writel(0x83, 0x0500000c); writel(13, 0x05000000); writel(0, 0x05000004); writel(3, 0x0500000c); writel(7, 0x05000008);
+}
+
 int main(void)
 {
 	struct dram_config cfg = { .cols = 10, .rows = 15, .banks = 3, .bankgrps = 0, .ranks = 0, .bus_full_width = true };
@@ -473,6 +622,8 @@ int main(void)
 	}
 	if (PARAM[0] & MODE_SNAP)
 		snap();
+	if (PARAM[0] & MODE_VSYS)
+		sys_save();
 	writel(0, 0x07000118);
 	if (PARAM[0] & MODE_DRAM)
 		dram_sleep();
@@ -482,6 +633,8 @@ int main(void)
 	r_wdog(0xb);
 	if ((PARAM[0] & (MODE_ALDO4 | MODE_PLL)) == (MODE_ALDO4 | MODE_PLL))
 		aldo4_down();
+	if (vsys_saved && aldo4_off)
+		vsys_down();
 	log_(0x31, gicd_ctlr);
 	if (PARAM[0] & MODE_PROBE) {
 		/*
@@ -518,16 +671,31 @@ int main(void)
 	} else
 		udelay(PARAM[1] / TPUS);
 	if ((PARAM[0] & (MODE_ALDO4 | MODE_PLL)) == (MODE_ALDO4 | MODE_PLL))
+	{
+		if (vsys_is_off)
+			vsys_up();
 		aldo4_up();
+		if (vsys_is_off)
+			vsys_connect();
+	}
 	log_(0x40, 0);
 	if (PARAM[0] & MODE_PLL)
 		plls_on();
+	if (vsys_is_off) {
+		sys_restore();
+		uart_init();
+	}
 	if (PARAM[0] & MODE_SYS) {
 		vcpu_up();
 		cluster_on(MBOX[2]);
 	}
 	if (PARAM[0] & MODE_DRAM) {
 	mctl_clk_init(para.clk);
+	if (vsys_is_off) {	/* mctl_clk_init() leaves the MBUS clock at 24 MHz */
+		writel(ccu_save[0x540 / 4], SUNXI_CCM_BASE + 0x540);
+		writel(ccu_save[0x804 / 4], SUNXI_CCM_BASE + 0x804);
+		udelay(10);
+	}
 	log_(0x41, 0);	/* the controller is still locked, reading it hangs the bus */
 	mctl_com_init(&para, &cfg);
 	log_(0x42, readl(&CTL->statr));
