@@ -122,9 +122,9 @@ Results at 720x1280, GPU at 696 MHz:
 
 | | Installed driver | New driver | Stock |
 |---|---|---|---|
-| 128 small shaders, sum | 639 ms | 356-366 ms | 303 ms |
-| Median against stock | 2.1x | about 1.10x | 1x |
-| Shaders with `discard` | not measured separately | 2.6-3.1 ms | 2.3-2.4 ms |
+| 128 small shaders, sum | 863-864 ms | 356-371 ms | 303 ms |
+| Median against stock | 2.6x | 1.09-1.17x | 1x |
+| Shaders with `discard` | 5.0-8.3 ms | 2.6-3.3 ms | 2.3-2.4 ms |
 
 glmark2 off-screen, best of three alternating runs: 1.57x on average over 8 scenes (texture 1.19x,
 phong 1.20x, bump 1.47x, 3x3 blur kernel 3.27x, desktop blur 1.62x, desktop shadow 1.74x,
@@ -137,7 +137,7 @@ small triangles (identical). Not tested yet: menu and games on screen.
 Measuring: the menu keeps drawing and takes a varying share of the GPU, the same driver gave between
 47 and 167 fps in glmark2's texture scene. Always alternate the drivers and compare the best runs.
 
-Still open: about 10% on small shaders. Stock needs nearly the same time for every shader that
+Still open: 10-15% on small shaders. Stock needs nearly the same time for every shader that
 only uses uniforms, which suggests that it evaluates them once per draw. Blend modes that multiply the
 source with a destination factor need 1.7x stock's time. Not re-measured since: vertex-heavy scenes,
 glReadPixels (35 ms against 10.7 ms).
