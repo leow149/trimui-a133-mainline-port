@@ -85,6 +85,10 @@ One-way test (mode 415, ends with a watchdog reset) with more supplies off, one 
 
 Stock: 180 to 200 mW. HOLD is in 24 MHz ticks, so waits on the 13 MHz oscillator take 1.8 times as long.
 
+With a kernel that turns off the Wi-Fi and panel supplies in suspend (linux-7.4 branch `wip/suspend-rails`): s2idle
+0.70 W instead of 0.82 to 0.84 W (picture and Wi-Fi back, 3 of 3), mode 159 about **0.28 W** (1 of 1, DRAM intact,
+Linux resumed, but Wi-Fi did not: a race in the xradio driver, fixed after that test, not tested yet).
+
 Seen once: after a restart Linux hung at 4.6 s with "mv64xxx: I2C bus locked" and core 0 stalled. Cause unknown, 4 of 4
 restarts after a full power-off were good.
 
