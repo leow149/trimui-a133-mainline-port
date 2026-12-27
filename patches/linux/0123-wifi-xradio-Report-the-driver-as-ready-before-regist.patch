@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 02:09:01 +0100
+Subject: [PATCH] wifi: xradio: Report the driver as ready before registering
+ it
+
+If user space brings up the new interface before ieee80211_register_hw()
+returns, xradio_start() waits for driver_ready while the registration waits
+for it, and gives up after 3 s. That doesn't happen at boot, where iwd
+starts later, but it does when the driver is probed again after suspend.
+---
+ drivers/net/wireless/xradio/main.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/main.c b/drivers/net/wireless/xradio/main.c
+index 49537b1c4968..d9e58d58479b 100644
+--- a/drivers/net/wireless/xradio/main.c
++++ b/drivers/net/wireless/xradio/main.c
+@@ -479,17 +479,23 @@ static int xradio_register_common(struct ieee80211_hw *dev)
+ 	int err = 0;
+ 	struct xradio_common *hw_priv = dev->priv;
+ 
++	/*
++	 * The firmware is running. User space can bring the interface up before
++	 * ieee80211_register_hw() returns, and xradio_start() waits for this.
++	 */
++	hw_priv->driver_ready = 1;
++	wake_up(&hw_priv->wsm_startup_done);
++
+ 	SET_IEEE80211_DEV(dev, hw_priv->pdev);
+ 	err = ieee80211_register_hw(dev);
+ 	if (err) {
++		hw_priv->driver_ready = 0;
+ 		dev_dbg(hw_priv->pdev, "Cannot register device (%d).\n", err);
+ 		return err;
+ 	}
+ 	dev_dbg(hw_priv->pdev, "is registered as '%s'\n",
+ 	           wiphy_name(dev->wiphy));
+ 
+-	hw_priv->driver_ready = 1;
+-	wake_up(&hw_priv->wsm_startup_done);
+ 	return 0;
+ }
+ 

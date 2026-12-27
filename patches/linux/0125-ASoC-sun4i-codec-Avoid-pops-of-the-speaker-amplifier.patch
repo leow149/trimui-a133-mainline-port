@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 02:45:35 +0100
+Subject: [PATCH] ASoC: sun4i-codec: Avoid pops of the speaker amplifier
+
+Turn the amplifier on after the DAC has settled instead of before, wait
+until it is off before stopping the DAC, and turn everything off in this
+order at shutdown.
+---
+ sound/soc/sunxi/sun4i-codec.c | 28 +++++++++++++++++++++-------
+ 1 file changed, 21 insertions(+), 7 deletions(-)
+
+diff --git a/sound/soc/sunxi/sun4i-codec.c b/sound/soc/sunxi/sun4i-codec.c
+index 00750430765c..e68b84915d95 100644
+--- a/sound/soc/sunxi/sun4i-codec.c
++++ b/sound/soc/sunxi/sun4i-codec.c
+@@ -1786,16 +1786,20 @@ static int sun4i_codec_spk_event(struct snd_soc_dapm_widget *w,
+ 	struct snd_soc_card *card = snd_soc_dapm_to_card(w->dapm);
+ 	struct sun4i_codec *scodec = snd_soc_card_get_drvdata(card);
+ 
+-	gpiod_set_value_cansleep(scodec->gpio_pa,
+-				 !!SND_SOC_DAPM_EVENT_ON(event));
+-
+ 	if (SND_SOC_DAPM_EVENT_ON(event)) {
+ 		/*
+-		 * Need a delay to wait for DAC to push the data. 700ms seems
+-		 * to be the best compromise not to feel this delay while
+-		 * playing a sound.
++		 * Let the output of the DAC and the headphone amplifier settle
++		 * before turning on the speaker amplifier, or it pops. 700ms
++		 * in total seems to be the best compromise not to feel this
++		 * delay while playing a sound.
+ 		 */
+-		msleep(700);
++		msleep(600);
++		gpiod_set_value_cansleep(scodec->gpio_pa, 1);
++		msleep(100);
++	} else {
++		gpiod_set_value_cansleep(scodec->gpio_pa, 0);
++		/* The amplifier has to be off before the DAC stops */
++		msleep(20);
+ 	}
+ 
+ 	return 0;
+@@ -2689,6 +2693,15 @@ static void sun4i_codec_remove(struct platform_device *pdev)
+ 	snd_soc_unregister_card(card);
+ }
+ 
++/*
++ * After the last stream the outputs stay on for pmdown_time. Turn them off in
++ * the right order, or the speaker pops when the power goes away.
++ */
++static void sun4i_codec_platform_shutdown(struct platform_device *pdev)
++{
++	snd_soc_poweroff(&pdev->dev);
++}
++
+ static struct platform_driver sun4i_codec_driver = {
+ 	.driver = {
+ 		.name = "sun4i-codec",
+@@ -2697,6 +2710,7 @@ static struct platform_driver sun4i_codec_driver = {
+ 	},
+ 	.probe = sun4i_codec_probe,
+ 	.remove = sun4i_codec_remove,
++	.shutdown = sun4i_codec_platform_shutdown,
+ };
+ module_platform_driver(sun4i_codec_driver);
+ 

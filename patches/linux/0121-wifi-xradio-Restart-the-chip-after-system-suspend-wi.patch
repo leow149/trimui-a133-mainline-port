@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 01:59:34 +0100
+Subject: [PATCH] wifi: xradio: Restart the chip after system suspend without
+ power
+
+If the host can't keep the power in suspend, take the driver off the
+device before suspend and probe again after resume.
+---
+ drivers/net/wireless/xradio/sdio.c | 70 +++++++++++++++++++++++++++++-
+ 1 file changed, 69 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/xradio/sdio.c b/drivers/net/wireless/xradio/sdio.c
+index 6768220191aa..b8aafd26bc4c 100644
+--- a/drivers/net/wireless/xradio/sdio.c
++++ b/drivers/net/wireless/xradio/sdio.c
+@@ -17,6 +17,8 @@
+ #include <linux/mmc/sdio.h>
+ #include <linux/of.h>
+ #include <linux/of_irq.h>
++#include <linux/suspend.h>
++#include <linux/workqueue.h>
+ 
+ #include "xradio.h"
+ #include "sdio.h"
+@@ -295,11 +297,77 @@ static struct sdio_driver sdio_driver = {
+ };
+ 
+ 
++/*
++ * Without power in system suspend the chip loses its firmware. So take the
++ * driver off the device before user space is frozen, and probe again after
++ * resume: the MMC core turns the unused card off and on in between.
++ */
++static struct sdio_func *xradio_unbound_func;
++
++static int xradio_unbind_one(struct device *dev, void *data)
++{
++	struct sdio_func *func = dev_to_sdio_func(dev);
++
++	if (xradio_unbound_func ||
++	    (sdio_get_host_pm_caps(func) & MMC_PM_KEEP_POWER))
++		return 0;
++
++	xradio_unbound_func = func;
++	get_device(dev);
++
++	return 1;
++}
++
++static void xradio_rebind_work(struct work_struct *work)
++{
++	struct sdio_func *func = xradio_unbound_func;
++
++	if (!func)
++		return;
++
++	if (device_attach(&func->dev) != 1)
++		dev_err(&func->dev, "no driver after resume\n");
++	xradio_unbound_func = NULL;
++	put_device(&func->dev);
++}
++
++static DECLARE_WORK(xradio_rebind, xradio_rebind_work);
++
++static int xradio_pm_notify(struct notifier_block *nb, unsigned long action,
++			    void *data)
++{
++	switch (action) {
++	case PM_SUSPEND_PREPARE:
++		flush_work(&xradio_rebind);
++		if (driver_for_each_device(&sdio_driver.drv, NULL, NULL,
++					   xradio_unbind_one) == 1)
++			device_release_driver(&xradio_unbound_func->dev);
++		break;
++	case PM_POST_SUSPEND:
++		/* Loading the firmware takes a while, don't delay the resume. */
++		queue_work(system_dfl_wq, &xradio_rebind);
++		break;
++	}
++
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block xradio_pm_nb = {
++	.notifier_call = xradio_pm_notify,
++};
++
+ int xradio_sdio_register(){
+-	return sdio_register_driver(&sdio_driver);
++	int ret = sdio_register_driver(&sdio_driver);
++
++	if (!ret)
++		register_pm_notifier(&xradio_pm_nb);
++
++	return ret;
+ }
+ 
+ void xradio_sdio_unregister(){
++	unregister_pm_notifier(&xradio_pm_nb);
++	flush_work(&xradio_rebind);
+ 	sdio_unregister_driver(&sdio_driver);
+ }
+ 

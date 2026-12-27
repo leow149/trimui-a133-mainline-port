@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 01:59:33 +0100
+Subject: [PATCH] dt-bindings: display: panel: orisetech,otm1289a: Add the
+ analog supply
+
+---
+ .../bindings/display/panel/orisetech,otm1289a.yaml        | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/display/panel/orisetech,otm1289a.yaml b/Documentation/devicetree/bindings/display/panel/orisetech,otm1289a.yaml
+index 31eb25f89dcb..5dc21fbd87fc 100644
+--- a/Documentation/devicetree/bindings/display/panel/orisetech,otm1289a.yaml
++++ b/Documentation/devicetree/bindings/display/panel/orisetech,otm1289a.yaml
+@@ -30,10 +30,15 @@ properties:
+ 
+   backlight: true
+   port: true
+-  power-supply: true
++  power-supply:
++    description: 1.8 V I/O supply
++
+   reset-gpios: true
+   rotation: true
+ 
++  vci-supply:
++    description: 3.3 V analog supply
++
+ required:
+   - compatible
+   - reg
+@@ -55,6 +60,7 @@ examples:
+             reset-gpios = <&pio 3 22 GPIO_ACTIVE_LOW>;
+             rotation = <270>;
+             power-supply = <&reg_cldo1>;
++            vci-supply = <&reg_cldo4>;
+             backlight = <&backlight>;
+         };
+     };

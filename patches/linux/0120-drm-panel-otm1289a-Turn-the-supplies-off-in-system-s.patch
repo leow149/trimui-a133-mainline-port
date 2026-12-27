@@ -1,0 +1,186 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 01:59:34 +0100
+Subject: [PATCH] drm/panel: otm1289a: Turn the supplies off in system suspend
+
+The panel needs both a 1.8 V I/O and a 3.3 V analog supply, but the driver
+only knew the first one. The other one came on with the backlight, so
+probably too late for the init sequence if it wasn't always on.
+
+With both supplies known, turn them off in system suspend and reset the
+panel once after they are back.
+---
+ .../gpu/drm/panel/panel-orisetech-otm1289a.c  | 104 ++++++++++++------
+ 1 file changed, 73 insertions(+), 31 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c b/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c
+index 1bf774b3a90a..693a4ebd2ebb 100644
+--- a/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c
++++ b/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c
+@@ -41,9 +41,10 @@ struct otm1289a {
+ 	struct device *dev;
+ 	struct drm_panel panel;
+ 	struct gpio_desc *reset_gpio;
+-	struct regulator *supply;
++	struct regulator_bulk_data supplies[2];
+ 	enum drm_panel_orientation orientation;
+-	bool powered_up;
++	bool powered;
++	bool needs_reset;
+ };
+ 
+ /*
+@@ -69,6 +70,9 @@ static const struct drm_display_mode otm1289a_mode = {
+ 	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
+ };
+ 
++/* I/O supply first */
++static const char * const otm1289a_supply_names[] = { "power", "vci" };
++
+ struct otm1289a_init_cmd {
+ 	u8 cmd;
+ 	u8 len;
+@@ -311,26 +315,16 @@ static int otm1289a_disable(struct drm_panel *panel)
+  * just take it out of sleep mode. The ER68576 stays dark after a second
+  * reset without a power cycle, and the board cannot switch the rails off.
+  */
+-static int otm1289a_power_up(struct otm1289a *ctx)
++/* A second reset without turning the supplies off in between leaves the panel dark. */
++static void otm1289a_reset(struct otm1289a *ctx)
+ {
+-	int ret;
+-
+-	ret = regulator_enable(ctx->supply);
+-	if (ret < 0) {
+-		dev_err(ctx->dev, "failed to enable supply: %d\n", ret);
+-		return ret;
+-	}
+-
+-	if (ctx->reset_gpio) {
+-		gpiod_set_value_cansleep(ctx->reset_gpio, 0);
+-		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+-		msleep(20);
+-		gpiod_set_value_cansleep(ctx->reset_gpio, 0);
+-		msleep(100);
+-	}
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	msleep(20);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	msleep(100);
+ 
+-	ctx->powered_up = true;
+-	return 0;
++	ctx->needs_reset = false;
+ }
+ 
+ static int otm1289a_prepare(struct drm_panel *panel)
+@@ -338,12 +332,18 @@ static int otm1289a_prepare(struct drm_panel *panel)
+ 	struct otm1289a *ctx = panel_to_otm1289a(panel);
+ 	int ret;
+ 
+-	if (!ctx->powered_up) {
+-		ret = otm1289a_power_up(ctx);
++	if (!ctx->powered) {
++		ret = regulator_bulk_enable(ARRAY_SIZE(ctx->supplies),
++					    ctx->supplies);
+ 		if (ret)
+ 			return ret;
++		ctx->powered = true;
++		ctx->needs_reset = true;
+ 	}
+ 
++	if (ctx->needs_reset)
++		otm1289a_reset(ctx);
++
+ 	ret = otm1289a_init_sequence_send(ctx);
+ 	if (ret)
+ 		dev_err(ctx->dev, "init sequence failed: %d\n", ret);
+@@ -408,10 +408,13 @@ static int otm1289a_probe(struct mipi_dsi_device *dsi)
+ 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
+ 				     "cannot get reset-gpio\n");
+ 
+-	ctx->supply = devm_regulator_get(dev, "power");
+-	if (IS_ERR(ctx->supply))
+-		return dev_err_probe(dev, PTR_ERR(ctx->supply),
+-				     "failed to request regulator\n");
++	for (unsigned int i = 0; i < ARRAY_SIZE(ctx->supplies); i++)
++		ctx->supplies[i].supply = otm1289a_supply_names[i];
++
++	ret = devm_regulator_bulk_get(dev, ARRAY_SIZE(ctx->supplies),
++				      ctx->supplies);
++	if (ret)
++		return dev_err_probe(dev, ret, "failed to get supplies\n");
+ 
+ 	ret = drm_of_get_panel_orientation(dev->of_node, &ctx->orientation);
+ 	if (ret)
+@@ -448,8 +451,8 @@ static void otm1289a_remove(struct mipi_dsi_device *dsi)
+ 	mipi_dsi_detach(dsi);
+ 	drm_panel_remove(&ctx->panel);
+ 
+-	if (ctx->powered_up)
+-		regulator_disable(ctx->supply);
++	if (ctx->powered)
++		regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
+ }
+ 
+ static const struct of_device_id orisetech_otm1289a_of_match[] = {
+@@ -458,16 +461,55 @@ static const struct of_device_id orisetech_otm1289a_of_match[] = {
+ };
+ MODULE_DEVICE_TABLE(of, orisetech_otm1289a_of_match);
+ 
++/*
++ * The supplies stay on while the display is only blanked: the panel sleeps then,
++ * and comes back without a reset. In system suspend they are turned off. The
++ * display pipeline is suspended in the normal phase, and other users of the same
++ * rails may need them as soon as they are resumed, so use the late/early phase.
++ */
++static int otm1289a_suspend_late(struct device *dev)
++{
++	struct otm1289a *ctx = dev_get_drvdata(dev);
++	int ret;
++
++	if (!ctx->powered)
++		return 0;
++
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++
++	ret = regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
++	if (ret)
++		return ret;
++	ctx->needs_reset = true;
++
++	return 0;
++}
++
++static int otm1289a_resume_early(struct device *dev)
++{
++	struct otm1289a *ctx = dev_get_drvdata(dev);
++
++	if (!ctx->powered)
++		return 0;
++
++	return regulator_bulk_enable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
++}
++
++static const struct dev_pm_ops otm1289a_pm_ops = {
++	LATE_SYSTEM_SLEEP_PM_OPS(otm1289a_suspend_late, otm1289a_resume_early)
++};
++
+ static struct mipi_dsi_driver orisetech_otm1289a_driver = {
+ 	.probe  = otm1289a_probe,
+ 	.remove = otm1289a_remove,
+ 	.driver = {
+ 		.name = "panel-orisetech-otm1289a",
+ 		.of_match_table = orisetech_otm1289a_of_match,
++		.pm = pm_sleep_ptr(&otm1289a_pm_ops),
+ 		/*
+-		 * The panel is only reset on its first power-up (see
+-		 * otm1289a_power_up()) and cannot be brought back after a
+-		 * rebind without a power cycle, which the board cannot do.
++		 * The panel can only be reset once per power-up (see
++		 * otm1289a_reset()), and after a rebind nothing makes sure
++		 * that the supplies were really off in between.
+ 		 * For the same reason the driver is built-in only; unbinding
+ 		 * the DSI host (which removes the panel device) is not
+ 		 * supported either.
