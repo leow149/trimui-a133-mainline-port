@@ -8,7 +8,7 @@ import fcntl, glob, json, os, re, signal, struct, subprocess, sys, threading, ti
 W = "/tmp/perfkit"
 CF = "/sys/devices/system/cpu/cpufreq/policy0/"
 GAMES = "retroarch retroarch32 drastic PPSSPPSDL ppsspp duckstation-sa duckstation-qt mupen64plus dsperate melonDS".split()
-KEYS = dict(south=304, east=305, north=307, west=308, l1=310, r1=311, select=314, start=315,
+KEYS = dict(south=304, east=305, north=307, west=308, l1=310, r1=311, select=314, start=315, mode=316,
             up=544, down=545, left=546, right=547)
 STICK = dict(lx=0, ly=1, rx=3, ry=4)
 

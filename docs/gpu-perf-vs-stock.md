@@ -230,3 +230,33 @@ graphics pipeline with its `pco_data`.
 | Super Mario 64, longest pause | 203 ms | 34-51 ms |
 
 The first start of a game after a driver update still stutters, Zink's cache is empty then as well (pauses above 1 s).
+
+## Frame rotation (28 December 2026)
+
+The panel is portrait and the display engine can't rotate, so KWin copied every landscape frame rotated with the GPU
+(about 3 ms GPU and 35 % of a CPU core). RetroArch already rotates itself (`DEVICE_APP_ROTATION` in runemu.sh, output set to
+unrotated during the game). Now PPSSPP and DraStic do too, with the output left rotated:
+
+- PPSSPP pre-rotates when the Vulkan surface reports a transform. Mesa reports it when `MESA_VK_WSI_WL_OUTPUT_TRANSFORM` is set.
+- DraStic draws through SDL2's renderer. SDL2's GLES2 renderer swaps the axes of viewport, projection, clip rectangle and
+  read-back when `SDL_RENDER_WAYLAND_ROTATION` is set. The filters in libdrastouch follow it.
+- runemu.sh sets both from the rotation of the output. The two count the other way round: 360 - angle from `output_list`.
+
+KWin then shows the buffers directly. That alone was *slower* (nfs 54 -> 43 fps, nsmb 57 -> 52): both programs still delivered
+60 frames/s, but with "newest frame only" two frames finished within a refresh cost one, and without the compositing step that
+happens far more often. Frames have to be queued:
+
+- PPSSPP: low latency display off (FIFO).
+- SDL2: fifo-v1 with two frames, never waiting without vsync (a frame is skipped when the queue is full).
+- EGL: 5 buffers instead of 4. With 4 the queue held all of them, DraStic waited and the sound had 90 dropouts per run.
+
+| 40-50 s, perfkit | before | after |
+|---|---|---|
+| nfs (PSP) | 53-55 fps, 1 % low 19-22, 237-349 stutters/min, 74-75 C | 59.2 fps, 1 % low 57-59, 0-1.5 stutters/min, 70 C |
+| nsmb (DS) | 56-57 fps, 1 % low 29-30, 124-174 stutters/min, 75-76 C | 59.2 fps, 1 % low 57, 1.2 stutters/min, 69-70 C |
+
+The display runs at 59.4 Hz. A queued frame is shown up to two refreshes later than before. Not covered: the main menu (KWin still
+rotates it).
+
+Which program's buffer is on screen: `tools/gpu/who.sh` (AR24 = composited, XR24 = the program's own). Frame timing:
+`WAYLAND_DEBUG=client` + `tools/gpu/wl.py`.

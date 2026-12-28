@@ -1,0 +1,550 @@
+diff --git a/src/render/opengles2/SDL_render_gles2.c b/src/render/opengles2/SDL_render_gles2.c
+index be182a8..fb49e0b 100644
+--- a/src/render/opengles2/SDL_render_gles2.c
++++ b/src/render/opengles2/SDL_render_gles2.c
+@@ -28,6 +28,10 @@
+ #include "../SDL_sysrender.h"
+ #include "../../video/SDL_blit.h"
+ #include "SDL_shaders_gles2.h"
++#if SDL_VIDEO_DRIVER_WAYLAND
++#include "../../video/wayland/SDL_waylandvideo.h"
++#include "../../video/wayland/SDL_waylandwindow.h"
++#endif
+ 
+ /* WebGL doesn't offer client-side arrays, so use Vertex Buffer Objects
+    on Emscripten, which converts GLES2 into WebGL calls.
+@@ -139,6 +143,7 @@ typedef struct
+     Uint32 clear_color;
+     int drawablew;
+     int drawableh;
++    int rotation; /* 0, 90 or 270: the window's buffer is rotated to match the display */
+     GLES2_ProgramCacheEntry *program;
+     GLfloat projection[4][4];
+ } GLES2_DrawStateCache;
+@@ -918,6 +923,28 @@ static int GLES2_QueueGeometry(SDL_Renderer *renderer, SDL_RenderCommand *cmd, S
+     return 0;
+ }
+ 
++/* Convert a rectangle from top-left based output coordinates to GL window coordinates */
++static void GLES2_WindowRect(const GLES2_RenderData *data, SDL_Rect *r)
++{
++    const SDL_Rect in = *r;
++
++    if (data->drawstate.target) {
++        return;
++    }
++    if (data->drawstate.rotation == 90) {
++        r->x = in.y;
++        r->y = in.x;
++    } else if (data->drawstate.rotation == 270) {
++        r->x = data->drawstate.drawableh - in.y - in.h;
++        r->y = data->drawstate.drawablew - in.x - in.w;
++    } else {
++        r->y = data->drawstate.drawableh - in.y - in.h;
++        return;
++    }
++    r->w = in.h;
++    r->h = in.w;
++}
++
+ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, const GLES2_ImageSource imgsrc, void *vertices)
+ {
+     SDL_Texture *texture = cmd->data.draw.texture;
+@@ -929,13 +956,18 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
+ 
+     if (data->drawstate.viewport_dirty) {
+         const SDL_Rect *viewport = &data->drawstate.viewport;
+-        data->glViewport(viewport->x,
+-                         data->drawstate.target ? viewport->y : (data->drawstate.drawableh - viewport->y - viewport->h),
+-                         viewport->w, viewport->h);
++        const int rotation = data->drawstate.target ? 0 : data->drawstate.rotation;
++        SDL_Rect r = *viewport;
++        GLES2_WindowRect(data, &r);
++        data->glViewport(r.x, r.y, r.w, r.h);
+         if (viewport->w && viewport->h) {
+-            data->drawstate.projection[0][0] = 2.0f / viewport->w;
+-            data->drawstate.projection[1][1] = (data->drawstate.target ? 2.0f : -2.0f) / viewport->h;
+-            data->drawstate.projection[3][1] = data->drawstate.target ? -1.0f : 1.0f;
++            const GLfloat dir = (rotation == 270) ? -1.0f : 1.0f;
++            data->drawstate.projection[0][0] = rotation ? 0.0f : 2.0f / viewport->w;
++            data->drawstate.projection[0][1] = rotation ? dir * 2.0f / viewport->w : 0.0f;
++            data->drawstate.projection[1][0] = rotation ? dir * 2.0f / viewport->h : 0.0f;
++            data->drawstate.projection[1][1] = rotation ? 0.0f : (data->drawstate.target ? 2.0f : -2.0f) / viewport->h;
++            data->drawstate.projection[3][0] = rotation ? -dir : -1.0f;
++            data->drawstate.projection[3][1] = rotation ? -dir : (data->drawstate.target ? -1.0f : 1.0f);
+         }
+         data->drawstate.viewport_dirty = SDL_FALSE;
+     }
+@@ -952,9 +984,13 @@ static int SetDrawState(GLES2_RenderData *data, const SDL_RenderCommand *cmd, co
+     if (data->drawstate.cliprect_enabled && data->drawstate.cliprect_dirty) {
+         const SDL_Rect *viewport = &data->drawstate.viewport;
+         const SDL_Rect *rect = &data->drawstate.cliprect;
+-        data->glScissor(viewport->x + rect->x,
+-                        data->drawstate.target ? viewport->y + rect->y : data->drawstate.drawableh - viewport->y - rect->y - rect->h,
+-                        rect->w, rect->h);
++        SDL_Rect r;
++        r.x = viewport->x + rect->x;
++        r.y = viewport->y + rect->y;
++        r.w = rect->w;
++        r.h = rect->h;
++        GLES2_WindowRect(data, &r);
++        data->glScissor(r.x, r.y, r.w, r.h);
+         data->drawstate.cliprect_dirty = SDL_FALSE;
+     }
+ 
+@@ -1915,6 +1951,33 @@ static int GLES2_RenderReadPixels(SDL_Renderer *renderer, const SDL_Rect *rect,
+ 
+     SDL_GetRendererOutputSize(renderer, &w, &h);
+ 
++    if (!renderer->target && data->drawstate.rotation) {
++        const SDL_bool r90 = (data->drawstate.rotation == 90);
++        Uint32 *out = (Uint32 *)SDL_malloc(buflen);
++        int x, y;
++
++        if (!out) {
++            SDL_free(temp_pixels);
++            return SDL_OutOfMemory();
++        }
++        data->glReadPixels(r90 ? rect->y : h - rect->y - rect->h, r90 ? rect->x : w - rect->x - rect->w,
++                           rect->h, rect->w, GL_RGBA, GL_UNSIGNED_BYTE, temp_pixels);
++        for (y = 0; y < rect->h; y++) {
++            for (x = 0; x < rect->w; x++) {
++                const int sx = r90 ? y : rect->h - 1 - y;
++                const int sy = r90 ? x : rect->w - 1 - x;
++                out[(size_t)y * rect->w + x] = ((const Uint32 *)temp_pixels)[(size_t)sy * rect->h + sx];
++            }
++        }
++        SDL_free(temp_pixels);
++        status = GL_CheckError("glReadPixels()", renderer);
++        if (status == 0) {
++            status = SDL_ConvertPixels(rect->w, rect->h, temp_format, out, temp_pitch, pixel_format, pixels, pitch);
++        }
++        SDL_free(out);
++        return status;
++    }
++
+     data->glReadPixels(rect->x, renderer->target ? rect->y : (h - rect->y) - rect->h,
+                        rect->w, rect->h, GL_RGBA, GL_UNSIGNED_BYTE, temp_pixels);
+     if (GL_CheckError("glReadPixels()", renderer) < 0) {
+@@ -2198,6 +2261,18 @@ static int GLES2_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, Uint
+     data->drawstate.blend = SDL_BLENDMODE_INVALID;
+     data->drawstate.clear_color = 0xFFFFFFFF;
+     data->drawstate.projection[3][0] = -1.0f;
++#if SDL_VIDEO_DRIVER_WAYLAND
++    {
++        const char *driver = SDL_GetCurrentVideoDriver();
++        const char *hint = SDL_GetHint("SDL_RENDER_WAYLAND_ROTATION");
++        const int degrees = hint ? SDL_atoi(hint) : 0;
++
++        if ((degrees == 90 || degrees == 270) && driver && SDL_strcmp(driver, "wayland") == 0 &&
++            Wayland_SetBufferTransform(window, degrees) == 0) {
++            data->drawstate.rotation = degrees;
++        }
++    }
++#endif
+     data->drawstate.projection[3][3] = 1.0f;
+ 
+     GL_CheckError("", renderer);
+diff --git a/src/video/wayland/SDL_waylandopengles.c b/src/video/wayland/SDL_waylandopengles.c
+index f271ac7..a1a8484 100644
+--- a/src/video/wayland/SDL_waylandopengles.c
++++ b/src/video/wayland/SDL_waylandopengles.c
+@@ -28,6 +28,7 @@
+ #include "../../events/SDL_windowevents_c.h"
+ #include "SDL_waylandvideo.h"
+ #include "SDL_waylandopengles.h"
++#include "fifo-v1-client-protocol.h"
+ #include "SDL_waylandwindow.h"
+ #include "SDL_waylandevents_c.h"
+ 
+@@ -103,6 +104,83 @@ int Wayland_GLES_GetSwapInterval(_THIS)
+     return _this->egl_data->egl_swapinterval;
+ }
+ 
++static void QueuedFrameDone(void *userdata, struct wl_callback *cb, uint32_t time)
++{
++    SDL_WindowData *data = (SDL_WindowData *)userdata;
++    int i;
++
++    for (i = 0; i < (int)SDL_arraysize(data->queued_callbacks); i++) {
++        if (data->queued_callbacks[i] == cb) {
++            data->queued_callbacks[i] = NULL;
++            data->queued_frames--;
++        }
++    }
++    wl_callback_destroy(cb);
++}
++
++static const struct wl_callback_listener queued_frame_listener = {
++    QueuedFrameDone
++};
++
++/* Present through a queue that the compositor shows one frame per refresh of.
++ * When it's full, wait with vsync, and skip this frame without. */
++static int QueueFrame(_THIS, SDL_Window *window, SDL_bool vsync)
++{
++    SDL_WindowData *data = (SDL_WindowData *)window->driverdata;
++    struct wl_display *display = data->waylandData->display;
++    const Uint32 max_wait = SDL_GetTicks() + 50;
++    int i;
++
++    WAYLAND_wl_display_flush(display);
++    if (WAYLAND_wl_display_prepare_read_queue(display, data->gles_swap_frame_event_queue) == 0) {
++        if (SDL_IOReady(WAYLAND_wl_display_get_fd(display), SDL_IOR_READ, 0) > 0) {
++            WAYLAND_wl_display_read_events(display);
++        } else {
++            WAYLAND_wl_display_cancel_read(display);
++        }
++    }
++    WAYLAND_wl_display_dispatch_queue_pending(display, data->gles_swap_frame_event_queue);
++    if (!vsync && data->queued_frames == (int)SDL_arraysize(data->queued_callbacks)) {
++        if (++data->skipped_frames < 10) {
++            return 0;
++        }
++    }
++    data->skipped_frames = 0;
++
++    while (vsync && data->queued_frames == (int)SDL_arraysize(data->queued_callbacks)) {
++        const Uint32 now = SDL_GetTicks();
++
++        WAYLAND_wl_display_flush(display);
++        if (WAYLAND_wl_display_prepare_read_queue(display, data->gles_swap_frame_event_queue) != 0) {
++            WAYLAND_wl_display_dispatch_queue_pending(display, data->gles_swap_frame_event_queue);
++            continue;
++        }
++        if (SDL_TICKS_PASSED(now, max_wait) || SDL_IOReady(WAYLAND_wl_display_get_fd(display), SDL_IOR_READ, max_wait - now) <= 0) {
++            WAYLAND_wl_display_cancel_read(display);
++            break;
++        }
++        WAYLAND_wl_display_read_events(display);
++        WAYLAND_wl_display_dispatch_queue_pending(display, data->gles_swap_frame_event_queue);
++    }
++
++    for (i = 0; i < (int)SDL_arraysize(data->queued_callbacks); i++) {
++        if (!data->queued_callbacks[i]) {
++            data->queued_callbacks[i] = wl_surface_frame(data->gles_swap_frame_surface_wrapper);
++            wl_callback_add_listener(data->queued_callbacks[i], &queued_frame_listener, data);
++            data->queued_frames++;
++            break;
++        }
++    }
++    wp_fifo_v1_wait_barrier(data->fifo);
++    wp_fifo_v1_set_barrier(data->fifo);
++
++    if (!_this->egl_data->eglSwapBuffers(_this->egl_data->egl_display, data->egl_surface)) {
++        return SDL_EGL_SetError("unable to show color buffer in an OS-native window", "eglSwapBuffers");
++    }
++    WAYLAND_wl_display_flush(display);
++    return 0;
++}
++
+ int Wayland_GLES_SwapWindow(_THIS, SDL_Window *window)
+ {
+     SDL_WindowData *data = (SDL_WindowData *)window->driverdata;
+@@ -120,6 +198,12 @@ int Wayland_GLES_SwapWindow(_THIS, SDL_Window *window)
+         return 0;
+     }
+ 
++    /* A rotated window is fullscreen and gets shown without compositing, where a
++     * frame that is slightly late costs a whole refresh. Queue them instead. */
++    if (data->fifo) {
++        return QueueFrame(_this, window, swap_interval != 0);
++    }
++
+     /* By default, we wait for Wayland frame callback and then issue pageflip (eglSwapBuffers),
+      * but if we want low latency (double buffer scheme), we issue the pageflip
+      * and then wait immediately for Wayland frame callback.
+diff --git a/src/video/wayland/SDL_waylandvideo.c b/src/video/wayland/SDL_waylandvideo.c
+index 0549520..a9d0b99 100644
+--- a/src/video/wayland/SDL_waylandvideo.c
++++ b/src/video/wayland/SDL_waylandvideo.c
+@@ -56,6 +56,7 @@
+ #include "tablet-unstable-v2-client-protocol.h"
+ #include "xdg-output-unstable-v1-client-protocol.h"
+ #include "viewporter-client-protocol.h"
++#include "fifo-v1-client-protocol.h"
+ #include "primary-selection-unstable-v1-client-protocol.h"
+ #include "fractional-scale-v1-client-protocol.h"
+ #include "cursor-shape-v1-client-protocol.h"
+@@ -874,6 +875,8 @@ static void display_handle_global(void *data, struct wl_registry *registry, uint
+         version = SDL_min(version, 3); /* Versions 1 through 3 are supported. */
+         d->xdg_output_manager = wl_registry_bind(d->registry, id, &zxdg_output_manager_v1_interface, version);
+         Wayland_init_xdg_output(d);
++    } else if (SDL_strcmp(interface, "wp_fifo_manager_v1") == 0) {
++        d->fifo_manager = wl_registry_bind(d->registry, id, &wp_fifo_manager_v1_interface, 1);
+     } else if (SDL_strcmp(interface, "wp_viewporter") == 0) {
+         d->viewporter = wl_registry_bind(d->registry, id, &wp_viewporter_interface, 1);
+     } else if (SDL_strcmp(interface, "wp_fractional_scale_manager_v1") == 0) {
+@@ -1113,6 +1116,11 @@ static void Wayland_VideoCleanup(_THIS)
+         data->xdg_output_manager = NULL;
+     }
+ 
++    if (data->fifo_manager) {
++        wp_fifo_manager_v1_destroy(data->fifo_manager);
++        data->fifo_manager = NULL;
++    }
++
+     if (data->viewporter) {
+         wp_viewporter_destroy(data->viewporter);
+         data->viewporter = NULL;
+diff --git a/src/video/wayland/SDL_waylandvideo.h b/src/video/wayland/SDL_waylandvideo.h
+index 13e9b35..9fa1e6f 100644
+--- a/src/video/wayland/SDL_waylandvideo.h
++++ b/src/video/wayland/SDL_waylandvideo.h
+@@ -81,6 +81,7 @@ typedef struct
+     struct xdg_toplevel_icon_manager_v1 *xdg_toplevel_icon_manager_v1;
+     struct zxdg_output_manager_v1 *xdg_output_manager;
+     struct wp_viewporter *viewporter;
++    struct wp_fifo_manager_v1 *fifo_manager;
+     struct wp_fractional_scale_manager_v1 *fractional_scale_manager;
+ 
+     EGLDisplay edpy;
+diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_waylandwindow.c
+index d208c1a..3cc9e15 100644
+--- a/src/video/wayland/SDL_waylandwindow.c
++++ b/src/video/wayland/SDL_waylandwindow.c
+@@ -41,6 +41,7 @@
+ #include "idle-inhibit-unstable-v1-client-protocol.h"
+ #include "xdg-activation-v1-client-protocol.h"
+ #include "viewporter-client-protocol.h"
++#include "fifo-v1-client-protocol.h"
+ #include "fractional-scale-v1-client-protocol.h"
+ #include "xdg-toplevel-icon-v1-client-protocol.h"
+ 
+@@ -156,6 +157,32 @@ static void GetBufferSize(SDL_Window *window, int *width, int *height)
+     }
+ }
+ 
++static void ResizeEGLWindow(SDL_WindowData *data)
++{
++    const SDL_bool swap = data->buffer_transform != 0;
++
++    WAYLAND_wl_egl_window_resize(data->egl_window,
++                                 swap ? data->drawable_height : data->drawable_width,
++                                 swap ? data->drawable_width : data->drawable_height,
++                                 0, 0);
++}
++
++int Wayland_SetBufferTransform(SDL_Window *window, int degrees)
++{
++    SDL_WindowData *data = (SDL_WindowData *)window->driverdata;
++
++    if (!data || !data->egl_window || wl_surface_get_version(data->surface) < WL_SURFACE_SET_BUFFER_TRANSFORM_SINCE_VERSION) {
++        return SDL_Unsupported();
++    }
++    data->buffer_transform = degrees;
++    if (!data->fifo && data->waylandData->fifo_manager) {
++        data->fifo = wp_fifo_manager_v1_get_fifo(data->waylandData->fifo_manager, data->surface);
++    }
++    wl_surface_set_buffer_transform(data->surface, degrees == 90 ? WL_OUTPUT_TRANSFORM_90 : degrees == 270 ? WL_OUTPUT_TRANSFORM_270 : WL_OUTPUT_TRANSFORM_NORMAL);
++    ResizeEGLWindow(data);
++    return 0;
++}
++
+ static void ConfigureWindowGeometry(SDL_Window *window)
+ {
+     SDL_WindowData *data = window->driverdata;
+@@ -173,10 +200,7 @@ static void ConfigureWindowGeometry(SDL_Window *window)
+     drawable_size_changed = data->drawable_width != old_dw || data->drawable_height != old_dh;
+ 
+     if (data->egl_window && drawable_size_changed) {
+-        WAYLAND_wl_egl_window_resize(data->egl_window,
+-                                     data->drawable_width,
+-                                     data->drawable_height,
+-                                     0, 0);
++        ResizeEGLWindow(data);
+     }
+ 
+     if (FullscreenModeEmulation(window) && data->draw_viewport) {
+@@ -2326,6 +2350,16 @@ void Wayland_DestroyWindow(_THIS, SDL_Window *window)
+ 
+         SDL_free(wind->outputs);
+ 
++        if (wind->fifo) {
++            int i;
++            for (i = 0; i < (int)SDL_arraysize(wind->queued_callbacks); i++) {
++                if (wind->queued_callbacks[i]) {
++                    wl_callback_destroy(wind->queued_callbacks[i]);
++                }
++            }
++            wp_fifo_v1_destroy(wind->fifo);
++        }
++
+         if (wind->gles_swap_frame_callback) {
+             wl_callback_destroy(wind->gles_swap_frame_callback);
+             WAYLAND_wl_proxy_wrapper_destroy(wind->gles_swap_frame_surface_wrapper);
+diff --git a/src/video/wayland/SDL_waylandwindow.h b/src/video/wayland/SDL_waylandwindow.h
+index 618fd21..d0eee1c 100644
+--- a/src/video/wayland/SDL_waylandwindow.h
++++ b/src/video/wayland/SDL_waylandwindow.h
+@@ -110,6 +110,11 @@ typedef struct
+     float pointer_scale_x;
+     float pointer_scale_y;
+     int drawable_width, drawable_height;
++    int buffer_transform; /* degrees the client rotates its frames by: 0, 90 or 270 */
++    struct wp_fifo_v1 *fifo; /* queue for the frames of a rotated window */
++    int queued_frames;
++    int skipped_frames;
++    struct wl_callback *queued_callbacks[2];
+     int fs_output_width, fs_output_height;
+     int window_width, window_height;
+     int system_min_required_width;
+@@ -156,6 +161,9 @@ extern int Wayland_SetWindowHitTest(SDL_Window *window, SDL_bool enabled);
+ extern int Wayland_FlashWindow(_THIS, SDL_Window *window, SDL_FlashOperation operation);
+ extern void Wayland_RemoveOutputFromWindow(SDL_WindowData *window, struct wl_output *output);
+ 
++/* Announce that the client draws rotated by 0, 90 or 270 degrees; the drawable size stays unrotated. */
++extern int Wayland_SetBufferTransform(SDL_Window *window, int degrees);
++
+ extern void Wayland_InitWin(SDL_VideoData *data);
+ extern void Wayland_QuitWin(SDL_VideoData *data);
+ 
+diff --git a/wayland-protocols/fifo-v1.xml b/wayland-protocols/fifo-v1.xml
+new file mode 100644
+index 0000000..3255929
+--- /dev/null
++++ b/wayland-protocols/fifo-v1.xml
+@@ -0,0 +1,143 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<protocol name="fifo_v1">
++  <copyright>
++    Copyright © 2023 Valve Corporation
++
++    Permission is hereby granted, free of charge, to any person obtaining a
++    copy of this software and associated documentation files (the "Software"),
++    to deal in the Software without restriction, including without limitation
++    the rights to use, copy, modify, merge, publish, distribute, sublicense,
++    and/or sell copies of the Software, and to permit persons to whom the
++    Software is furnished to do so, subject to the following conditions:
++
++    The above copyright notice and this permission notice (including the next
++    paragraph) shall be included in all copies or substantial portions of the
++    Software.
++
++    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
++    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
++    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
++    DEALINGS IN THE SOFTWARE.
++  </copyright>
++
++  <interface name="wp_fifo_manager_v1" version="1">
++    <description summary="protocol for fifo constraints">
++      When a Wayland compositor considers applying a content update,
++      it must ensure all the update's readiness constraints (fences, etc)
++      are met.
++
++      This protocol provides a way to use the completion of a display refresh
++      cycle as an additional readiness constraint.
++
++      Warning! The protocol described in this file is currently in the testing
++      phase. Backward compatible changes may be added together with the
++      corresponding interface version bump. Backward incompatible changes can
++      only be done by creating a new major version of the extension.
++    </description>
++
++    <enum name="error">
++      <description summary="fatal presentation error">
++        These fatal protocol errors may be emitted in response to
++        illegal requests.
++      </description>
++      <entry name="already_exists" value="0"
++             summary="fifo manager already exists for surface"/>
++    </enum>
++
++    <request name="destroy" type="destructor">
++      <description summary="unbind from the manager interface">
++        Informs the server that the client will no longer be using
++        this protocol object. Existing objects created by this object
++        are not affected.
++      </description>
++    </request>
++
++    <request name="get_fifo">
++      <description summary="request fifo interface for surface">
++        Establish a fifo object for a surface that may be used to add
++        display refresh constraints to content updates.
++
++        Only one such object may exist for a surface and attempting
++        to create more than one will result in an already_exists
++        protocol error. If a surface is acted on by multiple software
++        components, general best practice is that only the component
++        performing wl_surface.attach operations should use this protocol.
++      </description>
++      <arg name="id" type="new_id" interface="wp_fifo_v1"/>
++      <arg name="surface" type="object" interface="wl_surface"/>
++    </request>
++  </interface>
++
++  <interface name="wp_fifo_v1" version="1">
++    <description summary="fifo interface">
++      A fifo object for a surface that may be used to add
++      display refresh constraints to content updates.
++    </description>
++
++    <enum name="error">
++      <description summary="fatal error">
++        These fatal protocol errors may be emitted in response to
++        illegal requests.
++      </description>
++      <entry name="surface_destroyed" value="0"
++             summary="the associated surface no longer exists"/>
++    </enum>
++
++    <request name="set_barrier">
++      <description summary="sets the start point for a fifo constraint">
++        When the content update containing the "set_barrier" is applied,
++        it sets a "fifo_barrier" condition on the surface associated with
++        the fifo object. The condition is cleared immediately after the
++        following latching deadline for non-tearing presentation.
++
++        The compositor may clear the condition early if it must do so to
++        ensure client forward progress assumptions.
++
++        To wait for this condition to clear, use the "wait_barrier" request.
++
++        "set_barrier" is double-buffered state, see wl_surface.commit.
++
++        Requesting set_barrier after the fifo object's surface is
++        destroyed will generate a "surface_destroyed" error.
++      </description>
++    </request>
++
++    <request name="wait_barrier">
++      <description summary="adds a fifo constraint to a content update">
++        Indicate that this content update is not ready while a
++        "fifo_barrier" condition is present on the surface.
++
++        This means that when the content update containing "set_barrier"
++        was made active at a latching deadline, it will be active for
++        at least one refresh cycle. A content update which is allowed to
++        tear might become active after a latching deadline if no content
++        update became active at the deadline.
++
++        The constraint must be ignored if the surface is a subsurface in
++        synchronized mode. If the surface is not being updated by the
++        compositor (off-screen, occluded) the compositor may ignore the
++        constraint. Clients must use an additional mechanism such as
++        frame callbacks or timestamps to ensure throttling occurs under
++        all conditions.
++
++        "wait_barrier" is double-buffered state, see wl_surface.commit.
++
++        Requesting "wait_barrier" after the fifo object's surface is
++        destroyed will generate a "surface_destroyed" error.
++      </description>
++    </request>
++
++    <request name="destroy" type="destructor">
++      <description summary="destroy the fifo interface">
++        Informs the server that the client will no longer be using
++        this protocol object.
++
++        Surface state changes previously made by this protocol are
++        unaffected by this object's destruction.
++      </description>
++    </request>
++  </interface>
++</protocol>
