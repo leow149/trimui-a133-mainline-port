@@ -311,6 +311,30 @@ Paper Mario's intro isn't in that table and may show small glitches.
 Reading from GPU memory is slow because all of it is mapped uncached (one memory type, `map_wc` in the kernel): 320x240 pixels
 take 13-17 ms one by one, 2.6 ms with memcpy, 0.4 ms from normal memory (`driver-tests/glread.c`). Turnip offers a cached memory type for this.
 
+### Cached graphics memory
+
+Kernel: `DRM_PVR_BO_CPU_CACHED` (driver version 1.1). Vulkan driver: a second memory type, `HOST_CACHED` but not
+`HOST_COHERENT`, with cache maintenance in vkFlush/InvalidateMappedMemoryRanges; not offered on older kernels or 32-bit.
+Zink uses it for staging buffers, except persistent or coherent ones. Zink's ranges and invalidation for non-coherent
+memory had to be fixed for that.
+
+| 320x240 RGBA (`glread.c`) | before | cached |
+|---|---|---|
+| memcpy from a mapped pixel buffer | 2.4 ms | 0.15 ms |
+| pixel loop | 12.7 ms | 0.5 ms |
+| glReadPixels to normal memory | 4.6 ms | 2.4 ms |
+| memcpy from a persistently mapped buffer | 2.4 ms | 2.5 ms |
+
+Games, 40 s, fps: Perfect Dark 41.8 and 39.9 before, 43.1 and 42.0 after; Conker 45.1 before, 46.5 after (one run each).
+
+### Writes to texel buffers
+
+The GE8300 only stores texel (0, 0) with its image write instruction. That was worked around for images, but not for
+buffers, so glReadPixels into a pixel buffer returned a single correct pixel if Mesa's fragment shader path was used
+(37x23 and smaller failed; 320x240 and larger are fine). The compiler now writes buffers with plain stores, and Zink no
+longer reports formatless stores for this driver, because the workaround has to know the format. `glstale.c` checks every
+pixel: 0 of 1,275 readbacks wrong, compared with two thirds or more of those through a pixel buffer before.
+
 ## GPU hang with changing depth bias values
 
 Perfect Dark's intro hung the GPU about 97 s after its start ("Guilty lockup", data master Fragment; a hitch of 0.1 to

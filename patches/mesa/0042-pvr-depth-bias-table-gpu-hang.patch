@@ -1,0 +1,98 @@
+diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+index 2fcfced..804fd14 100644
+--- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
++++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
+@@ -384,6 +384,11 @@ pvr_cmd_buffer_upload_tables(struct pvr_device *device,
+ 
+    assert(!sub_cmd->depth_bias_bo && !sub_cmd->scissor_bo);
+ 
++   sub_cmd->single_isp_tile =
++      PVR_HAS_FEATURE(&device->pdevice->dev_info, roguexe) &&
++      util_dynarray_num_elements(&cmd_buffer->depth_bias_array,
++                                 struct pvr_depth_bias_state) > 2;
++
+    if (cmd_buffer->depth_bias_array.size > 0) {
+       result =
+          pvr_gpu_upload(device,
+@@ -2059,6 +2064,7 @@ static VkResult pvr_sub_cmd_gfx_job_init(const struct pvr_device_info *dev_info,
+    job->frag_uses_atomic_ops = sub_cmd->frag_uses_atomic_ops;
+    job->disable_compute_overlap = false;
+    job->max_shared_registers = cmd_buffer->state.max_shared_regs;
++   job->single_isp_tile = sub_cmd->single_isp_tile;
+ 
+    if (!cmd_buffer->state.current_sub_cmd->is_suspend) {
+       assert(cmd_buffer->state.current_sub_cmd->type ==
+@@ -7452,6 +7458,8 @@ pvr_setup_isp_depth_bias_scissor_state(struct pvr_cmd_buffer *const cmd_buffer)
+    if (ispctl->dbenable &&
+        (BITSET_TEST(dynamic_state->dirty,
+                     MESA_VK_DYNAMIC_RS_DEPTH_BIAS_FACTORS) ||
++        BITSET_TEST(dynamic_state->dirty,
++                    MESA_VK_DYNAMIC_RS_DEPTH_BIAS_ENABLE) ||
+         cmd_buffer->depth_bias_array.size == 0)) {
+       struct pvr_depth_bias_state depth_bias = {
+          .constant_factor = pvr_calculate_final_depth_bias_contant_factor(
+@@ -7462,11 +7470,21 @@ pvr_setup_isp_depth_bias_scissor_state(struct pvr_cmd_buffer *const cmd_buffer)
+          .clamp = dynamic_state->rs.depth_bias.clamp,
+       };
+ 
+-      ppp_state->depthbias_scissor_indices.depthbias_index =
++      const uint32_t count =
+          util_dynarray_num_elements(&cmd_buffer->depth_bias_array,
+-                                    __typeof__(depth_bias));
++                                    struct pvr_depth_bias_state);
+ 
+-      util_dynarray_append(&cmd_buffer->depth_bias_array, depth_bias);
++      if (count == 0 ||
++          memcmp(util_dynarray_top_ptr(&cmd_buffer->depth_bias_array,
++                                       struct pvr_depth_bias_state),
++                 &depth_bias,
++                 sizeof(depth_bias))) {
++         util_dynarray_append(&cmd_buffer->depth_bias_array, depth_bias);
++      }
++
++      ppp_state->depthbias_scissor_indices.depthbias_index =
++         util_dynarray_num_elements(&cmd_buffer->depth_bias_array,
++                                    struct pvr_depth_bias_state) - 1;
+ 
+       header->pres_ispctl_dbsc = true;
+    }
+diff --git a/src/imagination/vulkan/pvr_arch_job_render.c b/src/imagination/vulkan/pvr_arch_job_render.c
+index d7f8ff6..2ea623e 100644
+--- a/src/imagination/vulkan/pvr_arch_job_render.c
++++ b/src/imagination/vulkan/pvr_arch_job_render.c
+@@ -943,6 +943,9 @@ static void pvr_frag_state_stream_init(struct pvr_render_ctx *ctx,
+                                   &isp_ctl,
+                                   &pixel_ctl);
+ 
++   if (job->single_isp_tile)
++      isp_ctl = 0;
++
+    pvr_csb_pack ((uint64_t *)stream_ptr, CR_ISP_SCISSOR_BASE, value) {
+       value.addr = job->scissor_table_addr;
+    }
+diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
+index 1e837ca..03353a5 100644
+--- a/src/imagination/vulkan/pvr_cmd_buffer.h
++++ b/src/imagination/vulkan/pvr_cmd_buffer.h
+@@ -187,6 +187,8 @@ struct pvr_sub_cmd_gfx {
+ 
+    uint32_t max_tiles_in_flight;
+ 
++   bool single_isp_tile;
++
+    bool empty_cmd;
+ 
+    /* True if any fragment shader used in this sub command uses atomic
+diff --git a/src/imagination/vulkan/pvr_job_render.h b/src/imagination/vulkan/pvr_job_render.h
+index 8320328..f8a1c1e 100644
+--- a/src/imagination/vulkan/pvr_job_render.h
++++ b/src/imagination/vulkan/pvr_job_render.h
+@@ -133,6 +133,8 @@ struct pvr_render_job {
+     */
+    uint32_t max_tiles_in_flight;
+ 
++   bool single_isp_tile;
++
+    uint64_t pbe_reg_words[PVR_MAX_COLOR_ATTACHMENTS]
+                          [ROGUE_NUM_PBESTATE_REG_WORDS];
+    uint64_t pr_pbe_reg_words[PVR_MAX_COLOR_ATTACHMENTS]
