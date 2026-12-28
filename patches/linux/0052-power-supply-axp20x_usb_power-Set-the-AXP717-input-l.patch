@@ -15,6 +15,9 @@ board limit for a dedicated charger or anything not detected as a PC
 port, since USB-C chargers often show no BC1.2 signature. Also run the
 VBUS work once at probe, so a supply that is present at boot is handled.
 
+When VBUS goes away, and on resume, go back to 500 mA until the next result:
+the next supply may be a PC port.
+
 Tested on the TrimUI Smart Pro (limit 2.5 A) with a 140 W USB-C charger:
 DCP detected at boot, limit 2.5 A. At 2.5 A input and 1.92 A charge
 current the input power at the meter rises from 5.9 W to 8.0 W.

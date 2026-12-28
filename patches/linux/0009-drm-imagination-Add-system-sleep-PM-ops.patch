@@ -9,13 +9,17 @@ and the first runtime PM get after resume fails with -EINVAL
 ("pvr_power_get returned error -22, attempting recovery"). The recovery
 can end in "GPU device lost" with the client stuck.
 
-Route system sleep through the runtime PM callbacks with
-pm_runtime_force_suspend()/pm_runtime_force_resume(), so the firmware is
-stopped and the GPU powered down before sleep and brought back after.
+Add system sleep callbacks that go through the runtime PM ones, so the
+firmware is stopped and the GPU powered down before sleep and brought back
+after. pm_runtime_force_suspend() ignores the power references of queued
+and running jobs, so wait for them to finish first, and refuse to suspend
+with -EBUSY if they don't within two seconds. A lost device has nothing to
+power down and must not block system suspend.
 
-Tested on the TrimUI Smart Pro (A133, GE8300): vkcube (60 frames) works
-before suspend and after each of three s2idle cycles, with no pvr errors.
-Before, the first render after one suspend cycle lost the device.
+Tested on the TrimUI Smart Pro (A133, GE8300) with three GL clients
+rendering across five suspend cycles: all pictures were right afterwards,
+with no pvr errors. Without the callbacks, the first render after a suspend
+cycle lost the device.
 
 Fixes: 727538a4bbff ("drm/imagination: Implement power management")
 Cc: stable@vger.kernel.org
