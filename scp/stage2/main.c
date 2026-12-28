@@ -26,7 +26,8 @@ static void log_(u32 tag, u32 val)
 }
 
 void *memcpy(void *d, const void *s, size_t n) { char *a = d; const char *b = s; while (n--) *a++ = *b++; return d; }
-void abort(void) { log_(0xab0b0000, 0); while (1) ; }
+static void restart(u32 why);
+void abort(void) { restart(0xab); while (1) ; }
 
 static u32 timeouts;
 void mctl_await_completion(u32 *reg, u32 mask, u32 val)
@@ -37,12 +38,17 @@ void mctl_await_completion(u32 *reg, u32 mask, u32 val)
 }
 
 #define CTL ((struct sunxi_mctl_ctl_reg *)SUNXI_DRAM_CTL0_BASE)
-static void dram_sleep(void)
+static bool dram_sleep(void)
 {
 	void *const ccm = (void *)SUNXI_CCM_BASE;
 
 	setbits_le32(&CTL->pwrctl, BIT(5) | BIT(0));
 	mctl_await_completion(&CTL->statr, 7, 3);
+	if ((readl(&CTL->statr) & 7) != 3) {	/* still in use: nothing is lost yet, so go back */
+		writel(REGS[0x30 / 4], &CTL->pwrctl);
+		log_(0xdead0003, readl(&CTL->statr));
+		return false;
+	}
 	udelay(1);
 	clrbits_le32((void *)(SUNXI_PRCM_BASE + CCU_PRCM_SYS_PWROFF_GATING), BIT(4));	/* hold the pads */
 	writel(0, &CTL->swctl);
@@ -58,6 +64,7 @@ static void dram_sleep(void)
 	clrbits_le32(ccm + CCU_H6_DRAM_GATE_RESET, BIT(RESET_SHIFT));
 	clrbits_le32(ccm + CCU_H6_MBUS_CFG, MBUS_ENABLE);
 	clrbits_le32(ccm + CCU_H6_MBUS_CFG, MBUS_RESET);
+	return true;
 }
 
 /* Linux stops its watchdog while suspended, so arm it here. n: 0x8 = 10 s, 0xb = 16 s. Linux takes over on resume. */
@@ -194,19 +201,23 @@ static void vcpu_down(void)
 }
 static void vcpu_up(void)
 {
-	u32 i;
+	u32 i, bad = 1;
 
 	if (!vcpu_off)
 		return;
 	twi_begin();
 	slave = 0x41;
-	for (i = 0; i < 20 && axp_mod(0, 0, vcpu_sel[0] & BIT(7)); i++)
-		udelay(1000);
-	axp_mod(1, 0, vcpu_sel[1] & BIT(7));
+	for (i = 0; i < 20 && bad; i++) {
+		bad = axp_mod(0, 0, vcpu_sel[0] & BIT(7)) | axp_mod(1, 0, vcpu_sel[1] & BIT(7));
+		if (bad)
+			udelay(1000);
+	}
 	slave = 0x34;
 	twi_end();
 	udelay(3000);
 	log_(0x93, i);
+	if (bad)
+		restart(0x93);
 }
 
 /* Watchdog in the always-on part; the other one loses its clock and power. Writes need the key in the upper half. */
@@ -215,6 +226,26 @@ static void r_wdog(u32 n)
 	writel(0x16aa0001, 0x07020414);
 	writel(0x16aa0000 | (n ? n << 4 | 1 : 0), 0x07020418);
 	writel(0xa57 << 1 | 1, 0x07020410);
+}
+
+/*
+ * Something didn't come back, or the DRAM contents can't be trusted: Linux must not continue and write them to the SD
+ * card. Let the PMIC turn everything off and on. The watchdog only resets the SoC and leaves the supplies as they are.
+ */
+static void restart(u32 why)
+{
+	u32 t = now();
+
+	log_(0xdeadf000 | why, timeouts);
+	r_wdog(0xb);
+	slave = 0x34;
+	twi_begin();
+	while (now() - t < 2000000u * TPUS) {
+		axp_mod(0x27, 0, BIT(1));
+		udelay(10000);
+	}
+	r_wdog(1);
+	while (1) ;
 }
 
 /*
@@ -258,8 +289,8 @@ static void aldo4_down(void)
 		axp(false, 0x80, &d); axp(false, AXP_LDO_EN, &l); axp(false, 0x91, &c);
 		log_(0x92, d << 16 | l << 8 | c);
 	}
-	aldo4_off = !axp_mod(AXP_LDO_EN, BIT(3), 0);
-	log_(0x90, aldo4_off);
+	aldo4_off = true;		/* also when only the answer got lost */
+	log_(0x90, axp_mod(AXP_LDO_EN, BIT(3), 0));
 }
 static void aldo4_up(void)
 {
@@ -268,6 +299,8 @@ static void aldo4_up(void)
 	for (i = 0; i < 20 && axp_mod(AXP_LDO_EN, 0, BIT(3)); i++)
 		udelay(1000);
 	log_(0x91, i);
+	if (i == 20)
+		restart(0x91);
 	udelay(5000);
 	ar100_clk(0);
 	log_(0x92, 0);
@@ -516,8 +549,8 @@ static void vsys_down(void)
 	clrbits_le32(SUNXI_PRCM_BASE + 0x260, BIT(0));
 	clrsetbits_le32(SUNXI_PRCM_BASE + 0x254, BIT(1), BIT(0));
 	setbits_le32(SUNXI_PRCM_BASE + 0x250, BIT(2));
-	vsys_is_off = !axp_mod(0x80, BIT(1), 0);
-	log_(0xb2, vsys_is_off);
+	vsys_is_off = true;		/* it's disconnected already, so vsys_up() is needed in any case */
+	log_(0xb2, axp_mod(0x80, BIT(1), 0));
 }
 static void vsys_up(void)
 {
@@ -525,8 +558,10 @@ static void vsys_up(void)
 
 	for (i = 0; i < 20 && axp_mod(0x80, 0, BIT(1)); i++)
 		udelay(1000);
-	udelay(5000);
 	log_(0xb3, i);
+	if (i == 20)
+		restart(0xb3);
+	udelay(5000);
 }
 static void vsys_connect(void)
 {
@@ -632,8 +667,16 @@ int main(void)
 	if (PARAM[0] & MODE_VSYS)
 		sys_save();
 	writel(0, 0x07000118);
-	if (PARAM[0] & MODE_DRAM)
-		dram_sleep();
+	if ((PARAM[0] & MODE_DRAM) && !dram_sleep()) {
+		if (!(PARAM[0] & MODE_SYS)) {
+			writel(gicd_ctlr, GICD);
+			return 0;
+		}
+		vcpu_up();
+		cluster_on(MBOX[2]);
+		goto out;
+	}
+	timeouts = 0;		/* it is in self-refresh, from here on they count */
 	log_(0x30, readl(0x03001010));
 	if (PARAM[0] & MODE_PLL)
 		plls_off();
@@ -712,7 +755,10 @@ int main(void)
 	log_(0x43, readl(&CTL->statr));
 	mctl_dfi_init(&para);
 	log_(0x44, readl(&CTL->statr));
-	log_(0x45, mctl_calibrate_phy(&para, &cfg));
+	bad = !mctl_calibrate_phy(&para, &cfg);
+	log_(0x45, bad);
+	if (bad || timeouts)
+		restart(0x45);
 	nsi_set_master_priority();	/* lost with the MBUS reset; without it the display underruns under GPU load */
 	writel(REGS[0x30 / 4], &CTL->pwrctl);
 #ifndef PRODUCTION
@@ -728,6 +774,7 @@ int main(void)
 	}
 #endif
 	log_(0x52, bad);
+out:
 	r_wdog(PARAM[0] & MODE_SYS ? 0xb : 0);
 	wdog(0xb);
 #ifndef PRODUCTION
