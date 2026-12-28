@@ -310,3 +310,30 @@ Paper Mario's intro isn't in that table and may show small glitches.
 
 Reading from GPU memory is slow because all of it is mapped uncached (one memory type, `map_wc` in the kernel): 320x240 pixels
 take 13-17 ms one by one, 2.6 ms with memcpy, 0.4 ms from normal memory (`driver-tests/glread.c`). Turnip offers a cached memory type for this.
+
+## GPU hang with changing depth bias values
+
+Perfect Dark's intro hung the GPU about 97 s after its start ("Guilty lockup", data master Fragment; a hitch of 0.1 to
+0.3 s, then the game goes on). The driver of 27 December did it too. The firmware log shows the scene's fragment job
+standing still with all 64 shader slots empty.
+
+What decides it is the depth bias table. The driver appends an entry whenever the application sets the values; Perfect
+Dark alternates between two values, so a job had up to 13 entries.
+
+| Test in the game (saved state just before the spot) | runs with a hang |
+| --- | --- |
+| unchanged, 2 tiles in flight | nearly all |
+| 1 tile in the ISP, all 10 partitions | 0 of 3 |
+| depth bias off, everything still drawn | 0 of 3 |
+| depth bias on, all values 0 | 3 of 3 |
+| 1 or 2 table entries per job | 0 of 25 |
+| 3 to 6 entries, used in turn | 6 of 12 |
+
+Ruled out: compiler options (all off still hangs), shared registers (at most 292 used), triangle and pixel merging,
+ISP_CTL bits 18, 19, 25 and 26, alignment and padding of the table.
+
+Storing each value only once cures Perfect Dark but hangs with three or more values, even with one tile
+(`tools/gpu/driver-tests/gldb.c`). It looks as if the ISP can't go back to an earlier entry once more than two are in
+use; with several tiles in flight that happens by itself, each tile starts at the first entry. This is a conclusion from
+the tests, there is no documentation. So the driver (patch 0042) keeps the entry numbers increasing and renders jobs with
+more than two entries with one tile in the ISP.
