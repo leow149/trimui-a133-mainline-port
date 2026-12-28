@@ -1,0 +1,490 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 03:53:31 +0100
+Subject: [PATCH] feat(allwinner): add system suspend for the A133
+
+BL31 runs from DRAM, so it can't turn off the DRAM or its own cluster. Let
+firmware on the AR100 do it: BL31 copies it to SRAM A2, starts it for each
+system suspend, passes the warm entry point in a mailbox and waits in WFI.
+The firmware turns off the DRAM, the PLLs and most supplies, waits for the
+RTC or the PMIC, turns everything on again and releases core 0.
+
+The firmware is not part of TF-A. It comes as a header in SUNXI_AR100_FW_DIR,
+without that system suspend is not offered. If the firmware doesn't answer,
+the call is refused.
+
+The system counter stands still while its clock is off, so move it forward
+by the time that passed. The RTC only counts seconds, and its alarm always
+wakes the system at the start of one, which adds half a second per suspend
+on average. So measure the time with the R_TIMER, which runs from the same
+32768 Hz crystal, and use the RTC for its overflows.
+---
+ plat/allwinner/common/allwinner-common.mk     |   6 +
+ plat/allwinner/common/include/sunxi_private.h |  15 +-
+ plat/allwinner/common/sunxi_native_pm.c       |  55 +++-
+ plat/allwinner/common/sunxi_pm.c              |  15 +-
+ plat/allwinner/sun50i_a133/platform.mk        |  11 +
+ plat/allwinner/sun50i_a133/sunxi_suspend.c    | 254 ++++++++++++++++++
+ 6 files changed, 347 insertions(+), 9 deletions(-)
+ create mode 100644 plat/allwinner/sun50i_a133/sunxi_suspend.c
+
+diff --git a/plat/allwinner/common/allwinner-common.mk b/plat/allwinner/common/allwinner-common.mk
+index 816eb512d..657363318 100644
+--- a/plat/allwinner/common/allwinner-common.mk
++++ b/plat/allwinner/common/allwinner-common.mk
+@@ -43,6 +43,12 @@ SUNXI_NATIVE_CPU_IDLE	?=	0
+ 
+ $(call assert_boolean,SUNXI_NATIVE_CPU_IDLE)
+ $(eval $(call add_define,SUNXI_NATIVE_CPU_IDLE))
++
++# Let the native PSCI offer system suspend, done by firmware on the AR100.
++SUNXI_NATIVE_SYS_SUSPEND ?=	0
++
++$(call assert_boolean,SUNXI_NATIVE_SYS_SUSPEND)
++$(eval $(call add_define,SUNXI_NATIVE_SYS_SUSPEND))
+ $(call assert_boolean,SUNXI_PSCI_USE_NATIVE)
+ $(call assert_boolean,SUNXI_PSCI_USE_SCPI)
+ $(eval $(call add_define,SUNXI_PSCI_USE_NATIVE))
+diff --git a/plat/allwinner/common/include/sunxi_private.h b/plat/allwinner/common/include/sunxi_private.h
+index 49e52fd57..a7688aaa6 100644
+--- a/plat/allwinner/common/include/sunxi_private.h
++++ b/plat/allwinner/common/include/sunxi_private.h
+@@ -21,13 +21,24 @@ void sunxi_cpu_power_off_self(void);
+ void sunxi_power_down(void);
+ 
+ #if SUNXI_PSCI_USE_NATIVE
+-void sunxi_set_native_psci_ops(const plat_psci_ops_t **psci_ops);
++void sunxi_set_native_psci_ops(uintptr_t sec_entrypoint,
++					     const plat_psci_ops_t **psci_ops);
+ #else
+-static inline void sunxi_set_native_psci_ops(const plat_psci_ops_t **psci_ops)
++static inline void sunxi_set_native_psci_ops(uintptr_t sec_entrypoint,
++					     const plat_psci_ops_t **psci_ops)
+ {
+ }
+ #endif
+ /* Turning off idle cores without the help of an SCP */
++#if SUNXI_NATIVE_SYS_SUSPEND
++void sunxi_sys_suspend_init(void);
++bool sunxi_sys_suspend_ready(void);
++void sunxi_sys_suspend_prepare(uintptr_t entry);
++void sunxi_sys_suspend_finish(void);
++#endif
++
++void sunxi_program_entrypoints(uintptr_t sec_entrypoint);
++
+ #if SUNXI_NATIVE_CPU_IDLE
+ bool sunxi_cpu_idle_supported(void);
+ void sunxi_cpu_idle_init(void);
+diff --git a/plat/allwinner/common/sunxi_native_pm.c b/plat/allwinner/common/sunxi_native_pm.c
+index 7e62b0d6e..685465fd4 100644
+--- a/plat/allwinner/common/sunxi_native_pm.c
++++ b/plat/allwinner/common/sunxi_native_pm.c
+@@ -41,8 +41,51 @@ static void sunxi_pwr_domain_on_finish(const psci_power_state_t *target_state)
+ }
+ 
+ #if SUNXI_NATIVE_CPU_IDLE
++#if SUNXI_NATIVE_SYS_SUSPEND
++static uintptr_t warm_entrypoint;
++
++static bool sunxi_is_sys_suspend(const psci_power_state_t *target_state)
++{
++	return is_local_state_off(target_state->pwr_domain_state[PLAT_MAX_PWR_LVL]) != 0;
++}
++
++/*
++ * Without the firmware only the core is reported as off, so that PSCI refuses
++ * the call. With no level off at all it wouldn't.
++ */
++static void sunxi_get_sys_suspend_power_state(psci_power_state_t *req_state)
++{
++	plat_local_state_t state = sunxi_sys_suspend_ready() ?
++				   PLAT_MAX_OFF_STATE : PSCI_LOCAL_STATE_RUN;
++
++	req_state->pwr_domain_state[MPIDR_AFFLVL0] = PLAT_MAX_OFF_STATE;
++	for (unsigned int i = MPIDR_AFFLVL1; i <= PLAT_MAX_PWR_LVL; i++) {
++		req_state->pwr_domain_state[i] = state;
++	}
++}
++
++static void sunxi_pwr_domain_suspend(const psci_power_state_t *target_state)
++{
++	if (sunxi_is_sys_suspend(target_state)) {
++		gicv2_cpuif_disable();
++		sunxi_sys_suspend_prepare(warm_entrypoint);
++		return;
++	}
++
++	sunxi_pwr_domain_off(target_state);
++}
++#else
++#define sunxi_pwr_domain_suspend	sunxi_pwr_domain_off
++#endif
++
+ static void sunxi_pwr_domain_suspend_finish(const psci_power_state_t *target_state)
+ {
++#if SUNXI_NATIVE_SYS_SUSPEND
++	if (sunxi_is_sys_suspend(target_state)) {
++		sunxi_program_entrypoints(warm_entrypoint);
++		sunxi_sys_suspend_finish();
++	}
++#endif
+ 	sunxi_cpu_idle_finish();
+ 	sunxi_pwr_domain_on_finish(target_state);
+ }
+@@ -122,20 +165,28 @@ static const plat_psci_ops_t sunxi_native_psci_ops = {
+ 	.pwr_domain_off			= sunxi_pwr_domain_off,
+ 	.pwr_domain_on_finish		= sunxi_pwr_domain_on_finish,
+ #if SUNXI_NATIVE_CPU_IDLE
+-	.pwr_domain_suspend		= sunxi_pwr_domain_off,
++	.pwr_domain_suspend		= sunxi_pwr_domain_suspend,
+ 	.pwr_domain_suspend_finish	= sunxi_pwr_domain_suspend_finish,
+ 	.pwr_domain_pwr_down		= sunxi_pwr_domain_pwr_down,
+ 	.validate_power_state		= sunxi_validate_power_state,
++#endif
++#if SUNXI_NATIVE_SYS_SUSPEND
++	.get_sys_suspend_power_state	= sunxi_get_sys_suspend_power_state,
+ #endif
+ 	.system_off			= sunxi_system_off,
+ 	.system_reset			= sunxi_system_reset,
+ 	.validate_ns_entrypoint		= sunxi_validate_ns_entrypoint,
+ };
+ 
+-void sunxi_set_native_psci_ops(const plat_psci_ops_t **psci_ops)
++void sunxi_set_native_psci_ops(uintptr_t sec_entrypoint,
++			       const plat_psci_ops_t **psci_ops)
+ {
+ #if SUNXI_NATIVE_CPU_IDLE
+ 	sunxi_cpu_idle_init();
++#endif
++#if SUNXI_NATIVE_SYS_SUSPEND
++	warm_entrypoint = sec_entrypoint;
++	sunxi_sys_suspend_init();
+ #endif
+ 	*psci_ops = &sunxi_native_psci_ops;
+ }
+diff --git a/plat/allwinner/common/sunxi_pm.c b/plat/allwinner/common/sunxi_pm.c
+index ebc406b91..a92c78516 100644
+--- a/plat/allwinner/common/sunxi_pm.c
++++ b/plat/allwinner/common/sunxi_pm.c
+@@ -40,11 +40,8 @@ int sunxi_validate_ns_entrypoint(uintptr_t ns_entrypoint)
+ 	return PSCI_E_SUCCESS;
+ }
+ 
+-int plat_setup_psci_ops(uintptr_t sec_entrypoint,
+-			const plat_psci_ops_t **psci_ops)
++void sunxi_program_entrypoints(uintptr_t sec_entrypoint)
+ {
+-	assert(psci_ops);
+-
+ 	/* Program all CPU entry points. */
+ 	for (unsigned int cpu = 0; cpu < PLATFORM_CORE_COUNT; ++cpu) {
+ 		if (sunxi_cpucfg_has_per_cluster_regs()) {
+@@ -59,13 +56,21 @@ int plat_setup_psci_ops(uintptr_t sec_entrypoint,
+ 				      sec_entrypoint >> 32);
+ 		}
+ 	}
++}
++
++int plat_setup_psci_ops(uintptr_t sec_entrypoint,
++			const plat_psci_ops_t **psci_ops)
++{
++	assert(psci_ops);
++
++	sunxi_program_entrypoints(sec_entrypoint);
+ 
+ 	if (sunxi_set_scpi_psci_ops(psci_ops) == 0) {
+ 		INFO("PSCI: Suspend is available via SCPI\n");
+ 		psci_is_scpi = true;
+ 	} else {
+ 		INFO("PSCI: Suspend is unavailable\n");
+-		sunxi_set_native_psci_ops(psci_ops);
++		sunxi_set_native_psci_ops(sec_entrypoint, psci_ops);
+ 	}
+ 
+ 	return 0;
+diff --git a/plat/allwinner/sun50i_a133/platform.mk b/plat/allwinner/sun50i_a133/platform.mk
+index f2cf0f229..554ad85e2 100644
+--- a/plat/allwinner/sun50i_a133/platform.mk
++++ b/plat/allwinner/sun50i_a133/platform.mk
+@@ -11,9 +11,20 @@ SUNXI_PSCI_USE_SCPI	:=	0
+ SUNXI_PSCI_USE_NATIVE	:=	1
+ SUNXI_NATIVE_CPU_IDLE	:=	1
+ 
++# Directory of sunxi_ar100_fw.h, the AR100 firmware that system suspend needs.
++SUNXI_AR100_FW_DIR	?=
++ifneq (${SUNXI_AR100_FW_DIR},)
++SUNXI_NATIVE_SYS_SUSPEND :=	1
++endif
++
+ # The differences between the platform are covered by the include files.
+ include plat/allwinner/common/allwinner-common.mk
+ include plat/allwinner/common/allwinner-common-a53.mk
+ 
+ BL31_SOURCES		+=	common/fdt_wrappers.c		\
+ 				drivers/mentor/i2c/mi2cv.c
++
++ifeq (${SUNXI_NATIVE_SYS_SUSPEND},1)
++PLAT_INCLUDES		+=	-I${SUNXI_AR100_FW_DIR}
++BL31_SOURCES		+=	${AW_PLAT}/${PLAT}/sunxi_suspend.c
++endif
+diff --git a/plat/allwinner/sun50i_a133/sunxi_suspend.c b/plat/allwinner/sun50i_a133/sunxi_suspend.c
+new file mode 100644
+index 000000000..86c51e7ce
+--- /dev/null
++++ b/plat/allwinner/sun50i_a133/sunxi_suspend.c
+@@ -0,0 +1,254 @@
++/*
++ * Copyright (c) 2026, ARM Limited and Contributors. All rights reserved.
++ *
++ * SPDX-License-Identifier: BSD-3-Clause
++ */
++
++/*
++ * System suspend for the A133, with the help of firmware on the AR100.
++ *
++ * BL31 runs from DRAM, so it can't turn off the DRAM or its own cluster. It
++ * flushes the caches, tells the AR100 through a mailbox in SRAM A2 and waits in
++ * WFI. The AR100 saves the registers, turns everything off, waits
++ * for a wakeup, turns everything on and releases core 0 from reset at the warm
++ * boot entry point.
++ *
++ * The firmware is part of BL31. It is copied to SRAM A2 and started for each
++ * suspend, unless a test program of the OS has already started another one. If
++ * it doesn't answer, the suspend is refused.
++ */
++
++#include <arch_helpers.h>
++#include <common/debug.h>
++#include <drivers/arm/gicv2.h>
++#include <drivers/delay_timer.h>
++#include <lib/mmio.h>
++#include <plat/common/platform.h>
++
++#include <sunxi_ar100_fw.h>
++#include <sunxi_cpucfg.h>
++#include <sunxi_mmap.h>
++#include <sunxi_private.h>
++
++#define AR100_VECTOR		(SUNXI_SRAM_A2_BASE + U(0x100))	/* reset */
++#define AR100_FW		(SUNXI_SRAM_A2_BASE + U(0x4000))
++#define AR100_PARAM		(SUNXI_SRAM_A2_BASE + U(0x12000))
++#define AR100_PARAM_SIZE	U(0x800)
++#define AR100_RESET_REG		U(0x07000400)
++/* DRAM, wakeup sources, PLLs, ALDO4, vdd-cpu, system suspend, vdd-sys */
++#define AR100_MODE		U(0x49f)
++
++#define R_WDOG_MODE_REG		U(0x07020418)
++#define R_WDOG_OFF		U(0x16aa0000)
++
++/* Mailbox: ready (AR100), command (BL31), warm entry point */
++#define MBOX			(SUNXI_SRAM_A2_BASE + U(0x12e00))
++#define MBOX_READY		(MBOX + U(0x0))
++#define MBOX_COMMAND		(MBOX + U(0x4))
++#define MBOX_ENTRY		(MBOX + U(0x8))
++#define MBOX_SIZE		U(0x100)
++#define MBOX_MAGIC_READY	U(0x5c9a11fe)
++#define MBOX_MAGIC_SUSPEND	U(0x5c9a50ff)
++
++#define RTC_DAY_REG		U(0x07000010)
++#define RTC_HMS_REG		U(0x07000014)
++
++/* Counts down at 32768 Hz, from the same crystal as the RTC. */
++#define R_TIMER_GATE_REG	U(0x0701011c)
++#define R_TIMER_GATE_RESET	(BIT_32(16) | BIT_32(0))
++#define R_TIMER_CTRL_REG	U(0x07020010)
++#define R_TIMER_CTRL_RELOAD	BIT_32(1)
++#define R_TIMER_CTRL_EN		BIT_32(0)
++#define R_TIMER_INTERVAL_REG	U(0x07020014)
++#define R_TIMER_VALUE_REG	U(0x07020018)
++#define LOSC_HZ			U(32768)
++
++#define SYSCNT_CTRL_REG		U(0x08120000)
++#define SYSCNT_LO_REG		U(0x08120008)
++#define SYSCNT_HI_REG		U(0x0812000c)
++
++static uint64_t saved_count;
++static uint32_t saved_seconds;
++static uint32_t saved_timer;
++
++static uint32_t rtc_seconds(void)
++{
++	uint32_t day, hms;
++
++	do {
++		day = mmio_read_32(RTC_DAY_REG);
++		hms = mmio_read_32(RTC_HMS_REG);
++	} while (day != mmio_read_32(RTC_DAY_REG));
++
++	return (day & 0xffffU) * 86400U + ((hms >> 16) & 0x1fU) * 3600U +
++	       ((hms >> 8) & 0x3fU) * 60U + (hms & 0x3fU);
++}
++
++/* The counter runs on another clock than the bus. */
++static uint32_t r_timer_read(void)
++{
++	uint32_t val, prev = mmio_read_32(R_TIMER_VALUE_REG);
++
++	for (unsigned int i = 0U; i < 10U; i++) {
++		val = mmio_read_32(R_TIMER_VALUE_REG);
++		if (val == prev) {
++			break;
++		}
++		prev = val;
++	}
++
++	return prev;
++}
++
++static void r_timer_start(void)
++{
++	mmio_write_32(R_TIMER_GATE_REG, R_TIMER_GATE_RESET);
++	mmio_write_32(R_TIMER_CTRL_REG, 0U);
++	udelay(100);
++	mmio_write_32(R_TIMER_INTERVAL_REG, UINT32_MAX);
++	mmio_write_32(R_TIMER_CTRL_REG, R_TIMER_CTRL_RELOAD | R_TIMER_CTRL_EN);
++	udelay(200);
++}
++
++static void r_timer_stop(void)
++{
++	mmio_write_32(R_TIMER_CTRL_REG, 0U);
++	mmio_write_32(R_TIMER_GATE_REG, 0U);
++}
++
++/*
++ * Time asleep in units of 1/32768 s. The RTC only counts seconds, and an alarm
++ * always wakes the system at the start of one. The timer has the resolution,
++ * but wraps after 36 hours: let the RTC tell how often. If they still don't
++ * agree, the timer didn't run.
++ */
++static uint64_t sleep_ticks(uint32_t seconds, uint32_t timer)
++{
++	const uint64_t rtc = (uint64_t)seconds * LOSC_HZ;
++	uint64_t ticks = (rtc & ~(uint64_t)UINT32_MAX) | timer;
++	uint64_t diff;
++
++	if (ticks > rtc + BIT_64(31) && ticks >= BIT_64(32)) {
++		ticks -= BIT_64(32);
++	} else if (ticks + BIT_64(31) < rtc) {
++		ticks += BIT_64(32);
++	}
++
++	diff = (ticks > rtc) ? ticks - rtc : rtc - ticks;
++
++	return (diff <= LOSC_HZ + LOSC_HZ / 64U) ? ticks : rtc;
++}
++
++/* SRAM A2 is mapped cacheable, and the AR100 doesn't see our caches. */
++static bool ar100_ready(void)
++{
++	inv_dcache_range(MBOX, MBOX_SIZE);
++
++	return mmio_read_32(MBOX_READY) == MBOX_MAGIC_READY;
++}
++
++/* SRAM A2 survives a restart: don't take an old mailbox for a running firmware. */
++void sunxi_sys_suspend_init(void)
++{
++	mmio_write_32(AR100_RESET_REG, 0U);
++	for (unsigned int i = 0U; i < MBOX_SIZE; i += 4U) {
++		mmio_write_32(MBOX + i, 0U);
++	}
++	flush_dcache_range(MBOX, MBOX_SIZE);
++}
++
++static void ar100_start(void)
++{
++	mmio_write_32(AR100_RESET_REG, 0U);
++	udelay(10);
++
++	/* The AR100 is big endian, but the bus swaps the bytes of each word. */
++	for (unsigned int i = 0U; i < ARRAY_SIZE(ar100_fw); i++) {
++		mmio_write_32(AR100_FW + i * 4U, ar100_fw[i]);
++	}
++	mmio_write_32(AR100_VECTOR, (AR100_FW - AR100_VECTOR) / 4U);	/* l.j */
++	for (unsigned int i = 0U; i < AR100_PARAM_SIZE; i += 4U) {
++		mmio_write_32(AR100_PARAM + i, 0U);
++	}
++	mmio_write_32(AR100_PARAM, AR100_MODE);
++	for (unsigned int i = 0U; i < MBOX_SIZE; i += 4U) {
++		mmio_write_32(MBOX + i, 0U);
++	}
++	flush_dcache_range(AR100_VECTOR, 4U);
++	flush_dcache_range(AR100_FW, sizeof(ar100_fw));
++	flush_dcache_range(AR100_PARAM, AR100_PARAM_SIZE);
++	flush_dcache_range(MBOX, MBOX_SIZE);
++
++	mmio_write_32(AR100_RESET_REG, 1U);
++}
++
++bool sunxi_sys_suspend_ready(void)
++{
++	if (ar100_ready()) {
++		return true;
++	}
++
++	ar100_start();
++	for (unsigned int i = 0U; i < 100U; i++) {
++		if (ar100_ready()) {
++			return true;
++		}
++		mdelay(1);
++	}
++
++	mmio_write_32(AR100_RESET_REG, 0U);
++	WARN("AR100 firmware doesn't answer, no system suspend\n");
++
++	return false;
++}
++
++/* Called with the data cache off and flushed. */
++void sunxi_sys_suspend_prepare(uintptr_t entry)
++{
++	r_timer_start();
++	saved_seconds = rtc_seconds();
++	saved_timer = r_timer_read();
++	saved_count = read_cntpct_el0();
++
++	mmio_write_32(MBOX_ENTRY, (uint32_t)entry);
++	dsbsy();
++	mmio_write_32(MBOX_COMMAND, MBOX_MAGIC_SUSPEND);
++	dsbsy();
++}
++
++void sunxi_sys_suspend_finish(void)
++{
++	const uint64_t freq = plat_get_syscnt_freq2();
++	uint64_t count, slept;
++	uint32_t seconds, timer;
++
++	/* The firmware is done, and nobody feeds its watchdog any more. */
++	mmio_write_32(R_WDOG_MODE_REG, R_WDOG_OFF);
++	mmio_write_32(AR100_RESET_REG, 0U);
++
++	/*
++	 * The system counter stood still or started over while its supply or
++	 * clock was off, but the OS expects it to go on during suspend. Take
++	 * the time from the R_TIMER and the RTC, unless they agree within a
++	 * millisecond. CNTFRQ_EL0 isn't set up yet.
++	 */
++	seconds = rtc_seconds() - saved_seconds;
++	timer = saved_timer - r_timer_read();
++	slept = sleep_ticks(seconds, timer);
++	slept = (slept / LOSC_HZ) * freq + (slept % LOSC_HZ) * freq / LOSC_HZ;
++	count = read_cntpct_el0();
++	r_timer_stop();
++	if (count < saved_count ||
++	    count - saved_count + freq / 1000U < slept) {
++		count = saved_count + slept;
++		mmio_write_32(SYSCNT_CTRL_REG, 0U);
++		mmio_write_32(SYSCNT_LO_REG, (uint32_t)count);
++		mmio_write_32(SYSCNT_HI_REG, (uint32_t)(count >> 32));
++		mmio_write_32(SYSCNT_CTRL_REG, 1U);
++		isb();
++	}
++
++	gicv2_distif_init();
++	sunxi_security_setup();
++	sunxi_cpu_idle_init();
++}

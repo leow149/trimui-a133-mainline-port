@@ -98,7 +98,8 @@ git clone --recurse-submodules https://github.com/ARM-software/arm-trusted-firmw
 cd arm-trusted-firmware
 git checkout --recurse-submodules v2.16.0
 git am /path/to/repo/patches/tf-a/*.patch
-make CROSS_COMPILE=aarch64-linux-gnu- PLAT=sun50i_a133 bl31
+# Deep sleep needs scp/stage2/sunxi_ar100_fw.h, built by scp/stage2/build.sh
+make CROSS_COMPILE=aarch64-linux-gnu- PLAT=sun50i_a133 SUNXI_AR100_FW_DIR=/path/to/repo/scp/stage2 bl31
 
 git clone https://source.denx.de/u-boot/u-boot.git
 cd u-boot

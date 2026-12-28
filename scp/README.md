@@ -124,8 +124,9 @@ system suspend. So `systemctl suspend` is deep sleep, 0.220 to 0.226 W. If the f
 systemd goes on to s2idle (SuspendState=mem standby freeze; the refusal itself is not tested). Found on the way:
 
 - The mailbox survives a restart, TF-A has to clear it at boot.
-- The system counter stands still while asleep, so TF-A moves it forward by the time from the RTC. CNTFRQ_EL0 is still 0
-  at that point of the warm boot. With an RTC alarm the clock gains about 0.5 s per sleep (RTC resolution), NTP corrects it.
+- The system counter stands still while asleep, so TF-A moves it forward by the time asleep. CNTFRQ_EL0 is still 0 at
+  that point of the warm boot. The R_TIMER (0x07020010, on the 32768 Hz crystal) keeps running and measures the time;
+  the RTC alone only has seconds, and with its alarm the clock gained 0.5 s per sleep. Now 0.4 ms in 10 sleeps.
 
 Seen once: after a restart Linux hung at 4.6 s with "mv64xxx: I2C bus locked" and core 0 stalled. Cause unknown, 4 of 4
 restarts after a full power-off were good.
