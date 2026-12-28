@@ -1,0 +1,10 @@
+Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Jiri Slaby <jirislaby@kernel.org>
+Rob Herring <robh@kernel.org>
+Krzysztof Kozlowski <krzk+dt@kernel.org>
+Conor Dooley <conor+dt@kernel.org>
+"Ilpo Järvinen" <ilpo.jarvinen@linux.intel.com>
+Andy Shevchenko <andriy.shevchenko@linux.intel.com>
+linux-kernel@vger.kernel.org
+linux-serial@vger.kernel.org
+devicetree@vger.kernel.org

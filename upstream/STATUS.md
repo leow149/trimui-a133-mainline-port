@@ -1,0 +1,26 @@
+# Mailing list check, 2026-12-26 (repeat right before sending)
+DO NOT SEND (others were first):
+- 13-codec: Alexander Sverdlin, "Add Allwinner A100/A133 audio codec support", 2026-12-19
+- 02-phy-sun4i-usb patch 1: Bobek Brzeczyszczykiewicz, v5 3/3, 2026-12-25
+- 03-musb-sunxi patch 1: Rajan Yadav, v4, 2026-12-18
+- 08-cedrus patch 1: Arun Iyengar, "bound the wait for the bit skip", 2026-12-01
+ADAPT FIRST: 16-cpufreq (Rajan Yadav, A133 speed grades v2, lacks our A133P data), 11-uart (James Hilliard, 8250_dw v15),
+10-pwm (James Hilliard, H616 PWM v12), 02 rest (Vinicius Pedrosa, phy0 detect work v2), 05-display, 06-gpu
+SENT 2026-12-26: 01-mmc-pwrseq, https://lore.kernel.org/r/20261226014629.440806-1-leow149@lucidmail.xyz
+NEXT: basic board DT (send-02, branch send/02): READY for review + sign-off by the user, send after 7.5-rc1. Tested 2026-12-26 incl. reboot (with BL31 memory reserved in U-Boot). Before sending: rebase onto rc1, repeat schema + duplicate checks, make.sh, send.sh --dry-run. Untested: pressing the volume keys and the slider.
+READY 2026-12-26, waiting for the user: send-03 (AXP717 charge current fix, to sign) and reply-rajan (A133P c0 table for Rajan's CPU series, no signature needed). Next candidate: AXP717 battery current scale (iio, ed0cca5c2), a few days later.
+SENT 2026-12-26: send-03 https://lore.kernel.org/r/20261226021841.451303-1-leow149@lucidmail.xyz ; reply to Rajan 20261226021815.451136-1-leow149@lucidmail.xyz
+WITHDRAW 01-mmc-pwrseq: already fixed by 586a87701101 (reset core, in v7.4). Reply prepared in withdraw-01/. Drop it from a133-next and a133-7.4.
+RULE: before each send, check that the bug still happens on unpatched linux-next, not only the lists for duplicates.
+2026-12-26: 01-mmc-pwrseq WITHDRAWN by the user (on the lists). Dropped from a133-next (85 commits, backup/a133-next-before-drop01); a133-7.4 still has it, drop at the next kernel update.
+Rechecked on unpatched next, bug still in the code: AXP717 current scale, phy0 host mode, fbcon cursor, DSI long reads, imagination sleep PM + close order.
+NEXT small fix: AXP717 current scale (iio). First update the comments that call the scale/offset "unknown" (axp20x_adc.c ~288, axp20x_battery.c axp717 CURRENT_NOW, "~450 mA offset") and recheck near-zero readings. Not before ~2026-12-29.
+READY FOR USER REVIEW (unsigned, after 7.5-rc1): send-06-ibat, branch v1/axp717-ibat, iio AXP717 battery current 0.5 mA/count, new description. Data: tests/battery/axp717-sweep-20261226.csv + fnb-20261226.csv (tools axp717-meter-sweep.py, axp717-meter-fit.py). Raw rises 1.97 counts per mA of ICC (256..1024 mA); raw/2 agrees with the meter at 90 % efficiency within ~6 %. When not charging the register shows a floor: 126 raw (ICC < 256 mA) or 505-530 (ICC >= 256), also while discharging (that was the "245 mA" of the standby log). NEEDS linux-7.4 message update too (7a739195c, same code). Old text ed0cca5c2 is obsolete.
+BOOST error message ("Cannot disable BOOST" without boost OPPs): already fixed in next-20261221 (ret = 0), nothing to send.
+READY FOR USER REVIEW (2026-12-26, unsigned, send after 7.5-rc1): send-04-regulator, branch v1/fan53555, 2 patches to Mark Brown, Liam Girdwood, linux-kernel. 1/2 fan53555 NORMAL mode clears the mode bit in vol_reg instead of mode_reg (TCS452x: output off, RK860x: -400 mV); found by reading, known to sashiko since July 2026 (SYR82X modes thread), unfixed in broonie for-next on 2026-12-26, COMPILE TESTED ONLY (was not in the test kernel; our chip is registered as SYR828, same register). 2/2 regmap cache, tested on HW: I2C irqs 2500 -> 330/s in games, 29 -> 3 per freq change, 144 register checks incl. after 2x s2idle without mismatch, SM64 91-93 -> 93-96 % (3 runs), dropouts 181-199 -> 118-143 per min, MK64/NFS unchanged. Duplicate search: linux-rockchip, web, not complete for LKML. W=1 each + checkpatch clean.
+send-05-charge-v2 (branch v2/axp717-ccc): HW tested (pause 0, raise to 128/1024/1920 mA works) and W=1 clean; waits for a maintainer reply to v1, add the v1->v2 changelog below ---.
+Test kernel: build-artifacts/test-20261226, booted once, no new errors; handheld is back on the normal kernel.
+2026-12-26 evening: no human replies on linux-pm/linux-mmc/linux-sunxi, only sashiko-bot. Its comment on the charge current fix is right: ccc_reg/ccc_mask already exist, no callback needed. v2 drafted: linux-next-series branch v2/axp717-ccc (1a0de3a0c, on next-20261221), compiled W=1, NOT tested on hardware. Wait for a maintainer before sending. Before sending: hardware test, add the test text and the AI disclosure, sign-off by the user, changelog v1->v2.
+CHECK: U-Boot patch 0004 says a warm reset keeps the VDD-SYS voltage; the CLDO2 marker test showed an AXP717 register back at its default after a watchdog reset. Test with DCDC1 before submitting. The TF-A restart message is corrected (027edbc73).
+
+2026-12-28 11-uart: UART_HALT was written at the wrong address (0x290, not 0xa4) in all earlier versions. Fixed and folded into the original patch in a133-upstream and a133-next (old state: refs/backup/halt-20261228/), series exported again. In a133-7.4 it is still a separate commit on top: squash it into a61e95e41 before running tools/plan.py again. The new version is only build tested on linux-next. Still to adapt to James Hilliard's 8250_dw series before sending.

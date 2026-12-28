@@ -1,0 +1,30 @@
+From 63b957a417aa01ee11bae35fa7e97b681c24ca7e Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Sat, 26 Dec 2026 02:36:20 +0100
+Subject: [PATCH 0/2] serial: 8250_dw: Configure Allwinner A100 UARTs while busy
+
+The UARTs have a register that allows changing the line settings while
+the line is busy, which is needed for devices that hold RX low.
+
+Tested on one device, a TrimUI Smart Pro (A133P, AXP717), with Linux 7.4:
+111 probes in a row of a driver whose peer streams all the time, and 5
+suspend cycles. On next-20261221, only build tested (arm64, GCC, W=1).
+
+The code and the descriptions were written with Claude Opus 5.5 and 5.6,
+an AI coding assistant, over a longer series of sessions: it compared
+the vendor firmware and the manual with the mainline drivers, wrote the
+patches, and measured the results on the device.
+
+Based on next-20261221.
+
+Leonard Widler (2):
+  dt-bindings: serial: snps-dw-apb-uart: Add Allwinner A100
+  serial: 8250_dw: Configure Allwinner A100 UARTs while busy
+
+ .../bindings/serial/snps-dw-apb-uart.yaml     |   1 +
+ drivers/tty/serial/8250/8250_dw.c             | 172 +++++++++++++++++-
+ 2 files changed, 172 insertions(+), 1 deletion(-)
+
+-- 
+2.98.0
+

@@ -1,0 +1,298 @@
+From 2fd2bd97415474d5ae05d8c2631bb0c6e5f67c4b Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Sun, 1 Nov 2026 00:21:29 +0100
+Subject: [PATCH 2/2] serial: 8250_dw: Configure Allwinner A100 UARTs while
+ busy
+
+LCR/DLL/DLH writes are ignored while a DesignWare UART is busy. The
+driver's workaround (loopback, then wait for BUSY to clear) does not work
+on the A133: BUSY stays set in loopback while the RX line is active or held
+low. A UART connected to a peer that is already streaming, or held in
+break, is then left with DLAB set and the IER write landing in DLH, and
+never receives anything.
+
+Allwinner's UART_HALT register has a documented way out: with CHCFG_AT_BUSY
+set the configuration registers accept writes while busy, and CHANGE_UPDATE
+applies them. Use it for the new "allwinner,sun50i-a100-uart" compatible.
+The divisor is changed with the sequence of the vendor driver: hold TX
+(HALT_TX), set DLAB and the divisor, apply, clear DLAB, apply again,
+release TX. LCR is written directly, as serial_out() reads it back and may
+skip or repeat the write. CHCFG_AT_BUSY stays set, like in the vendor
+driver: it selects the DLAB bit that can be written while busy.
+
+A receive interrupt could never be cleared with DLAB stuck. Keep the
+interrupts off while the divisor is changed, and check the result in the
+debug registers before leaving them on. Also reset the UART when it is
+opened, unless it is the console, to get rid of a DLAB left set earlier.
+
+The update waits for the line to be idle. The wait for CHANGE_UPDATE runs
+with the port lock held, so it is bounded: three character times of the
+old or the new setting, whichever is slower, at least 1 ms and at most
+20 ms. Below about 1800 baud the update may then still be pending; a
+timeout is reported, and the update completes once the line goes idle.
+
+Tested on the TrimUI Smart Pro, where the gamepad MCUs stream all the time:
+111 driver probes in a row and 5 suspend cycles.
+
+The code and this description were written with Claude Opus 5.5 and 5.6, an
+AI coding assistant.
+---
+ drivers/tty/serial/8250/8250_dw.c | 172 +++++++++++++++++++++++++++++-
+ 1 file changed, 171 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/tty/serial/8250/8250_dw.c b/drivers/tty/serial/8250/8250_dw.c
+index 0723f224a..40bb836e6 100644
+--- a/drivers/tty/serial/8250/8250_dw.c
++++ b/drivers/tty/serial/8250/8250_dw.c
+@@ -17,6 +17,7 @@
+ #include <linux/device.h>
+ #include <linux/err.h>
+ #include <linux/io.h>
++#include <linux/iopoll.h>
+ #include <linux/lockdep.h>
+ #include <linux/minmax.h>
+ #include <linux/module.h>
+@@ -64,6 +65,7 @@
+ #define DW_UART_QUIRK_IER_KICK		BIT(6)
+ #define DW_UART_QUIRK_SKIP_EMPTY_FIFO_READ	BIT(7)
+ #define DW_UART_QUIRK_MSTAR_MSC313	BIT(8)
++#define DW_UART_QUIRK_CHCFG_AT_BUSY	BIT(9)
+ 
+ /*
+  * Number of consecutive IIR_NO_INT interrupts required to trigger interrupt
+@@ -93,6 +95,7 @@ struct dw8250_data {
+ 
+ 	unsigned int		uart_16550_compatible:1;
+ 	unsigned int		in_idle:1;
++	u64			chcfg_frame_ns;	/* frame time of the last setting */
+ 
+ 	u8			no_int_count;
+ };
+@@ -115,6 +118,130 @@ static inline u32 dw8250_modify_msr(struct uart_port *p, unsigned int offset, u3
+ 	return value;
+ }
+ 
++/*
++ * Allwinner UARTs can take LCR/DLL/DLH writes while busy once CHCFG_AT_BUSY is
++ * set in UART_HALT; CHANGE_UPDATE then applies them and self-clears. HALT_TX
++ * holds the transmitter meanwhile. Loopback does not stop BUSY on these, so
++ * this is the only way to configure them while the line is active.
++ */
++#define SUNXI_UART_HALT			0xa4
++#define SUNXI_UART_HALT_TX		BIT(0)
++#define SUNXI_UART_HALT_CHCFG_AT_BUSY	BIT(1)
++#define SUNXI_UART_HALT_CHANGE_UPDATE	BIT(2)
++#define SUNXI_UART_DBG_DLL		0xb0
++#define SUNXI_UART_DBG_DLH		0xb4
++#define SUNXI_UART_HALT_CFG		(SUNXI_UART_HALT_TX | \
++					 SUNXI_UART_HALT_CHCFG_AT_BUSY)
++
++static bool dw8250_has_chcfg_at_busy(struct dw8250_data *d)
++{
++	return d->pdata && d->pdata->quirks & DW_UART_QUIRK_CHCFG_AT_BUSY;
++}
++
++/* These are byte offsets, not register numbers: no regshift */
++static void dw8250_chcfg_begin(struct uart_port *p)
++{
++	dw8250_writel_ext(p, SUNXI_UART_HALT, SUNXI_UART_HALT_CFG);
++}
++
++/* Upper bound of the atomic wait in dw8250_chcfg_update() */
++#define SUNXI_UART_CHCFG_MAX_WAIT_US	(20 * USEC_PER_MSEC)
++
++/*
++ * Apply the configuration registers written since dw8250_chcfg_begin(). The
++ * update waits for the line to be idle, so allow three character times of
++ * the old or the new setting, whichever is slower, at least 1 ms and at most
++ * 20 ms: the wait spins with the port lock held. At very low rates the
++ * update may then still be pending; it completes when the line goes idle.
++ */
++static void dw8250_chcfg_update(struct uart_port *p)
++{
++	struct dw8250_data *d = to_dw8250_data(p->private_data);
++	u64 frame_ns = max_t(u64, d->chcfg_frame_ns, p->frame_time);
++	u32 timeout_us = clamp_t(u64, div_u64(3 * frame_ns, NSEC_PER_USEC),
++				 USEC_PER_MSEC, SUNXI_UART_CHCFG_MAX_WAIT_US);
++	u32 val;
++
++	dw8250_writel_ext(p, SUNXI_UART_HALT, SUNXI_UART_HALT_CFG |
++			  SUNXI_UART_HALT_CHANGE_UPDATE);
++	if (read_poll_timeout_atomic(dw8250_readl_ext, val,
++				     !(val & SUNXI_UART_HALT_CHANGE_UPDATE),
++				     1, timeout_us, false, p, SUNXI_UART_HALT)) {
++		dev_warn_ratelimited(p->dev, "line settings update timed out\n");
++		return;
++	}
++
++	d->chcfg_frame_ns = p->frame_time;
++}
++
++/*
++ * Release the transmitter. CHCFG_AT_BUSY stays set, as in the vendor driver:
++ * the UART has two DLAB bits, and this selects the one that can be written
++ * while busy.
++ */
++static void dw8250_chcfg_end(struct uart_port *p)
++{
++	dw8250_writel_ext(p, SUNXI_UART_HALT, SUNXI_UART_HALT_CHCFG_AT_BUSY);
++}
++
++static u32 dw8250_chcfg_get_divisor(struct uart_port *p)
++{
++	return (dw8250_readl_ext(p, SUNXI_UART_DBG_DLH) & 0xff) << 8 |
++	       (dw8250_readl_ext(p, SUNXI_UART_DBG_DLL) & 0xff);
++}
++
++/* Bypasses serial_out(), which reads LCR back and skips or repeats writes. */
++static void dw8250_chcfg_write_lcr(struct uart_port *p, u32 value)
++{
++	dw8250_writel_ext(p, UART_LCR << p->regshift, value);
++}
++
++static void dw8250_chcfg_set_lcr(struct uart_port *p, u32 value)
++{
++	dw8250_chcfg_begin(p);
++	dw8250_chcfg_write_lcr(p, value);
++	/* Without a divisor there is no baud clock to complete the update. */
++	if (dw8250_chcfg_get_divisor(p))
++		dw8250_chcfg_update(p);
++	dw8250_chcfg_end(p);
++}
++
++/*
++ * The sequence of the Allwinner BSP driver: hold TX, set DLAB and the
++ * divisor, apply, clear DLAB, apply again, release TX.
++ *
++ * If DLAB stayed set, RBR would read as DLL and a receive interrupt could
++ * never be cleared. Hence keep the interrupts off meanwhile, and only leave
++ * them on if the write to IER did not end up in DLH.
++ */
++static void dw8250_chcfg_set_divisor(struct uart_port *p, unsigned int quot)
++{
++	struct uart_8250_port *up = up_to_u8250p(p);
++	int tries = 3;
++	u32 dl;
++
++	serial_port_out(p, UART_IER, 0);
++
++	do {
++		dw8250_chcfg_begin(p);
++		dw8250_chcfg_write_lcr(p, up->lcr | UART_LCR_DLAB);
++		serial_dl_write(up, quot);
++		dw8250_chcfg_update(p);
++		dw8250_chcfg_write_lcr(p, up->lcr);
++		dw8250_chcfg_update(p);
++		dw8250_chcfg_end(p);
++
++		serial_port_out(p, UART_IER, up->ier);
++		dl = dw8250_chcfg_get_divisor(p);
++		if (dl == quot)
++			return;
++
++		serial_port_out(p, UART_IER, 0);
++	} while (--tries);
++
++	dev_warn_ratelimited(p->dev, "cannot set divisor %u, got %u\n", quot, dl);
++}
++
+ static void dw8250_idle_exit(struct uart_port *p)
+ {
+ 	struct dw8250_data *d = to_dw8250_data(p->private_data);
+@@ -208,9 +335,15 @@ static int dw8250_idle_enter(struct uart_port *p)
+ static void dw8250_set_divisor(struct uart_port *p, unsigned int baud,
+ 			       unsigned int quot, unsigned int quot_frac)
+ {
++	struct dw8250_data *d = to_dw8250_data(p->private_data);
+ 	struct uart_8250_port *up = up_to_u8250p(p);
+ 	int ret;
+ 
++	if (!d->uart_16550_compatible && dw8250_has_chcfg_at_busy(d)) {
++		dw8250_chcfg_set_divisor(p, quot);
++		return;
++	}
++
+ 	ret = dw8250_idle_enter(p);
+ 	if (ret < 0)
+ 		return;
+@@ -270,6 +403,7 @@ static void dw8250_check_lcr(struct uart_port *p, unsigned int offset, u32 value
+ /*
+  * With BUSY, LCR writes can be very expensive (IRQ + complex retry logic).
+  * If the write does not change the value of the LCR register, skip it entirely.
++ * Also skip it if the LCR was written in another way here.
+  */
+ static bool dw8250_can_skip_reg_write(struct uart_port *p, unsigned int offset, u32 value)
+ {
+@@ -280,7 +414,15 @@ static bool dw8250_can_skip_reg_write(struct uart_port *p, unsigned int offset,
+ 		return false;
+ 
+ 	lcr = serial_port_in(p, offset);
+-	return lcr == value;
++	if (lcr == value)
++		return true;
++
++	if (dw8250_has_chcfg_at_busy(d)) {
++		dw8250_chcfg_set_lcr(p, value);
++		return true;
++	}
++
++	return false;
+ }
+ 
+ /* Returns once the transmitter is empty or we run out of retries */
+@@ -667,6 +809,25 @@ static void dw8250_reset_control_assert(void *data)
+ 	reset_control_assert(data);
+ }
+ 
++/* A DLAB left set by the firmware or a failed change only goes away with a reset. */
++static int dw8250_chcfg_startup(struct uart_port *port)
++{
++	struct dw8250_data *d = to_dw8250_data(port->private_data);
++	int ret;
++
++	if (!uart_console(port)) {
++		ret = reset_control_assert(d->rst);
++		if (ret)
++			return ret;
++		fsleep(10);
++		ret = reset_control_deassert(d->rst);
++		if (ret)
++			return ret;
++	}
++
++	return serial8250_do_startup(port);
++}
++
+ static void dw8250_shutdown(struct uart_port *port)
+ {
+ 	struct dw8250_data *d = to_dw8250_data(port->private_data);
+@@ -896,6 +1057,9 @@ static int dw8250_probe(struct platform_device *pdev)
+ 		p->shutdown = dw8250_shutdown;
+ 	}
+ 
++	if (!data->uart_16550_compatible && dw8250_has_chcfg_at_busy(data))
++		p->startup = dw8250_chcfg_startup;
++
+ 	dw8250_setup_dma_filter(p, data);
+ 
+ 	if (data->pdata && data->pdata->setup)
+@@ -1002,6 +1166,11 @@ static const struct dw8250_platform_data dw8250_sunxi_fcc_data = {
+ 	.setup = dw8250_sunxi_setup,
+ };
+ 
++static const struct dw8250_platform_data dw8250_sun50i_a100_data = {
++	.usr_reg = DW_UART_USR,
++	.quirks = DW_UART_QUIRK_CHCFG_AT_BUSY,
++};
++
+ static const struct dw8250_platform_data dw8250_octeon_3860_data = {
+ 	.usr_reg = OCTEON_UART_USR,
+ 	.fifo_size = 64,
+@@ -1068,6 +1237,7 @@ static const struct dw8250_platform_data dw8250_tda54 = {
+ static const struct of_device_id dw8250_of_match[] = {
+ 	{ .compatible = "snps,dw-apb-uart", .data = &dw8250_dw_apb },
+ 	{ .compatible = "allwinner,sun20i-d1-uart", .data = &dw8250_sunxi_fcc_data },
++	{ .compatible = "allwinner,sun50i-a100-uart", .data = &dw8250_sun50i_a100_data },
+ 	{ .compatible = "allwinner,sun50i-h616-uart", .data = &dw8250_h616_data },
+ 	{ .compatible = "allwinner,sun55i-a523-uart", .data = &dw8250_sunxi_fcc_data },
+ 	{ .compatible = "ambarella,cv75-uart", .data = &dw8250_ambarella_cv75_data },

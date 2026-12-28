@@ -1,0 +1,27 @@
+From 56cad5acf96d4bc28f0fa67d191ea7cb2673bf9f Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Sun, 8 Nov 2026 12:58:37 +0100
+Subject: [PATCH 1/2] dt-bindings: serial: snps-dw-apb-uart: Add Allwinner A100
+
+The A100/A133 UARTs are DesignWare 8250s with an Allwinner UART_HALT
+register that allows changing the line settings while the line is busy.
+Add a SoC-specific compatible with the snps,dw-apb-uart fallback.
+
+The code and this description were written with Claude Opus 5.5, an AI
+coding assistant.
+---
+ Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
+index 7ea3b5194..70a9bf7c2 100644
+--- a/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
++++ b/Documentation/devicetree/bindings/serial/snps-dw-apb-uart.yaml
+@@ -60,6 +60,7 @@ properties:
+       - items:
+           - enum:
+               - allwinner,sun20i-d1-uart
++              - allwinner,sun50i-a100-uart
+               - allwinner,sun50i-h616-uart
+               - allwinner,sun55i-a523-uart
+               - allwinner,sun60i-a733-uart
