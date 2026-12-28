@@ -337,3 +337,16 @@ Storing each value only once cures Perfect Dark but hangs with three or more val
 use; with several tiles in flight that happens by itself, each tile starts at the first entry. This is a conclusion from
 the tests, there is no documentation. So the driver (patch 0042) keeps the entry numbers increasing and renders jobs with
 more than two entries with one tile in the ISP.
+
+## Cost of the depth bias hang fix (28 Dec 2026)
+
+Perfect Dark, 60 s warm-up + 40 s measured, warm shader cache, alternating, 3 runs each, N64 CopyAux off:
+
+| driver | fps | mean | GPU resets |
+|---|---|---|---|
+| image-20261228d (single ISP tile with more than 2 entries) | 40.8 / 40.1 / 40.4 | 40.4 | 0 of 3 |
+| same, limit off | 41.1 / 40.8 / 41.2 | 41.0 | 2 of 3 |
+| image-20261228b | 36.9 / 38.9 / 38.4 | 38.1 | 0 of 3 |
+
+The limit applies to about 2.3 % of the render jobs and costs about 1.5 %. An earlier figure of 44 fps came from a longer
+run over another part of the intro and cannot be compared with these.
