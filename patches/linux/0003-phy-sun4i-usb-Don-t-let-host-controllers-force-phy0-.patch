@@ -25,14 +25,14 @@ Cc: stable@vger.kernel.org
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
- drivers/phy/allwinner/phy-sun4i-usb.c | 13 +++++++++++++
- 1 file changed, 13 insertions(+)
+ drivers/phy/allwinner/phy-sun4i-usb.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
 
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index 792ec56f66be..cd4359205b4d 100644
+index 792ec56f66be..f649a3b122f6 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
-@@ -521,6 +521,19 @@ static int sun4i_usb_phy_set_mode(struct phy *_phy,
+@@ -521,6 +521,22 @@ static int sun4i_usb_phy_set_mode(struct phy *_phy,
  		return -EINVAL;
  	}
  
@@ -44,9 +44,12 @@ index 792ec56f66be..cd4359205b4d 100644
 +	 * host, the ID pin is ignored and phy0 stays in host mode (and keeps
 +	 * any VBUS on) after the cable is swapped. Accept the SuperSpeed host
 +	 * mode, which this USB 2.0 PHY has no use for, as a no-op so the
-+	 * fallback never happens.
++	 * fallback never happens. Boards that only use the host controllers
++	 * have no OTG role to protect, and need the fallback.
 +	 */
-+	if (mode == PHY_MODE_USB_HOST_SS)
++	if (mode == PHY_MODE_USB_HOST_SS &&
++	    (data->dr_mode == USB_DR_MODE_OTG ||
++	     data->dr_mode == USB_DR_MODE_PERIPHERAL))
 +		return 0;
 +
  	switch (mode) {

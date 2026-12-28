@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sat, 26 Dec 2026 11:01:31 +0100
-Subject: [PATCH] feat(allwinner): turn off idle cores on the A133
+Subject: [PATCH 3/4] feat(allwinner): turn off idle cores on the A133
 
 The A133 has a unit in R_CPUCFG that turns off a core once it is in WFI,
 and turns it on again when an interrupt arrives for it. No SCP firmware
@@ -21,11 +21,11 @@ CPU_OFF uses the same method now, as the vendor firmware does.
  .../sun50i_a133/include/sunxi_cpucfg.h        |  7 +++
  plat/allwinner/sun50i_a133/platform.mk        |  1 +
  .../allwinner/sun50i_a133/sunxi_idle_states.c |  8 +++
- plat/allwinner/sun50i_a133/sunxi_power.c      | 45 ++++++++++++++++
- 8 files changed, 130 insertions(+), 1 deletion(-)
+ plat/allwinner/sun50i_a133/sunxi_power.c      | 49 +++++++++++++++++
+ 8 files changed, 134 insertions(+), 1 deletion(-)
 
 diff --git a/plat/allwinner/common/allwinner-common.mk b/plat/allwinner/common/allwinner-common.mk
-index 75627ca58f78..816eb512d5d2 100644
+index 75627ca58..816eb512d 100644
 --- a/plat/allwinner/common/allwinner-common.mk
 +++ b/plat/allwinner/common/allwinner-common.mk
 @@ -38,6 +38,11 @@ BL31_SOURCES		+=	drivers/allwinner/axp/common.c		\
@@ -41,7 +41,7 @@ index 75627ca58f78..816eb512d5d2 100644
  $(call assert_boolean,SUNXI_PSCI_USE_SCPI)
  $(eval $(call add_define,SUNXI_PSCI_USE_NATIVE))
 diff --git a/plat/allwinner/common/include/sunxi_private.h b/plat/allwinner/common/include/sunxi_private.h
-index 704921aa513f..49e52fd57d22 100644
+index 704921aa5..49e52fd57 100644
 --- a/plat/allwinner/common/include/sunxi_private.h
 +++ b/plat/allwinner/common/include/sunxi_private.h
 @@ -27,6 +27,17 @@ static inline void sunxi_set_native_psci_ops(const plat_psci_ops_t **psci_ops)
@@ -63,7 +63,7 @@ index 704921aa513f..49e52fd57d22 100644
  bool sunxi_psci_is_scpi(void);
  int sunxi_set_scpi_psci_ops(const plat_psci_ops_t **psci_ops);
 diff --git a/plat/allwinner/common/sunxi_native_pm.c b/plat/allwinner/common/sunxi_native_pm.c
-index 2ca8e7af65e1..7e62b0d6e127 100644
+index 2ca8e7af6..7e62b0d6e 100644
 --- a/plat/allwinner/common/sunxi_native_pm.c
 +++ b/plat/allwinner/common/sunxi_native_pm.c
 @@ -4,6 +4,8 @@
@@ -146,7 +146,7 @@ index 2ca8e7af65e1..7e62b0d6e127 100644
  	*psci_ops = &sunxi_native_psci_ops;
  }
 diff --git a/plat/allwinner/common/sunxi_prepare_dtb.c b/plat/allwinner/common/sunxi_prepare_dtb.c
-index 0f689744a139..c968df891101 100644
+index 0f689744a..c968df891 100644
 --- a/plat/allwinner/common/sunxi_prepare_dtb.c
 +++ b/plat/allwinner/common/sunxi_prepare_dtb.c
 @@ -36,7 +36,7 @@ void sunxi_prepare_dtb(void *fdt)
@@ -159,7 +159,7 @@ index 0f689744a139..c968df891101 100644
  		if (ret < 0) {
  			WARN("Failed to add idle states to DT: %d\n", ret);
 diff --git a/plat/allwinner/sun50i_a133/include/sunxi_cpucfg.h b/plat/allwinner/sun50i_a133/include/sunxi_cpucfg.h
-index 1e1a233de0f5..d430ccf63096 100644
+index 1e1a233de..d430ccf63 100644
 --- a/plat/allwinner/sun50i_a133/include/sunxi_cpucfg.h
 +++ b/plat/allwinner/sun50i_a133/include/sunxi_cpucfg.h
 @@ -36,6 +36,13 @@
@@ -177,7 +177,7 @@ index 1e1a233de0f5..d430ccf63096 100644
  #define SUNXI_AA64nAA32_OFFSET		4
  
 diff --git a/plat/allwinner/sun50i_a133/platform.mk b/plat/allwinner/sun50i_a133/platform.mk
-index 8dfb45048611..f2cf0f229f9f 100644
+index 8dfb45048..f2cf0f229 100644
 --- a/plat/allwinner/sun50i_a133/platform.mk
 +++ b/plat/allwinner/sun50i_a133/platform.mk
 @@ -9,6 +9,7 @@ SUNXI_BL31_IN_DRAM	:=	1
@@ -189,7 +189,7 @@ index 8dfb45048611..f2cf0f229f9f 100644
  # The differences between the platform are covered by the include files.
  include plat/allwinner/common/allwinner-common.mk
 diff --git a/plat/allwinner/sun50i_a133/sunxi_idle_states.c b/plat/allwinner/sun50i_a133/sunxi_idle_states.c
-index 1a2815ffc0dd..e1fcfc9f197c 100644
+index 1a2815ffc..e1fcfc9f1 100644
 --- a/plat/allwinner/sun50i_a133/sunxi_idle_states.c
 +++ b/plat/allwinner/sun50i_a133/sunxi_idle_states.c
 @@ -7,5 +7,13 @@
@@ -207,10 +207,10 @@ index 1a2815ffc0dd..e1fcfc9f197c 100644
  	{}
  };
 diff --git a/plat/allwinner/sun50i_a133/sunxi_power.c b/plat/allwinner/sun50i_a133/sunxi_power.c
-index 172270b8d032..cc8e5ae0cb39 100644
+index 172270b8d..6b67d856a 100644
 --- a/plat/allwinner/sun50i_a133/sunxi_power.c
 +++ b/plat/allwinner/sun50i_a133/sunxi_power.c
-@@ -185,11 +185,56 @@ void sunxi_pmic_reset(void)
+@@ -185,11 +185,60 @@ void sunxi_pmic_reset(void)
  	mdelay(500);
  }
  
@@ -248,6 +248,10 @@ index 172270b8d032..cc8e5ae0cb39 100644
 +/* The core is running again: make sure that the next WFI leaves it on. */
 +void sunxi_cpu_idle_finish(void)
 +{
++	if (!sunxi_cpu_idle_supported()) {
++		return;
++	}
++
 +	mmio_clrbits_32(SUNXI_CPU_UNK_REG(plat_my_core_pos()),
 +			SUNXI_CPU_IDLE_CORE_OFF);
 +}

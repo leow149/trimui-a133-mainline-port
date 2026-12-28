@@ -34,11 +34,11 @@ still gets VBUS.
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
- drivers/phy/allwinner/phy-sun4i-usb.c | 60 ++++++++++++++++++++-------
- 1 file changed, 45 insertions(+), 15 deletions(-)
+ drivers/phy/allwinner/phy-sun4i-usb.c | 64 ++++++++++++++++++++-------
+ 1 file changed, 49 insertions(+), 15 deletions(-)
 
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index ce5bba755471..51fc1adddba3 100644
+index 85546f0d157b..2c76017e9629 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
 @@ -144,6 +144,13 @@ struct sun4i_usb_phy_data {
@@ -78,7 +78,7 @@ index ce5bba755471..51fc1adddba3 100644
  
  	/* For phy0 only turn on Vbus if we don't have an ext. Vbus */
  	if (phy->index == 0 && sun4i_usb_phy0_have_vbus_det(data) &&
-@@ -685,6 +700,9 @@ static void sun4i_usb_phy0_id_vbus_det_scan(struct work_struct *work)
+@@ -688,6 +703,9 @@ static void sun4i_usb_phy0_id_vbus_det_scan(struct work_struct *work)
  		sun4i_usb_phy0_set_id_detect(phy0, id_det);
  		data->id_det = id_det;
  		id_notify = true;
@@ -88,7 +88,18 @@ index ce5bba755471..51fc1adddba3 100644
  
  		/* Leaving host role: stop driving VBUS before anything else. */
  		if (id_det != 0 && phy->regulator_on) {
-@@ -719,19 +737,21 @@ static void sun4i_usb_phy0_id_vbus_det_scan(struct work_struct *work)
+@@ -697,6 +715,10 @@ static void sun4i_usb_phy0_id_vbus_det_scan(struct work_struct *work)
+ 	}
+ 
+ 	if (vbus_det != data->vbus_det) {
++		/* An external VBUS that went away may come back as well. */
++		if (vbus_det == 0 && !phy->regulator_on)
++			data->host_vbus_after = jiffies +
++				msecs_to_jiffies(data->host_vbus_delay_ms);
+ 		sun4i_usb_phy0_set_vbus_detect(phy0, vbus_det);
+ 		data->vbus_det = vbus_det;
+ 		vbus_notify = true;
+@@ -722,19 +744,21 @@ static void sun4i_usb_phy0_id_vbus_det_scan(struct work_struct *work)
  		/* Re-route PHY0 if necessary */
  		if (data->cfg->phy0_dual_route)
  			sun4i_usb_phy0_reroute(data, id_det);
@@ -121,7 +132,7 @@ index ce5bba755471..51fc1adddba3 100644
  	if (vbus_notify)
  		extcon_set_state_sync(data->extcon, EXTCON_USB, vbus_det);
  
-@@ -812,6 +832,7 @@ static int sun4i_usb_phy_probe(struct platform_device *pdev)
+@@ -815,6 +839,7 @@ static int sun4i_usb_phy_probe(struct platform_device *pdev)
  
  	spin_lock_init(&data->reg_lock);
  	INIT_DELAYED_WORK(&data->detect, sun4i_usb_phy0_id_vbus_det_scan);
@@ -129,7 +140,7 @@ index ce5bba755471..51fc1adddba3 100644
  	dev_set_drvdata(dev, data);
  	data->cfg = of_device_get_match_data(dev);
  	if (!data->cfg)
-@@ -821,6 +842,15 @@ static int sun4i_usb_phy_probe(struct platform_device *pdev)
+@@ -824,6 +849,15 @@ static int sun4i_usb_phy_probe(struct platform_device *pdev)
  	if (IS_ERR(data->base))
  		return PTR_ERR(data->base);
  

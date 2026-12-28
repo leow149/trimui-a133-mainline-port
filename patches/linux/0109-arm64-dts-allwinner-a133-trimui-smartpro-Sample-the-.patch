@@ -9,10 +9,10 @@ Subject: [PATCH] arm64: dts: allwinner: a133-trimui-smartpro: Sample the Wi-Fi
  1 file changed, 8 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index 7c41757a236c..df5f73a6221f 100644
+index bfa1d3e9de8b..f36e38aa9a03 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-@@ -715,6 +715,14 @@ &rtc {
+@@ -720,6 +720,14 @@ &rtc {
  	assigned-clock-rates = <32768>;
  };
  

@@ -14,7 +14,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 9 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index cd4359205b4d..6cb7303521f9 100644
+index f649a3b122f6..c306af657595 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
 @@ -103,7 +103,8 @@ struct sun4i_usb_phy_cfg {
@@ -60,7 +60,7 @@ index cd4359205b4d..6cb7303521f9 100644
  
  		clk_disable_unprepare(phy2->clk);
  		reset_control_assert(phy2->reset);
-@@ -1022,7 +1023,7 @@ static const struct sun4i_usb_phy_cfg sun50i_h616_cfg = {
+@@ -1025,7 +1026,7 @@ static const struct sun4i_usb_phy_cfg sun50i_h616_cfg = {
  	.dedicated_clocks = true,
  	.phy0_dual_route = true,
  	.hci_phy_ctl_clear = PHY_CTL_SIDDQ,

@@ -1,0 +1,239 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Mon, 28 Dec 2026 20:19:51 +0100
+Subject: [PATCH] wifi: xradio: Drop the reserved receive skb
+
+When an allocation failed, the bus thread used a spare skb and later put
+back any skb it had left over, without looking at its size. With the
+receive thread the spare is still missing when the next message arrives,
+so a small skb could take its place, and the next full size frame that
+needed it would have run into skb_over_panic(). A reused skb also kept its
+moved data pointer.
+
+The spare isn't needed: as long as nothing has been read, the frame stays
+in the chip and the bus thread finds it at its next poll.
+---
+ drivers/net/wireless/xradio/bh.c     | 97 +++++-----------------------
+ drivers/net/wireless/xradio/bh.h     |  4 --
+ drivers/net/wireless/xradio/main.c   |  2 -
+ drivers/net/wireless/xradio/rx.c     |  5 --
+ drivers/net/wireless/xradio/xradio.h |  2 -
+ 5 files changed, 15 insertions(+), 95 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
+index 2fa7d0e2c390..5fb9f5b1950a 100644
+--- a/drivers/net/wireless/xradio/bh.c
++++ b/drivers/net/wireless/xradio/bh.c
+@@ -309,64 +309,6 @@ int wsm_release_buffer_to_fw(struct xradio_vif *priv, int count)
+ }
+ #endif
+ 
+-/* reserve a packet for the case dev_alloc_skb failed in bh.*/
+-int xradio_init_resv_skb(struct xradio_common *hw_priv)
+-{
+-	int len = (SDIO_BLOCK_SIZE<<2) + WSM_TX_EXTRA_HEADROOM + \
+-	           8 + 12;	/* TKIP IV + ICV and MIC */
+-
+-	hw_priv->skb_reserved = dev_alloc_skb(len);
+-	if (hw_priv->skb_reserved) {
+-		hw_priv->skb_resv_len = len;
+-	} else {
+-		dev_warn(hw_priv->pdev, "xr_alloc_skb failed(%d)\n", len);
+-	}
+-	return 0;
+-}
+-
+-void xradio_deinit_resv_skb(struct xradio_common *hw_priv)
+-{
+-	if (hw_priv->skb_reserved) {
+-		dev_kfree_skb(hw_priv->skb_reserved);
+-		hw_priv->skb_reserved = NULL;
+-		hw_priv->skb_resv_len = 0;
+-	}
+-}
+-
+-int xradio_realloc_resv_skb(struct xradio_common *hw_priv,
+-							struct sk_buff *skb)
+-{
+-	if (!READ_ONCE(hw_priv->skb_reserved) && hw_priv->skb_resv_len) {
+-		struct sk_buff *resv = dev_alloc_skb(hw_priv->skb_resv_len);
+-
+-		if (resv) {
+-			if (cmpxchg(&hw_priv->skb_reserved, NULL, resv))
+-				dev_kfree_skb(resv);
+-		} else if (!cmpxchg(&hw_priv->skb_reserved, NULL, skb)) {
+-			dev_warn(hw_priv->pdev, "xr_alloc_skb failed(%d)\n",
+-					hw_priv->skb_resv_len);
+-			return -1;
+-		}
+-	}
+-	return 0; /* realloc sbk success, deliver to upper.*/
+-}
+-
+-static inline struct sk_buff *xradio_get_resv_skb(struct xradio_common *hw_priv,
+-												  size_t len)
+-{	struct sk_buff *skb = NULL;
+-	if (len <= hw_priv->skb_resv_len)
+-		skb = xchg(&hw_priv->skb_reserved, NULL);
+-	return skb;
+-}
+-
+-static inline int xradio_put_resv_skb(struct xradio_common *hw_priv,
+-									  struct sk_buff *skb)
+-{
+-	if (hw_priv->skb_resv_len && !cmpxchg(&hw_priv->skb_reserved, NULL, skb))
+-		return 0;
+-	return 1; /* sbk not put to reserve*/
+-}
+-
+ /*
+  * Always a fresh skb: the RX path hands skbs to mac80211, which may clone,
+  * linearize or attach fragments to them, so reusing one by resetting
+@@ -380,14 +322,8 @@ static struct sk_buff *xradio_get_skb(struct xradio_common *hw_priv, size_t len)
+ 	/* TKIP IV + TKIP ICV and MIC - Piggyback.*/
+ 	alloc_len += WSM_TX_EXTRA_HEADROOM + 8 + 12- 2;
+ 	skb = dev_alloc_skb(alloc_len);
+-	if (!skb) {
+-		skb = xradio_get_resv_skb(hw_priv, alloc_len);
+-		if (!skb) {
+-			dev_dbg(hw_priv->pdev, "xr_alloc_skb failed(%zu)!\n", alloc_len);
+-			return NULL;
+-		}
+-		dev_dbg(hw_priv->pdev, "get skb_reserved(%zu)!\n", alloc_len);
+-	}
++	if (!skb)
++		return NULL;
+ 	/* In AP mode RXed SKB can be looped back as a broadcast.
+ 	 * Here we reserve enough space for headers. */
+ 	skb_reserve(skb, WSM_TX_EXTRA_HEADROOM + 8 /* TKIP IV */
+@@ -395,11 +331,6 @@ static struct sk_buff *xradio_get_skb(struct xradio_common *hw_priv, size_t len)
+ 	return skb;
+ }
+ 
+-static void xradio_put_skb(struct xradio_common *hw_priv, struct sk_buff *skb)
+-{
+-	dev_kfree_skb(skb);
+-}
+-
+ static int xradio_bh_read_ctrl_reg(struct xradio_common *hw_priv,
+ 					  u16 *ctrl_reg)
+ {
+@@ -604,8 +535,8 @@ static int xradio_rx_thread(void *arg)
+ 						  wsm, &skb))
+ 					dev_err(hw_priv->pdev,
+ 						"rx frame not handled\n");
+-				if (skb && xradio_put_resv_skb(hw_priv, skb))
+-					xradio_put_skb(hw_priv, skb);
++				if (skb)
++					dev_kfree_skb(skb);
+ 			}
+ 			if (hw_priv->rx_gro) {
+ 				xradio_rx_mac_queue(hw_priv);
+@@ -681,13 +612,13 @@ static int xradio_bh_multi_rx(struct xradio_common *hw_priv, u8 *data,
+ 			goto next;
+ 
+ 		skb = xradio_get_skb(hw_priv, len);
+-		if (!skb)
+-			return -ENOMEM;
++		if (!skb)	/* only this frame is lost */
++			goto next;
+ 		skb_trim(skb, 0);
+ 		skb_put_data(skb, data, len);
+ 		ret = xradio_bh_deliver(hw_priv, id, &skb);
+-		if (skb && xradio_put_resv_skb(hw_priv, skb))
+-			xradio_put_skb(hw_priv, skb);
++		if (skb)
++			dev_kfree_skb(skb);
+ 		if (ret)
+ 			return ret;
+ 
+@@ -733,7 +664,11 @@ static int xradio_bh_rx(struct xradio_common *hw_priv, u16* nextlen) {
+ 	/* Get skb buffer. */
+ 	skb_rx = xradio_get_skb(hw_priv, alloc_len);
+ 	if (!skb_rx) {
+-		dev_err(hw_priv->pdev, "xradio_get_skb failed.\n");
++		/*
++		 * Nothing has been read yet: the frame stays in the chip, and
++		 * the bus thread finds it again after its poll timeout.
++		 */
++		dev_err_ratelimited(hw_priv->pdev, "no memory to receive\n");
+ 		return -ENOMEM;
+ 	}
+ 	skb_trim(skb_rx, 0);
+@@ -818,10 +753,8 @@ static int xradio_bh_rx(struct xradio_common *hw_priv, u16* nextlen) {
+ 
+ out:
+ 	/* Reclaim the SKB buffer */
+-	if (skb_rx) {
+-		if (xradio_put_resv_skb(hw_priv, skb_rx))
+-			xradio_put_skb(hw_priv, skb_rx);
+-	}
++	if (skb_rx)
++		dev_kfree_skb(skb_rx);
+ 
+ 	return ret;
+ }
+diff --git a/drivers/net/wireless/xradio/bh.h b/drivers/net/wireless/xradio/bh.h
+index 160706db5839..3da21fabdfb8 100644
+--- a/drivers/net/wireless/xradio/bh.h
++++ b/drivers/net/wireless/xradio/bh.h
+@@ -37,10 +37,6 @@ void xradio_enable_powersave(struct xradio_vif *priv, bool enable);
+ int wsm_release_tx_buffer(struct xradio_common *hw_priv, int count);
+ int wsm_release_vif_tx_buffer(struct xradio_common *hw_priv, int if_id,
+                               int count);
+-int xradio_init_resv_skb(struct xradio_common *hw_priv);
+-void xradio_deinit_resv_skb(struct xradio_common *hw_priv);
+-int xradio_realloc_resv_skb(struct xradio_common *hw_priv,
+-							struct sk_buff *skb);
+ /* The firmware can pass several received frames in one transfer. */
+ #define WSM_CAP_MULTI_RX	0x8000
+ extern bool xradio_multi_rx;
+diff --git a/drivers/net/wireless/xradio/main.c b/drivers/net/wireless/xradio/main.c
+index d9e58d58479b..ad7a65d9f64d 100644
+--- a/drivers/net/wireless/xradio/main.c
++++ b/drivers/net/wireless/xradio/main.c
+@@ -406,7 +406,6 @@ static struct ieee80211_hw *xradio_init_common(size_t hw_priv_data_len)
+ 	wsm_buf_init(&hw_priv->wsm_cmd_buf);
+ 	spin_lock_init(&hw_priv->wsm_cmd.lock);
+ 	tx_policy_init(hw_priv);
+-	xradio_init_resv_skb(hw_priv);
+ 	/* add for setting short_frame_max_tx_count(mean wdev->retry_short) to drv,init the max_rate_tries */
+ 	spin_lock_bh(&hw_priv->tx_policy_cache.lock);
+ 	hw_priv->long_frame_max_tx_count = hw->conf.long_frame_max_tx_count;
+@@ -455,7 +454,6 @@ static void xradio_free_common(struct ieee80211_hw *dev)
+ 	destroy_workqueue(hw_priv->workqueue);
+ 	hw_priv->workqueue = NULL;
+ 
+-	xradio_deinit_resv_skb(hw_priv);
+ 
+ 	for (i = 0; i < 4; ++i)
+ 		xradio_queue_deinit(&hw_priv->tx_queue[i]);
+diff --git a/drivers/net/wireless/xradio/rx.c b/drivers/net/wireless/xradio/rx.c
+index 4ea69a89aea5..db3ab7906600 100644
+--- a/drivers/net/wireless/xradio/rx.c
++++ b/drivers/net/wireless/xradio/rx.c
+@@ -389,11 +389,6 @@ void xradio_rx_cb(struct xradio_vif *priv,
+ 
+ 	xradio_pm_stay_awake(&hw_priv->pm_state, grace_period);
+ 
+-	if(xradio_realloc_resv_skb(hw_priv, *skb_p)) {
+-		*skb_p = NULL;
+-		return;
+-	}
+-	/* Try to  a packet for the case dev_alloc_skb failed in bh.*/
+ 	if (unlikely(early_data)) {
+ 		spin_lock_bh(&priv->ps_state_lock);
+ 		/* Double-check status with lock held */
+diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
+index 0bd2f8a25382..ec299a027fbd 100644
+--- a/drivers/net/wireless/xradio/xradio.h
++++ b/drivers/net/wireless/xradio/xradio.h
+@@ -245,8 +245,6 @@ struct xradio_common {
+ 	int				wsm_tx_seq;	/* byte */
+ 	int				hw_bufs_used;
+ 	int				hw_bufs_used_vif[XRWL_MAX_VIFS];
+-	struct sk_buff			*skb_reserved;
+-	int						 skb_resv_len;
+ 	bool				powersave_enabled;
+ 	bool				device_can_sleep;
+ 	/* Keep xradio awake (WUP = 1) 1 second after each scan to avoid

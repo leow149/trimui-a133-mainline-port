@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Mon, 28 Dec 2026 20:19:52 +0100
+Subject: [PATCH] wifi: xradio: Always finish a receive burst
+
+When a burst ended with an error, nothing told the receive thread to pass
+on the segments that GRO still held. They could stay until the interface
+was gone.
+---
+ drivers/net/wireless/xradio/bh.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
+index 4d5d89abeb77..adfb29db0e5d 100644
+--- a/drivers/net/wireless/xradio/bh.c
++++ b/drivers/net/wireless/xradio/bh.c
+@@ -914,7 +914,8 @@ static int xradio_bh_exchange(struct xradio_common *hw_priv) {
+ 			break;
+ 		}
+ 	} while ((txdone > 0 || rxdone > 0) && !kthread_should_stop());
+-	if (hw_priv->rx_thread && !skb_queue_empty(&hw_priv->rx_queue))
++	/* Always, or segments held for GRO could stay after an error. */
++	if (hw_priv->rx_thread)
+ 		xradio_rx_kick(hw_priv, XRADIO_RX_RUN | XRADIO_RX_FLUSH);
+ 	return 0;
+ }

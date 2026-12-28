@@ -45,7 +45,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 47 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/phy/allwinner/phy-sun4i-usb.c b/drivers/phy/allwinner/phy-sun4i-usb.c
-index 425964d2ff8e..ce5bba755471 100644
+index d89b097e0dda..85546f0d157b 100644
 --- a/drivers/phy/allwinner/phy-sun4i-usb.c
 +++ b/drivers/phy/allwinner/phy-sun4i-usb.c
 @@ -129,6 +129,7 @@ struct sun4i_usb_phy_data {
@@ -99,7 +99,7 @@ index 425964d2ff8e..ce5bba755471 100644
  		return 0;
  
  	regulator_disable(phy->vbus);
-@@ -659,6 +685,12 @@ static void sun4i_usb_phy0_id_vbus_det_scan(struct work_struct *work)
+@@ -662,6 +688,12 @@ static void sun4i_usb_phy0_id_vbus_det_scan(struct work_struct *work)
  		sun4i_usb_phy0_set_id_detect(phy0, id_det);
  		data->id_det = id_det;
  		id_notify = true;
@@ -112,7 +112,7 @@ index 425964d2ff8e..ce5bba755471 100644
  	}
  
  	if (vbus_det != data->vbus_det) {
-@@ -687,6 +719,17 @@ static void sun4i_usb_phy0_id_vbus_det_scan(struct work_struct *work)
+@@ -690,6 +722,17 @@ static void sun4i_usb_phy0_id_vbus_det_scan(struct work_struct *work)
  		/* Re-route PHY0 if necessary */
  		if (data->cfg->phy0_dual_route)
  			sun4i_usb_phy0_reroute(data, id_det);
@@ -130,7 +130,7 @@ index 425964d2ff8e..ce5bba755471 100644
  	}
  
  	if (vbus_notify)
-@@ -1032,6 +1075,8 @@ static const struct sun4i_usb_phy_cfg sun50i_a100_cfg = {
+@@ -1035,6 +1078,8 @@ static const struct sun4i_usb_phy_cfg sun50i_a100_cfg = {
  	.dedicated_clocks = true,
  	.hci_phy_ctl_clear = PHY_CTL_SIDDQ,
  	.phy0_dual_route = true,

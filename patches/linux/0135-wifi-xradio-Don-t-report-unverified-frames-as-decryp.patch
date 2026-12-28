@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Mon, 28 Dec 2026 20:19:52 +0100
+Subject: [PATCH] wifi: xradio: Don't report unverified frames as decrypted
+
+A frame that the firmware had no key for was handed to mac80211 as
+decrypted, so nobody checked it. Leave it as it is, mac80211 then decrypts
+or drops it. Only pass on frames with a bad MIC where mac80211 needs them,
+for the TKIP countermeasures: it doesn't look at the flag on management
+frames.
+---
+ drivers/net/wireless/xradio/rx.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/rx.c b/drivers/net/wireless/xradio/rx.c
+index db3ab7906600..de38154f0ca6 100644
+--- a/drivers/net/wireless/xradio/rx.c
++++ b/drivers/net/wireless/xradio/rx.c
+@@ -182,7 +182,6 @@ void xradio_rx_cb(struct xradio_vif *priv,
+ 			hdr->flag |= RX_FLAG_MMIC_ERROR;
+ 		} else if (arg->status == WSM_STATUS_NO_KEY_FOUND) {
+ 			dev_warn(priv->hw_priv->pdev, "received frame has no key status\n");
+-			//goto drop;
+ 		} else {
+ 			dev_err(priv->hw_priv->pdev, "[RX] IF=%d, Receive failure: %d.\n",
+ 				priv->if_id, arg->status);
+@@ -237,7 +236,14 @@ void xradio_rx_cb(struct xradio_vif *priv,
+ 
+ 	hdrlen = ieee80211_hdrlen(frame->frame_control);
+ 
+-	if (WSM_RX_STATUS_ENCRYPTION(arg->flags)) {
++	if (arg->status == WSM_STATUS_MICFAILURE &&
++	    (WSM_RX_STATUS_ENCRYPTION(arg->flags) != WSM_RX_STATUS_TKIP ||
++	     !ieee80211_is_data(frame->frame_control)))
++		goto drop;
++
++	/* Without a key nothing was checked: leave that to mac80211. */
++	if (WSM_RX_STATUS_ENCRYPTION(arg->flags) &&
++	    arg->status != WSM_STATUS_NO_KEY_FOUND) {
+ 		size_t iv_len = 0, icv_len = 0;
+ 
+ 		hdr->flag |= RX_FLAG_DECRYPTED;

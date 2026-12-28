@@ -7,9 +7,9 @@ Subject: [PATCH] arm64: dts: allwinner: a133: trimui-smartpro: Enable the UHS
 Add the port F supply regulator, and use it to switch the SD card signals to
 1.8 V. The vendor device tree enables the same modes.
 ---
- arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi              | 6 ++++++
- .../boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts      | 4 ++++
- 2 files changed, 10 insertions(+)
+ arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi           | 6 ++++++
+ .../boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts   | 9 +++++++++
+ 2 files changed, 15 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 index a20bc7326745..13cdfbe83cd9 100644
@@ -29,13 +29,21 @@ index a20bc7326745..13cdfbe83cd9 100644
  				pins = "PF0", "PF1", "PF2", "PF3",
  				       "PF4", "PF5";
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index ae52e75007b0..192eaf7046c3 100644
+index ae52e75007b0..7a20c039aaa7 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-@@ -500,7 +500,11 @@ button-879 {
+@@ -497,10 +497,19 @@ button-879 {
+ 	};
+ };
+ 
++&reg_vcc_pf {
++	vin-supply = <&reg_cldo1>;
++};
++
  /* SD card slot */
  &mmc0 {
  	bus-width = <4>;
++	cd-gpios = <&pio 5 6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>; /* PF6 */
 +	sd-uhs-sdr50;
 +	sd-uhs-ddr50;
 +	sd-uhs-sdr104;

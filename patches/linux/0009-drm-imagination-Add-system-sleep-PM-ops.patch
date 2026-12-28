@@ -22,11 +22,15 @@ Cc: stable@vger.kernel.org
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
- drivers/gpu/drm/imagination/pvr_drv.c | 6 ++++++
- 1 file changed, 6 insertions(+)
+ drivers/gpu/drm/imagination/pvr_drv.c   |  6 +++
+ drivers/gpu/drm/imagination/pvr_power.c | 62 +++++++++++++++++++++++++
+ drivers/gpu/drm/imagination/pvr_power.h |  2 +
+ drivers/gpu/drm/imagination/pvr_queue.c | 44 ++++++++++++++++++
+ drivers/gpu/drm/imagination/pvr_queue.h |  2 +
+ 5 files changed, 116 insertions(+)
 
 diff --git a/drivers/gpu/drm/imagination/pvr_drv.c b/drivers/gpu/drm/imagination/pvr_drv.c
-index 5c965ef0274f..12978f70d096 100644
+index 5c965ef0274f..e0a61b115f80 100644
 --- a/drivers/gpu/drm/imagination/pvr_drv.c
 +++ b/drivers/gpu/drm/imagination/pvr_drv.c
 @@ -1516,6 +1516,12 @@ static const struct of_device_id dt_match[] = {
@@ -38,7 +42,168 @@ index 5c965ef0274f..12978f70d096 100644
 +	 * firmware is stopped and the GPU powered down properly before the
 +	 * power domain goes off, and brought back up on resume.
 +	 */
-+	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
++	SYSTEM_SLEEP_PM_OPS(pvr_power_system_suspend, pvr_power_system_resume)
  	RUNTIME_PM_OPS(pvr_power_device_suspend, pvr_power_device_resume, pvr_power_device_idle)
  };
  
+diff --git a/drivers/gpu/drm/imagination/pvr_power.c b/drivers/gpu/drm/imagination/pvr_power.c
+index c7c160913d7c..5957a33efaf6 100644
+--- a/drivers/gpu/drm/imagination/pvr_power.c
++++ b/drivers/gpu/drm/imagination/pvr_power.c
+@@ -14,6 +14,7 @@
+ #include <linux/cleanup.h>
+ #include <linux/clk.h>
+ #include <linux/interrupt.h>
++#include <linux/iopoll.h>
+ #include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+@@ -438,6 +439,67 @@ pvr_power_device_idle(struct device *dev)
+ 	return pvr_power_is_idle(pvr_dev) ? 0 : -EBUSY;
+ }
+ 
++#define PVR_SUSPEND_DRAIN_TIMEOUT_US (2 * USEC_PER_SEC)
++
++/**
++ * pvr_power_system_suspend() - Finish all jobs and power down for system sleep
++ * @dev: The device.
++ *
++ * Userspace is frozen, so no new jobs come in. The queued ones have to be done
++ * before the GPU is off, as pm_runtime_force_suspend() doesn't care about the
++ * power references that they hold or will take.
++ *
++ * Return:
++ *  * 0 on success, or if the device was lost and there is nothing to do,
++ *  * -%EBUSY if the jobs don't finish in time, or
++ *  * Any error returned by pm_runtime_force_suspend().
++ */
++int
++pvr_power_system_suspend(struct device *dev)
++{
++	struct pvr_device *pvr_dev = to_pvr_device(dev_get_drvdata(dev));
++	bool drained;
++	int err;
++
++	if (READ_ONCE(pvr_dev->lost))
++		return 0;
++
++	err = read_poll_timeout(pvr_queue_device_drained, drained, drained,
++				USEC_PER_MSEC, PVR_SUSPEND_DRAIN_TIMEOUT_US,
++				false, pvr_dev);
++	if (err) {
++		dev_warn(dev, "Jobs are still running, not suspending\n");
++		return -EBUSY;
++	}
++
++	err = pm_runtime_force_suspend(dev);
++	if (err) {
++		/* The firmware may be half way down, get it back. */
++		pvr_power_reset(pvr_dev, true);
++	}
++
++	return err;
++}
++
++/**
++ * pvr_power_system_resume() - Undo pvr_power_system_suspend()
++ * @dev: The device.
++ *
++ * Return:
++ *  * 0 on success, or
++ *  * Any error returned by pm_runtime_force_resume().
++ */
++int
++pvr_power_system_resume(struct device *dev)
++{
++	struct pvr_device *pvr_dev = to_pvr_device(dev_get_drvdata(dev));
++
++	if (READ_ONCE(pvr_dev->lost))
++		return 0;
++
++	return pm_runtime_force_resume(dev);
++}
++
+ static int
+ pvr_power_clear_error(struct pvr_device *pvr_dev)
+ {
+diff --git a/drivers/gpu/drm/imagination/pvr_power.h b/drivers/gpu/drm/imagination/pvr_power.h
+index c34252bda078..8c334af0b6c3 100644
+--- a/drivers/gpu/drm/imagination/pvr_power.h
++++ b/drivers/gpu/drm/imagination/pvr_power.h
+@@ -19,6 +19,8 @@ bool pvr_power_is_idle(struct pvr_device *pvr_dev);
+ int pvr_power_device_suspend(struct device *dev);
+ int pvr_power_device_resume(struct device *dev);
+ int pvr_power_device_idle(struct device *dev);
++int pvr_power_system_suspend(struct device *dev);
++int pvr_power_system_resume(struct device *dev);
+ 
+ int pvr_power_reset(struct pvr_device *pvr_dev, bool hard_reset);
+ 
+diff --git a/drivers/gpu/drm/imagination/pvr_queue.c b/drivers/gpu/drm/imagination/pvr_queue.c
+index 24a8645aa913..d61a9af8be27 100644
+--- a/drivers/gpu/drm/imagination/pvr_queue.c
++++ b/drivers/gpu/drm/imagination/pvr_queue.c
+@@ -1400,6 +1400,50 @@ struct pvr_queue *pvr_queue_create(struct pvr_context *ctx,
+ 	return ERR_PTR(err);
+ }
+ 
++static bool
++pvr_queue_list_is_empty(struct list_head *queues, bool in_flight)
++{
++	struct pvr_queue *queue;
++
++	list_for_each_entry(queue, queues, node) {
++		if (in_flight ? atomic_read(&queue->in_flight_job_count) :
++				spsc_queue_count(&queue->entity.job_queue))
++			return false;
++	}
++
++	return true;
++}
++
++/**
++ * pvr_queue_device_drained() - Check if all jobs are done
++ * @pvr_dev: Device to check
++ *
++ * Only useful while nobody can submit new jobs.
++ *
++ * Return: true if no job is waiting or running.
++ */
++bool pvr_queue_device_drained(struct pvr_device *pvr_dev)
++{
++	bool drained;
++
++	mutex_lock(&pvr_dev->queues.lock);
++	drained = pvr_queue_list_is_empty(&pvr_dev->queues.idle, false) &&
++		  pvr_queue_list_is_empty(&pvr_dev->queues.active, false);
++	mutex_unlock(&pvr_dev->queues.lock);
++	if (!drained)
++		return false;
++
++	/* The last ones may be on their way from the scheduler to the GPU. */
++	flush_workqueue(pvr_dev->sched_wq);
++
++	mutex_lock(&pvr_dev->queues.lock);
++	drained = pvr_queue_list_is_empty(&pvr_dev->queues.idle, true) &&
++		  pvr_queue_list_is_empty(&pvr_dev->queues.active, true);
++	mutex_unlock(&pvr_dev->queues.lock);
++
++	return drained;
++}
++
+ void pvr_queue_device_pre_reset(struct pvr_device *pvr_dev)
+ {
+ 	struct pvr_queue *queue;
+diff --git a/drivers/gpu/drm/imagination/pvr_queue.h b/drivers/gpu/drm/imagination/pvr_queue.h
+index 149cc6d124bf..0ffe6b3c1119 100644
+--- a/drivers/gpu/drm/imagination/pvr_queue.h
++++ b/drivers/gpu/drm/imagination/pvr_queue.h
+@@ -162,6 +162,8 @@ void pvr_queue_destroy(struct pvr_queue *queue, bool cleanup_queue_entity);
+ 
+ void pvr_queue_process(struct pvr_queue *queue);
+ 
++bool pvr_queue_device_drained(struct pvr_device *pvr_dev);
++
+ void pvr_queue_device_pre_reset(struct pvr_device *pvr_dev);
+ 
+ void pvr_queue_device_post_reset(struct pvr_device *pvr_dev);

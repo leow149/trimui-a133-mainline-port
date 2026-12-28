@@ -22,11 +22,11 @@ current the input power at the meter rises from 5.9 W to 8.0 W.
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
- drivers/power/supply/axp20x_usb_power.c | 61 ++++++++++++++++++++++++-
- 1 file changed, 59 insertions(+), 2 deletions(-)
+ drivers/power/supply/axp20x_usb_power.c | 72 ++++++++++++++++++++++++-
+ 1 file changed, 70 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/power/supply/axp20x_usb_power.c b/drivers/power/supply/axp20x_usb_power.c
-index 53e3e05c2c8c..788e480148ba 100644
+index 53e3e05c2c8c..66778b245d67 100644
 --- a/drivers/power/supply/axp20x_usb_power.c
 +++ b/drivers/power/supply/axp20x_usb_power.c
 @@ -93,6 +93,8 @@ struct axp20x_usb_power {
@@ -83,7 +83,7 @@ index 53e3e05c2c8c..788e480148ba 100644
  static void axp717_usb_power_poll_vbus(struct work_struct *work)
  {
  	struct axp20x_usb_power *power =
-@@ -166,10 +206,25 @@ static void axp717_usb_power_poll_vbus(struct work_struct *work)
+@@ -166,10 +206,29 @@ static void axp717_usb_power_poll_vbus(struct work_struct *work)
  		return;
  
  	val &= AXP717_PWR_STATUS_VBUS_GOOD;
@@ -93,6 +93,10 @@ index 53e3e05c2c8c..788e480148ba 100644
 +		power->bc_pending = val && power->max_input_cur &&
 +				    power->usb_bc_det_fld;
 +		power->bc_due = jiffies + AXP717_BC_SETTLE_TIME;
++		/* The next supply may be a PC, until it's known to be more. */
++		if (!val && power->max_input_cur && power->usb_bc_det_fld)
++			axp717_usb_power_set_input_current_limit(power,
++					min(500000, power->max_input_cur));
 +	}
  
  	power->old_status = val;
@@ -110,7 +114,21 @@ index 53e3e05c2c8c..788e480148ba 100644
  }
  
  static int axp20x_get_usb_type(struct axp20x_usb_power *power,
-@@ -1033,7 +1088,9 @@ static int axp20x_usb_power_probe(struct platform_device *pdev)
+@@ -875,6 +934,13 @@ static int axp20x_usb_power_resume(struct device *dev)
+ 	while (i < power->num_irqs)
+ 		enable_irq(power->irqs[i++]);
+ 
++	/* The supply may have been swapped: look at it as if it were new. */
++	if (power->max_input_cur && power->usb_bc_det_fld) {
++		axp717_usb_power_set_input_current_limit(power,
++					min(500000, power->max_input_cur));
++		power->old_status = 0;
++	}
++
+ 	mod_delayed_work(system_power_efficient_wq, &power->vbus_detect, DEBOUNCE_TIME);
+ 
+ 	return 0;
+@@ -1033,7 +1099,9 @@ static int axp20x_usb_power_probe(struct platform_device *pdev)
  			return ret;
  	}
  

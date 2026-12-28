@@ -9,11 +9,36 @@ This is needed for the UHS modes.
 
 The register bits are from the vendor kernel.
 ---
- drivers/pinctrl/sunxi/pinctrl-sun50i-a100.c | 93 ++++++++++++++++++++-
- 1 file changed, 92 insertions(+), 1 deletion(-)
+ .../pinctrl/allwinner,sun4i-a10-pinctrl.yaml  | 13 +++
+ drivers/pinctrl/sunxi/pinctrl-sun50i-a100.c   | 94 ++++++++++++++++++-
+ 2 files changed, 106 insertions(+), 1 deletion(-)
 
+diff --git a/Documentation/devicetree/bindings/pinctrl/allwinner,sun4i-a10-pinctrl.yaml b/Documentation/devicetree/bindings/pinctrl/allwinner,sun4i-a10-pinctrl.yaml
+index 45b7a0b6c626..c1822f5abea9 100644
+--- a/Documentation/devicetree/bindings/pinctrl/allwinner,sun4i-a10-pinctrl.yaml
++++ b/Documentation/devicetree/bindings/pinctrl/allwinner,sun4i-a10-pinctrl.yaml
+@@ -94,6 +94,19 @@ properties:
+     minItems: 1
+     maxItems: 8
+ 
++  regulator-vcc-pf:
++    type: object
++    $ref: /schemas/regulator/regulator.yaml#
++    description:
++      Internal switch between the 3.3 V and the 1.8 V supply of the port F
++      pads, for the I/O voltage of the SD card.
++
++    properties:
++      vin-supply:
++        description: The external 1.8 V supply
++
++    unevaluatedProperties: false
++
+ patternProperties:
+   # It's pretty scary, but the basic idea is that:
+   #   - One node name can start with either s- or r- for PRCM nodes,
 diff --git a/drivers/pinctrl/sunxi/pinctrl-sun50i-a100.c b/drivers/pinctrl/sunxi/pinctrl-sun50i-a100.c
-index b97de80ae2f3..4db66618e6aa 100644
+index b97de80ae2f3..d7f1cdf23235 100644
 --- a/drivers/pinctrl/sunxi/pinctrl-sun50i-a100.c
 +++ b/drivers/pinctrl/sunxi/pinctrl-sun50i-a100.c
 @@ -6,10 +6,15 @@
@@ -32,7 +57,7 @@ index b97de80ae2f3..4db66618e6aa 100644
  
  #include "pinctrl-sunxi.h"
  
-@@ -698,9 +703,95 @@ static const struct sunxi_pinctrl_desc a100_pinctrl_data = {
+@@ -698,9 +703,96 @@ static const struct sunxi_pinctrl_desc a100_pinctrl_data = {
  	.io_bias_cfg_variant = BIAS_VOLTAGE_PIO_POW_MODE_CTL,
  };
  
@@ -94,6 +119,7 @@ index b97de80ae2f3..4db66618e6aa 100644
 +
 +static const struct regulator_desc a100_vcc_pf_desc = {
 +	.name		= "vcc-pf",
++	.supply_name	= "vin",
 +	.of_match	= "regulator-vcc-pf",
 +	.type		= REGULATOR_VOLTAGE,
 +	.owner		= THIS_MODULE,

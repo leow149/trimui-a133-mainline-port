@@ -12,10 +12,10 @@ compared to 1 V.
  1 file changed, 5 insertions(+), 3 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index 192eaf7046c3..7c41757a236c 100644
+index 7a20c039aaa7..bfa1d3e9de8b 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-@@ -602,15 +602,17 @@ reg_boost: boost {
+@@ -607,15 +607,17 @@ reg_boost: boost {
  				regulator-name = "boost";
  			};
  

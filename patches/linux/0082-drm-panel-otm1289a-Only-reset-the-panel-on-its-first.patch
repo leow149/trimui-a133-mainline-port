@@ -27,27 +27,28 @@ host, which removes the panel device, is not supported either.
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
- drivers/gpu/drm/panel/Kconfig                 |  8 ++-
+ drivers/gpu/drm/panel/Kconfig                 |  9 ++-
  .../gpu/drm/panel/panel-orisetech-otm1289a.c  | 71 ++++++++++---------
- 2 files changed, 43 insertions(+), 36 deletions(-)
+ 2 files changed, 44 insertions(+), 36 deletions(-)
 
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index e15fa83e4b72..f356cdb356c8 100644
+index e15fa83e4b72..64a58a083628 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
-@@ -796,9 +796,9 @@ config DRM_PANEL_ORISETECH_OTM8009A
+@@ -796,9 +796,10 @@ config DRM_PANEL_ORISETECH_OTM8009A
  	  otm8009a 480x800 dsi 2dl panel.
  
  config DRM_PANEL_ORISETECH_OTM1289A
 -	tristate "Orise Technology otm1289a 720x1280 dsi panel"
 +	bool "Orise Technology otm1289a 720x1280 dsi panel"
++	depends on DRM=y
  	depends on OF
 -	depends on DRM_MIPI_DSI
 +	depends on DRM_MIPI_DSI=y
  	help
  	  Say Y here if you want to enable support for Orise Technology
  	  otm1289a 720x1280 dsi panel, as used on the TrimUI Smart Pro.
-@@ -806,6 +806,10 @@ config DRM_PANEL_ORISETECH_OTM1289A
+@@ -806,6 +807,10 @@ config DRM_PANEL_ORISETECH_OTM1289A
  	  units; the driver detects it from its ID registers at power-up
  	  and sends the matching initialisation sequence.
  

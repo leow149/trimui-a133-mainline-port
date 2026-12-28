@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Mon, 28 Dec 2026 20:19:53 +0100
+Subject: [PATCH] wifi: xradio: Fix the range check of the interface ID
+
+There are XRWL_MAX_VIFS entries, so the ID must be below that.
+---
+ drivers/net/wireless/xradio/xradio.h | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
+index 84de1276e5ee..9786dab5dec7 100644
+--- a/drivers/net/wireless/xradio/xradio.h
++++ b/drivers/net/wireless/xradio/xradio.h
+@@ -518,7 +518,8 @@ struct xradio_vif *xrwl_hwpriv_to_vifpriv(struct xradio_common *hw_priv,
+ {
+ 	struct xradio_vif *vif;
+ 
+-	if (WARN_ON((-1 == if_id) || (if_id > XRWL_MAX_VIFS)))
++	/* 2 is normal: frames received while scanning */
++	if (if_id < 0 || if_id >= XRWL_MAX_VIFS)
+ 		return NULL;
+ 	/* TODO:COMBO: During scanning frames can be received
+ 	 * on interface ID 3 */
+@@ -540,7 +541,8 @@ static inline
+ struct xradio_vif *__xrwl_hwpriv_to_vifpriv(struct xradio_common *hw_priv,
+ 					      int if_id)
+ {
+-	WARN_ON((-1 == if_id) || (if_id > XRWL_MAX_VIFS));
++	if (WARN_ON(if_id < 0 || if_id >= XRWL_MAX_VIFS))
++		return NULL;
+ 	/* TODO:COMBO: During scanning frames can be received
+ 	 * on interface ID 3 */
+ 	if (!hw_priv->vif_list[if_id]) {

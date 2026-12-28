@@ -9,7 +9,7 @@ Subject: [PATCH] arm64: dts: allwinner: trimui-smartpro: Turn off WiFi and
  1 file changed, 4 insertions(+), 5 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index df5f73a6221f..d369ccf89b47 100644
+index f36e38aa9a03..f406059dcdf3 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 @@ -250,6 +250,7 @@ panel@0 {
@@ -20,7 +20,7 @@ index df5f73a6221f..d369ccf89b47 100644
  		backlight = <&backlight>;
  	};
  };
-@@ -512,7 +513,6 @@ &mmc0 {
+@@ -517,7 +518,6 @@ &mmc0 {
  &mmc1 {
  	bus-width = <4>;
  	non-removable;
@@ -28,7 +28,7 @@ index df5f73a6221f..d369ccf89b47 100644
  	mmc-pwrseq = <&wifi_pwrseq>;
  	vmmc-supply = <&reg_bldo1>;
  	vqmmc-supply = <&reg_aldo3>;
-@@ -664,11 +664,11 @@ reg_bldo4: bldo4 {
+@@ -669,11 +669,11 @@ reg_bldo4: bldo4 {
  				regulator-max-microvolt = <1800000>;
  			};
  			/*
@@ -36,14 +36,14 @@ index df5f73a6221f..d369ccf89b47 100644
 -			 * switchable the panel stays dark (cause unknown).
 +			 * Panel supplies, off in system suspend. CLDO1 also
 +			 * feeds the 1.8 V mode of the SD card and the headphone
-+			 * amplifier: the panel driver keeps it on otherwise.
++			 * amplifier.
  			 */
  			reg_cldo1: cldo1 {
 -				regulator-always-on;
  				regulator-min-microvolt = <1800000>;
  				regulator-max-microvolt = <1800000>;
  				regulator-name = "vcc-lcd-1";
-@@ -681,7 +681,6 @@ reg_cldo3: cldo3 {
+@@ -686,7 +686,6 @@ reg_cldo3: cldo3 {
  				regulator-name = "vcc-io";
  			};
  			reg_cldo4: cldo4 {
