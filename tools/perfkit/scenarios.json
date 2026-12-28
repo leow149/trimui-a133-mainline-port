@@ -5,5 +5,15 @@
  "nfs": {"system": "psp", "core": "ppsspp-sa", "emulator": "ppsspp", "rom": "/storage/roms/psp/Need for Speed*.iso", "fps": 60, "warmup": 110, "secs": 50, "inputs": [[14, "south", 0.15], [17, "start", 0.15], [20, "start", 0.15], [23, "start", 0.15], [26, "start", 0.15], [29, "start", 0.15], [32, "start", 0.15], [35, "start", 0.15], [38, "start", 0.15], [41, "start", 0.15], [44, "start", 0.15], [47, "start", 0.15], [50, "start", 0.15], [53, "start", 0.15], [56, "start", 0.15], [59, "start", 0.15], [62, "start", 0.15], [70, "down", 0.15], [71, "down", 0.15], [72, "down", 0.15], [74, "south", 0.15], [80, "south", 0.15], [86, "south", 0.15], [92, "south", 0.15], [98, "south", 0.15], [104, "south", 0.15], [110, "south", 0.15], [116, "south", 0.15]], "repeat": [[96, "south", 7.5, 8]]},
  "nsmb": {"system": "nds", "core": "drastic-sa", "emulator": "drastic", "rom": "/storage/roms/nds/New Super Mario Bros*.zip", "fps": 60, "warmup": 92, "secs": 50, "inputs": [[14, "east", 0.15], [18, "east", 0.15], [22, "east", 0.15], [27, "east", 0.15], [70, "lx+", 0.4], [74, "east", 0.15], [78, "east", 0.15]], "repeat": [[84, "lx+&west", 1.0, 2.0], [85.2, "lx+&west&south", 0.5, 2.0], [102, "east", 0.15, 7.1]]},
  "smw": {"system": "snes", "core": "snes9x", "emulator": "retroarch", "rom": "/storage/roms/snes/Super Mario World*.zip", "fps": 50, "warmup": 40, "secs": 60},
- "mksc": {"system": "gba", "core": "mgba", "emulator": "retroarch", "rom": "/storage/roms/gba/Mario Kart*.zip", "fps": 60, "warmup": 50, "secs": 50}
+ "mksc": {"system": "gba", "core": "mgba", "emulator": "retroarch", "rom": "/storage/roms/gba/Mario Kart*.zip", "fps": 60, "warmup": 50, "secs": 50},
+ "conker": {"system": "n64", "core": "mupen64plus_next", "emulator": "retroarch", "rom": "/storage/gputest/Conker*.zip", "fps": 50, "warmup": 60, "secs": 60},
+ "pdark": {"system": "n64", "core": "mupen64plus_next", "emulator": "retroarch", "rom": "/storage/gputest/Perfect Dark*.zip", "fps": 50, "warmup": 60, "secs": 60},
+ "majora": {"system": "n64", "core": "mupen64plus_next", "emulator": "retroarch", "rom": "/storage/gputest/Legend of Zelda*Majora*.zip", "fps": 50, "warmup": 60, "secs": 60},
+ "rogue": {"system": "n64", "core": "mupen64plus_next", "emulator": "retroarch", "rom": "/storage/gputest/Star Wars - Rogue*.zip", "fps": 50, "warmup": 60, "secs": 60},
+ "fzero": {"system": "n64", "core": "mupen64plus_next", "emulator": "retroarch", "rom": "/storage/gputest/F-Zero X*.zip", "fps": 50, "warmup": 60, "secs": 60},
+ "banjo": {"system": "n64", "core": "mupen64plus_next", "emulator": "retroarch", "rom": "/storage/gputest/Banjo-Tooie*.zip", "fps": 50, "warmup": 60, "secs": 60},
+ "mph": {"system": "nds", "core": "drastic-sa", "emulator": "drastic", "rom": "/storage/gputest/Metroid Prime*.zip", "fps": 60, "warmup": 60, "secs": 60},
+ "sm64ds": {"system": "nds", "core": "drastic-sa", "emulator": "drastic", "rom": "/storage/gputest/Super Mario 64 DS*.zip", "fps": 60, "warmup": 60, "secs": 60},
+ "acb": {"system": "psp", "core": "ppsspp-sa", "emulator": "ppsspp", "rom": "/storage/gputest/Assassin*.iso", "fps": 60, "warmup": 60, "secs": 60},
+ "gt": {"system": "psp", "core": "ppsspp-sa", "emulator": "ppsspp", "rom": "/storage/gputest/Gran Turismo*.iso", "fps": 60, "warmup": 60, "secs": 60}
 }

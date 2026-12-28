@@ -260,3 +260,53 @@ rotates it).
 
 Which program's buffer is on screen: `tools/gpu/who.sh` (AR24 = composited, XR24 = the program's own). Frame timing:
 `WAYLAND_DEBUG=client` + `tools/gpu/wl.py`.
+
+## Compared with Turnip and ACO: what the shaders were missing (28 December 2026)
+
+Turnip (Adreno) and RADV/ACO as models. Taken over or checked:
+
+| technique | here |
+|---|---|
+| Turnip: constants and per-draw values computed once, in a preamble | constants of float/compare instructions now go into the preamble's registers, most used first; also yes/no values |
+| ACO: look further ahead for a second instruction | pairing window 32, more instructions may be passed, halves may swap, instructions under the same condition pair |
+| ACO: selects without a copy | `bcsel` with a per-draw condition in one group (`bcsel.s0`) |
+| both: short forms for common sequences | trunc 4 -> 2 groups, roundEven shorter, first array layer needs no address calculation |
+| Turnip: compressed render targets (UBWC) | not possible, the GE8300 has no such hardware |
+
+Shared registers above 255 need an extra group per access. The preamble is therefore placed before the hoisted uniform ranges.
+
+This GPU's adder truncates, it doesn't round. `a + 2^23 - 2^23` gives floor, not round. roundEven uses `e = 2 floor(a/2 + 1/4)`,
+`e + (a - e > 1/2)`, which is exact because of the truncation (checked with 10 million values).
+
+A pass must treat the condition of an `if` as a use (back-propagation didn't; it only shows once yes/no values are stored).
+
+| code size, instruction groups | before | after |
+|---|---|---|
+| 1078 recorded PPSSPP shaders | 21744 | 15466 (-29 %) |
+| Majora's Mask, typical shader | 766 | 498 (-35 %) |
+| Majora's Mask, two textures | 994 | 674 (-32 %) |
+
+GPU time of the big render jobs in Majora's Mask at the same moments: 17.6 -> 13.6 ms and 24.6 -> 19 ms (measured before the last
+step, 726 -> 674). Correctness: 716 test pictures compared with the installed driver; the only real difference is trunc(-0.5),
+which is now -0 as it should be. Test programs: `driver-tests/glops.c` (targeted), glcrc, gluni, gldisc, glmerge, gldpre.
+
+Same scene, warm shader cache, installed driver against the new one (two runs each): Rogue Squadron 33.0 / 33.0 -> 37.3 / 36.7 fps.
+
+## N64: waiting for the GPU once per frame (28 December 2026)
+
+Conker ran at 40 fps with the GPU only 40 % busy. Neither the CPU clock (`performance`: +1 fps) nor the uncached mapping of the
+pixel buffer (the emulator copies row by row already) was the reason. `mupen64plus-EnableCopyAuxToRDRAM = "True"`, set by ROCKNIX
+for every device, makes GLideN64 copy each auxiliary picture (shadows and similar) back at the end of a frame with `glFinish`.
+The emulator's own default is "False", and its per-game table (GLideN64.custom.ini) turns it on for the games that need it (Pokemon Snap,
+Jet Force Gemini, Dinosaur Planet, some Mario Party versions). The A133 default is now "False".
+Paper Mario's intro isn't in that table and may show small glitches.
+
+| installed driver, 40 s | True | False |
+|---|---|---|
+| Banjo-Tooie | 27.2 fps, 668 stutters/min | 40.0 fps, 88 |
+| Conker | 39.7 fps, 250 | 43.9 fps, 33 |
+| Rogue Squadron | 32.4 fps | 32.9 fps |
+| F-Zero X | 50.1 fps | 49.9 fps |
+
+Reading from GPU memory is slow because all of it is mapped uncached (one memory type, `map_wc` in the kernel): 320x240 pixels
+take 13-17 ms one by one, 2.6 ms with memcpy, 0.4 ms from normal memory (`driver-tests/glread.c`). Turnip offers a cached memory type for this.
