@@ -1,0 +1,195 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 20:51:51 +0100
+Subject: [PATCH] drm/sun4i: mixer: Set the mixer up again after system suspend
+
+The driver resets the mixer registers only at bind time. When the mixer
+is off in system suspend, as on the A133, the registers of the unused
+channels have random contents after resume. The mixer then reads from
+random addresses whenever the CRTC is turned on, which the IOMMU reports
+as page faults.
+
+Turn the mixer off in suspend, and turn it on and reset its registers in
+resume.
+---
+ drivers/gpu/drm/sun4i/sun8i_mixer.c | 104 ++++++++++++++++++++++------
+ 1 file changed, 82 insertions(+), 22 deletions(-)
+
+diff --git a/drivers/gpu/drm/sun4i/sun8i_mixer.c b/drivers/gpu/drm/sun4i/sun8i_mixer.c
+index 4f9a23d1cbf5..b445bac5140d 100644
+--- a/drivers/gpu/drm/sun4i/sun8i_mixer.c
++++ b/drivers/gpu/drm/sun4i/sun8i_mixer.c
+@@ -14,6 +14,7 @@
+ #include <linux/of_device.h>
+ #include <linux/of_graph.h>
+ #include <linux/platform_device.h>
++#include <linux/pm.h>
+ #include <linux/reset.h>
+ 
+ #include <drm/drm_atomic.h>
+@@ -534,6 +535,38 @@ static void sun8i_mixer_init(struct sun8i_mixer *mixer)
+ 			   SUN8I_MIXER_BLEND_PIPE_CTL_EN_MSK, 0);
+ }
+ 
++static int sun8i_mixer_power_on(struct sun8i_mixer *mixer)
++{
++	int ret;
++
++	ret = reset_control_deassert(mixer->reset);
++	if (ret)
++		return ret;
++
++	ret = clk_prepare_enable(mixer->bus_clk);
++	if (ret)
++		goto err_assert_reset;
++
++	ret = clk_prepare_enable(mixer->mod_clk);
++	if (ret)
++		goto err_disable_bus_clk;
++
++	return 0;
++
++err_disable_bus_clk:
++	clk_disable_unprepare(mixer->bus_clk);
++err_assert_reset:
++	reset_control_assert(mixer->reset);
++	return ret;
++}
++
++static void sun8i_mixer_power_off(struct sun8i_mixer *mixer)
++{
++	clk_disable_unprepare(mixer->mod_clk);
++	clk_disable_unprepare(mixer->bus_clk);
++	reset_control_assert(mixer->reset);
++}
++
+ static int sun8i_mixer_bind(struct device *dev, struct device *master,
+ 			      void *data)
+ {
+@@ -560,7 +593,6 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
+ 	mixer = devm_kzalloc_obj(dev, *mixer);
+ 	if (!mixer)
+ 		return -ENOMEM;
+-	dev_set_drvdata(dev, mixer);
+ 	mixer->engine.ops = &sun8i_engine_ops;
+ 	mixer->engine.node = dev->of_node;
+ 
+@@ -635,25 +667,16 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
+ 		return PTR_ERR(mixer->reset);
+ 	}
+ 
+-	ret = reset_control_deassert(mixer->reset);
+-	if (ret) {
+-		dev_err(dev, "Couldn't deassert our reset line\n");
+-		return ret;
+-	}
+-
+ 	mixer->bus_clk = devm_clk_get(dev, "bus");
+ 	if (IS_ERR(mixer->bus_clk)) {
+ 		dev_err(dev, "Couldn't get the mixer bus clock\n");
+-		ret = PTR_ERR(mixer->bus_clk);
+-		goto err_assert_reset;
++		return PTR_ERR(mixer->bus_clk);
+ 	}
+-	clk_prepare_enable(mixer->bus_clk);
+ 
+ 	mixer->mod_clk = devm_clk_get(dev, "mod");
+ 	if (IS_ERR(mixer->mod_clk)) {
+ 		dev_err(dev, "Couldn't get the mixer module clock\n");
+-		ret = PTR_ERR(mixer->mod_clk);
+-		goto err_disable_bus_clk;
++		return PTR_ERR(mixer->mod_clk);
+ 	}
+ 
+ 	/*
+@@ -664,19 +687,19 @@ static int sun8i_mixer_bind(struct device *dev, struct device *master,
+ 	if (mixer->cfg->mod_rate)
+ 		clk_set_rate(mixer->mod_clk, mixer->cfg->mod_rate);
+ 
+-	clk_prepare_enable(mixer->mod_clk);
++	ret = sun8i_mixer_power_on(mixer);
++	if (ret) {
++		dev_err(dev, "Couldn't power on the mixer\n");
++		return ret;
++	}
+ 
+ 	list_add_tail(&mixer->engine.list, &drv->engine_list);
+ 
+ 	sun8i_mixer_init(mixer);
+ 
+-	return 0;
++	dev_set_drvdata(dev, mixer);
+ 
+-err_disable_bus_clk:
+-	clk_disable_unprepare(mixer->bus_clk);
+-err_assert_reset:
+-	reset_control_assert(mixer->reset);
+-	return ret;
++	return 0;
+ }
+ 
+ static void sun8i_mixer_unbind(struct device *dev, struct device *master,
+@@ -686,9 +709,8 @@ static void sun8i_mixer_unbind(struct device *dev, struct device *master,
+ 
+ 	list_del(&mixer->engine.list);
+ 
+-	clk_disable_unprepare(mixer->mod_clk);
+-	clk_disable_unprepare(mixer->bus_clk);
+-	reset_control_assert(mixer->reset);
++	dev_set_drvdata(dev, NULL);
++	sun8i_mixer_power_off(mixer);
+ }
+ 
+ static const struct component_ops sun8i_mixer_ops = {
+@@ -706,6 +728,43 @@ static void sun8i_mixer_remove(struct platform_device *pdev)
+ 	component_del(&pdev->dev, &sun8i_mixer_ops);
+ }
+ 
++/*
++ * The registers have random contents after a suspend that turned the mixer off.
++ * The CRTC is off by now, and turning it on again sets up the mode and the
++ * planes.
++ */
++static int sun8i_mixer_suspend_late(struct device *dev)
++{
++	struct sun8i_mixer *mixer = dev_get_drvdata(dev);
++
++	if (mixer)
++		sun8i_mixer_power_off(mixer);
++
++	return 0;
++}
++
++static int sun8i_mixer_resume_early(struct device *dev)
++{
++	struct sun8i_mixer *mixer = dev_get_drvdata(dev);
++	int ret;
++
++	if (!mixer)
++		return 0;
++
++	ret = sun8i_mixer_power_on(mixer);
++	if (ret)
++		return ret;
++
++	sun8i_mixer_init(mixer);
++
++	return 0;
++}
++
++static const struct dev_pm_ops sun8i_mixer_pm_ops = {
++	LATE_SYSTEM_SLEEP_PM_OPS(sun8i_mixer_suspend_late,
++				 sun8i_mixer_resume_early)
++};
++
+ static const struct sun8i_mixer_cfg sun8i_a83t_mixer0_cfg = {
+ 	.lay_cfg = {
+ 		.ccsc		= CCSC_MIXER0_LAYOUT,
+@@ -960,6 +1019,7 @@ static struct platform_driver sun8i_mixer_platform_driver = {
+ 	.driver		= {
+ 		.name		= "sun8i-mixer",
+ 		.of_match_table	= sun8i_mixer_of_table,
++		.pm		= pm_sleep_ptr(&sun8i_mixer_pm_ops),
+ 	},
+ };
+ module_platform_driver(sun8i_mixer_platform_driver);

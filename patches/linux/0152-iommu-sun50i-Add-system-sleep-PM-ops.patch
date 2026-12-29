@@ -1,0 +1,68 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 20:51:32 +0100
+Subject: [PATCH] iommu: sun50i: Add system sleep PM ops
+
+On the A133, system suspend clears some of the IOMMU registers, among
+them the interrupt enable and the domain permissions. The driver sets
+them only when a domain is attached, so they stay cleared after resume.
+
+A page fault then raises no interrupt, nobody releases the master that
+caused it, and that master hangs. With the display mixer as the master,
+the screen freezes until the next suspend.
+
+Turn the IOMMU off in suspend and set it up again in resume.
+---
+ drivers/iommu/sun50i-iommu.c | 35 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/drivers/iommu/sun50i-iommu.c b/drivers/iommu/sun50i-iommu.c
+index 5342f3b5c5be..f5c37fc68ac6 100644
+--- a/drivers/iommu/sun50i-iommu.c
++++ b/drivers/iommu/sun50i-iommu.c
+@@ -1095,10 +1095,45 @@ static const struct of_device_id sun50i_iommu_dt[] = {
+ };
+ MODULE_DEVICE_TABLE(of, sun50i_iommu_dt);
+ 
++static bool sun50i_iommu_is_enabled(struct sun50i_iommu *iommu)
++{
++	return iommu->domain && iommu->domain != &sun50i_iommu_identity_domain;
++}
++
++/*
++ * The registers may be lost in system suspend. The masters are suspended in the
++ * normal phase, so use the late and early ones.
++ */
++static int sun50i_iommu_suspend_late(struct device *dev)
++{
++	struct sun50i_iommu *iommu = dev_get_drvdata(dev);
++
++	if (sun50i_iommu_is_enabled(iommu))
++		sun50i_iommu_disable(iommu);
++
++	return 0;
++}
++
++static int sun50i_iommu_resume_early(struct device *dev)
++{
++	struct sun50i_iommu *iommu = dev_get_drvdata(dev);
++
++	if (!sun50i_iommu_is_enabled(iommu))
++		return 0;
++
++	return sun50i_iommu_enable(iommu);
++}
++
++static const struct dev_pm_ops sun50i_iommu_pm_ops = {
++	LATE_SYSTEM_SLEEP_PM_OPS(sun50i_iommu_suspend_late,
++				 sun50i_iommu_resume_early)
++};
++
+ static struct platform_driver sun50i_iommu_driver = {
+ 	.driver		= {
+ 		.name			= "sun50i-iommu",
+ 		.of_match_table 	= sun50i_iommu_dt,
++		.pm			= pm_sleep_ptr(&sun50i_iommu_pm_ops),
+ 		.suppress_bind_attrs	= true,
+ 	}
+ };
