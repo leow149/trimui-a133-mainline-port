@@ -24,3 +24,6 @@ Test kernel: build-artifacts/test-20261226, booted once, no new errors; handheld
 CHECK: U-Boot patch 0004 says a warm reset keeps the VDD-SYS voltage; the CLDO2 marker test showed an AXP717 register back at its default after a watchdog reset. Test with DCDC1 before submitting. The TF-A restart message is corrected (027edbc73).
 
 2026-12-28 11-uart: UART_HALT was written at the wrong address (0x290, not 0xa4) in all earlier versions. Fixed and folded into the original patch in a133-upstream and a133-next (old state: refs/backup/halt-20261228/), series exported again. In a133-7.4 it is still a separate commit on top: squash it into a61e95e41 before running tools/plan.py again. The new version is only build tested on linux-next. Still to adapt to James Hilliard's 8250_dw series before sending.
+SENT 2026-12-28: reply to Marc Taylor (offered to test 01-mmc-pwrseq on an RG35XX Plus): patch withdrawn, asked whether plain v7.4 probes Wi-Fi there. reply-marc/
+
+2026-12-28 REVIEW FIXES are only in a133-7.4 so far. HOLD BACK 02 (HOST_SS no-op broke host-only phy0 boards; VBUS delay re-arm), 04 axp20x_usb_power BC1.2 (500 mA on unplug), 06 imagination sleep PM (drain jobs), 17 vcc-pf (vin supply + binding), 20 panel Kconfig (depends on DRM=y), 21 DTS (cd-gpios, vcc-pf vin), Wi-Fi: port to a133-upstream/a133-next and export again first.
