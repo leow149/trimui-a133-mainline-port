@@ -1,7 +1,7 @@
 # fps.py LABEL...: frames shown per second over time, from perfkit's vb.txt
-import sys,glob
+import os,sys,glob
 for l in sys.argv[1:]:
-    D=sorted(glob.glob('/home/user/claude/rocknix_a133_port/port-update/tools/perfkit/results/*-'+l))[-1]; T=[];last=None;t0=None
+    D=sorted(glob.glob(os.path.dirname(os.path.abspath(__file__))+'/../../perfkit/results/*-'+l))[-1]; T=[];last=None;t0=None
     for x in open(D+'/vb.txt'):
         w=x.split()
         try: t=int(w[1])*1000;fb=w[4]

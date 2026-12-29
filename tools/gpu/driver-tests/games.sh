@@ -1,6 +1,6 @@
 #!/bin/bash
 # games.sh SECS GAME...: each game with the new, then the old driver; stops at the first crash
-cd /home/user/claude/rocknix_a133_port/port-update/tools/perfkit; S=$1; shift
+cd "$(dirname "$0")/../../perfkit"; S=$1; shift
 up() { for i in $(seq 30); do ssh -o ConnectTimeout=4 rocknix true 2>/dev/null && return; sleep 4; done; echo 'handheld unreachable for 2 minutes'; exit 2; }
 idle() { for i in $(seq 40); do up; ssh rocknix 'systemctl is-active -q perfkit' || return; sleep 5; done; }
 up; idle

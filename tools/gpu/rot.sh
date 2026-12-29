@@ -3,8 +3,8 @@
 # owns the displayed buffers for 6 s and take a picture, then stop the game
 cd $(dirname $0); l=$1 g=$2 d=$3; shift 3
 python3 - "$l" "$g" "$*" > rot.$l.txt 2>&1 <<'P' &
-import sys,json,importlib.machinery,importlib.util
-D='/home/user/claude/rocknix_a133_port/port-update/tools/perfkit/'; sys.path.insert(0,D); sys.dont_write_bytecode=True
+import os,sys,json,importlib.machinery,importlib.util
+D=os.path.abspath('../perfkit')+'/'; sys.path.insert(0,D); sys.dont_write_bytecode=True
 l=importlib.machinery.SourceFileLoader('pk',D+'perfkit'); m=importlib.util.module_from_spec(importlib.util.spec_from_loader('pk',l)); l.exec_module(m)
 j=dict(json.load(open(D+'scenarios.json'))[sys.argv[2]],name=sys.argv[2],label=sys.argv[1],cool_to=120,secs=5); 
 import os
