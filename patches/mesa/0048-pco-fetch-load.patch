@@ -1,0 +1,98 @@
+--- a/src/imagination/pco/pco_nir_vk.c
++++ b/src/imagination/pco/pco_nir_vk.c
+@@ -83,17 +83,6 @@
+    return array_elem;
+ }
+ 
+-static inline bool is_comb_img_smp(unsigned desc_set,
+-                                   unsigned binding,
+-                                   const pco_common_data *common)
+-{
+-   const pco_descriptor_set_data *desc_set_data = &common->desc_sets[desc_set];
+-   assert(desc_set_data->bindings && binding < desc_set_data->binding_count);
+-
+-   const pco_binding_data *binding_data = &desc_set_data->bindings[binding];
+-   return binding_data->is_img_smp;
+-}
+-
+ static bool lower_tex_deref_to_binding(nir_builder *b,
+                                        nir_tex_instr *tex,
+                                        unsigned deref_index,
+@@ -131,26 +120,10 @@
+ static bool
+ add_txf_sampler(nir_builder *b, nir_tex_instr *tex, pco_common_data *common)
+ {
+-   int deref_index = nir_tex_instr_src_index(tex, nir_tex_src_backend1);
+-   assert(deref_index >= 0);
+-   nir_tex_src *deref_src = &tex->src[deref_index];
+-
+-   unsigned desc_set;
+-   unsigned binding;
+-   pco_unpack_desc(tex->texture_index, &desc_set, &binding);
+-   nir_def *elem = deref_src->src.ssa;
+-
+-   /* If it's not a combined image/sampler, use the point sampler. */
+-   if (!is_comb_img_smp(desc_set, binding, common)) {
+-      desc_set = PCO_POINT_SAMPLER;
+-      binding = PCO_POINT_SAMPLER;
+-      elem = nir_imm_int(b, 0);
+-
+-      common->uses.point_sampler = true;
+-   }
++   common->uses.point_sampler = true;
+ 
+-   tex->sampler_index = pco_pack_desc(desc_set, binding);
+-   nir_tex_instr_add_src(tex, nir_tex_src_backend2, elem);
++   tex->sampler_index = pco_pack_desc(PCO_POINT_SAMPLER, PCO_POINT_SAMPLER);
++   nir_tex_instr_add_src(tex, nir_tex_src_backend2, nir_imm_int(b, 0));
+    return true;
+ }
+ 
+--- a/src/imagination/vulkan/pvr_arch_descriptor_set.c
++++ b/src/imagination/vulkan/pvr_arch_descriptor_set.c
+@@ -259,16 +259,6 @@
+       image_view->image_state[is_cube ? PVR_TEXTURE_STATE_STORAGE
+                                       : PVR_TEXTURE_STATE_SAMPLE];
+ 
+-   if (!PVR_HAS_FEATURE(dev_info, tpu_extended_integer_lookup)) {
+-      struct ROGUE_TEXSTATE_STRIDE_IMAGE_WORD1 word1;
+-      ROGUE_TEXSTATE_STRIDE_IMAGE_WORD1_unpack(&storage_image_desc.words[1],
+-                                               &word1);
+-
+-      word1.index_lookup = true;
+-      ROGUE_TEXSTATE_STRIDE_IMAGE_WORD1_pack(&storage_image_desc.words[1],
+-                                             &word1);
+-   }
+-
+    memcpy(desc_mapping, &storage_image_desc, sizeof(storage_image_desc));
+ }
+ 
+@@ -291,17 +281,6 @@
+    VK_FROM_HANDLE(pvr_buffer_view, buffer_view, _buffer_view);
+    struct pvr_image_descriptor buffer_view_state = buffer_view->image_state;
+ 
+-   if (is_texel_buffer &&
+-       !PVR_HAS_FEATURE(dev_info, tpu_extended_integer_lookup)) {
+-      struct ROGUE_TEXSTATE_STRIDE_IMAGE_WORD1 word1;
+-      ROGUE_TEXSTATE_STRIDE_IMAGE_WORD1_unpack(&buffer_view_state.words[1],
+-                                               &word1);
+-
+-      word1.index_lookup = true;
+-      ROGUE_TEXSTATE_STRIDE_IMAGE_WORD1_pack(&buffer_view_state.words[1],
+-                                             &word1);
+-   }
+-
+    memcpy(desc_mapping, &buffer_view_state, sizeof(buffer_view_state));
+ }
+ 
+--- a/src/imagination/vulkan/pvr_arch_image.c
++++ b/src/imagination/vulkan/pvr_arch_image.c
+@@ -323,7 +323,7 @@
+    info.type = VK_IMAGE_VIEW_TYPE_2D;
+    info.tex_state_type = PVR_TEXTURE_STATE_SAMPLE;
+    info.format = bview->vk.format;
+-   info.flags = PVR_TEXFLAGS_INDEX_LOOKUP;
++   info.flags = 0;
+    info.aspect_mask = VK_IMAGE_ASPECT_COLOR_BIT;
+    info.buffer_elems = bview->vk.elements;
+ 
