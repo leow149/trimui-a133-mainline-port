@@ -1,18 +1,17 @@
 #!/bin/bash
 # sync_patches.sh [--check]: export the patch series from the source trees, the only place where they are edited,
 # to patches/ here and to the ROCKNIX fork. --check only reports differences (exit status 1).
-# Trees and fork: LINUX, UBOOT, TFA, MESA, FORK (defaults below); a missing fork is skipped.
+# The Mesa patches are edited by hand in both places. Trees and fork: LINUX, UBOOT, TFA, FORK (defaults below); a missing fork is skipped.
 set -euo pipefail
 TOP=$(cd "$(dirname "$0")/.." && pwd)
-LINUX=${LINUX:-$TOP/linux-r4}; UBOOT=${UBOOT:-$TOP/u-boot}; TFA=${TFA:-$TOP/arm-trusted-firmware}
-MESA=${MESA:-$TOP/../rocknix_a133_port/mesa-r4}; FORK=${FORK:-$TOP/../rocknix_a133_port/distribution}
+LINUX=${LINUX:-$TOP/linux-7.4}; UBOOT=${UBOOT:-$TOP/u-boot-2026.10}; TFA=${TFA:-$TOP/tfa-2.16}
+FORK=${FORK:-$TOP/../rocknix_a133_port/distribution}
 CHECK=0; [ "${1:-}" = --check ] && CHECK=1
 RX=$FORK/projects/ROCKNIX
 # name | tree | base (see README.md) | directory in the fork
 SERIES="linux|$LINUX|v7.4|$RX/devices/A133/patches/linux
 u-boot|$UBOOT|v2026.10|$RX/devices/A133/packages/u-boot/patches
-tf-a|$TFA|v2.16.0|$RX/packages/tools/atf/patches/A133
-mesa|$MESA|mesa-26.3.3|$RX/packages/graphics/mesa/patches/A133"
+tf-a|$TFA|v2.16.0|$RX/packages/tools/atf/patches/A133"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT; bad=0
 
 sync() { # name, target directory

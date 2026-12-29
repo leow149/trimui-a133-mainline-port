@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: leow149 <leow149@lucidmail.xyz>
 Date: Sun, 27 Dec 2026 03:53:31 +0100
-Subject: [PATCH 4/4] feat(allwinner): add system suspend for the A133
+Subject: [PATCH] feat(allwinner): add system suspend for the A133
 
 BL31 runs from DRAM, so it can't turn off the DRAM or its own cluster. Let
 firmware on the AR100 do it: BL31 copies it to SRAM A2, starts it for each
@@ -29,7 +29,7 @@ on average. So measure the time with the R_TIMER, which runs from the same
  create mode 100644 plat/allwinner/sun50i_a133/sunxi_suspend.c
 
 diff --git a/plat/allwinner/common/allwinner-common.mk b/plat/allwinner/common/allwinner-common.mk
-index 816eb512d..657363318 100644
+index 816eb512d5d2..6573633188f0 100644
 --- a/plat/allwinner/common/allwinner-common.mk
 +++ b/plat/allwinner/common/allwinner-common.mk
 @@ -43,6 +43,12 @@ SUNXI_NATIVE_CPU_IDLE	?=	0
@@ -46,7 +46,7 @@ index 816eb512d..657363318 100644
  $(call assert_boolean,SUNXI_PSCI_USE_SCPI)
  $(eval $(call add_define,SUNXI_PSCI_USE_NATIVE))
 diff --git a/plat/allwinner/common/include/sunxi_private.h b/plat/allwinner/common/include/sunxi_private.h
-index 49e52fd57..a7688aaa6 100644
+index 49e52fd57d22..a7688aaa6fda 100644
 --- a/plat/allwinner/common/include/sunxi_private.h
 +++ b/plat/allwinner/common/include/sunxi_private.h
 @@ -21,13 +21,24 @@ void sunxi_cpu_power_off_self(void);
@@ -77,7 +77,7 @@ index 49e52fd57..a7688aaa6 100644
  bool sunxi_cpu_idle_supported(void);
  void sunxi_cpu_idle_init(void);
 diff --git a/plat/allwinner/common/sunxi_native_pm.c b/plat/allwinner/common/sunxi_native_pm.c
-index 7e62b0d6e..e6ef41071 100644
+index 7e62b0d6e127..e6ef41071c43 100644
 --- a/plat/allwinner/common/sunxi_native_pm.c
 +++ b/plat/allwinner/common/sunxi_native_pm.c
 @@ -36,14 +36,59 @@ static void sunxi_pwr_domain_off(const psci_power_state_t *target_state)
@@ -173,7 +173,7 @@ index 7e62b0d6e..e6ef41071 100644
  	*psci_ops = &sunxi_native_psci_ops;
  }
 diff --git a/plat/allwinner/common/sunxi_pm.c b/plat/allwinner/common/sunxi_pm.c
-index ebc406b91..a92c78516 100644
+index ebc406b91ad4..a92c78516239 100644
 --- a/plat/allwinner/common/sunxi_pm.c
 +++ b/plat/allwinner/common/sunxi_pm.c
 @@ -40,11 +40,8 @@ int sunxi_validate_ns_entrypoint(uintptr_t ns_entrypoint)
@@ -213,7 +213,7 @@ index ebc406b91..a92c78516 100644
  
  	return 0;
 diff --git a/plat/allwinner/sun50i_a133/platform.mk b/plat/allwinner/sun50i_a133/platform.mk
-index f2cf0f229..554ad85e2 100644
+index f2cf0f229f9f..554ad85e25e2 100644
 --- a/plat/allwinner/sun50i_a133/platform.mk
 +++ b/plat/allwinner/sun50i_a133/platform.mk
 @@ -11,9 +11,20 @@ SUNXI_PSCI_USE_SCPI	:=	0
@@ -239,7 +239,7 @@ index f2cf0f229..554ad85e2 100644
 +endif
 diff --git a/plat/allwinner/sun50i_a133/sunxi_suspend.c b/plat/allwinner/sun50i_a133/sunxi_suspend.c
 new file mode 100644
-index 000000000..02979536e
+index 000000000000..02979536ec6a
 --- /dev/null
 +++ b/plat/allwinner/sun50i_a133/sunxi_suspend.c
 @@ -0,0 +1,252 @@
