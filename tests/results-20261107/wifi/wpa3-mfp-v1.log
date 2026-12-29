@@ -18,7 +18,7 @@ rx_octets_h32 0
 rx_delim_crc_err 0
 implicit_bar_fail 0
 explicit_bar_fail 0
-[   17.366826] wlan0: authenticate with xx:xx:xx:xx:xx:01 (local address=02:00:34:9a:30:3a)
+[   17.366826] wlan0: authenticate with xx:xx:xx:xx:xx:01 (local address=02:00:00:aa:bb:00)
 [   17.375002] wlan0: send auth to xx:xx:xx:xx:xx:01 (try 1/3)
 [   17.384454] wlan0: authenticated
 [   17.392489] wlan0: associate with xx:xx:xx:xx:xx:01 (try 1/3)
