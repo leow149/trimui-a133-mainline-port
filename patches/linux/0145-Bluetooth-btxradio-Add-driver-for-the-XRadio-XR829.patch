@@ -25,8 +25,8 @@ suspend and probe it again on resume.
  MAINTAINERS                  |   7 +
  drivers/bluetooth/Kconfig    |  11 +
  drivers/bluetooth/Makefile   |   1 +
- drivers/bluetooth/btxradio.c | 774 +++++++++++++++++++++++++++++++++++
- 4 files changed, 793 insertions(+)
+ drivers/bluetooth/btxradio.c | 790 +++++++++++++++++++++++++++++++++++
+ 4 files changed, 809 insertions(+)
  create mode 100644 drivers/bluetooth/btxradio.c
 
 diff --git a/MAINTAINERS b/MAINTAINERS
@@ -83,10 +83,10 @@ index d5eb2568af2e..80ba1efce007 100644
  
 diff --git a/drivers/bluetooth/btxradio.c b/drivers/bluetooth/btxradio.c
 new file mode 100644
-index 000000000000..02dd2535530a
+index 000000000000..f6bbfe84b97a
 --- /dev/null
 +++ b/drivers/bluetooth/btxradio.c
-@@ -0,0 +1,774 @@
+@@ -0,0 +1,790 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Bluetooth support for XRadio serial devices
@@ -170,10 +170,11 @@ index 000000000000..02dd2535530a
 +	struct clk *clk;
 +	struct gpio_desc *reset;
 +	struct gpio_desc *device_wakeup;
-+	/* Protects powered */
++	/* Protects powered and suspended */
 +	struct mutex power_lock;
 +	bool powered;
 +	bool suspended;
++	bool reprobe;
 +
 +	struct work_struct tx_work;
 +	struct sk_buff_head txq;
@@ -250,7 +251,7 @@ index 000000000000..02dd2535530a
 +		return -ETIMEDOUT;
 +
 +	if (memcmp(ack->magic, XRADIO_ROM_MAGIC, sizeof(ack->magic)) ||
-+	    !(ack->flags & XRADIO_ROM_FLAG_RESPONSE))
++	    !(ack->flags & XRADIO_ROM_FLAG_RESPONSE) || ack->len)
 +		return -EPROTO;
 +
 +	return ack->flags & XRADIO_ROM_FLAG_ERROR ? -EIO : 0;
@@ -405,7 +406,7 @@ index 000000000000..02dd2535530a
 +	 */
 +	for (i = 0; i < XRADIO_DOWNLOAD_TRIES; i++) {
 +		err = btxradio_download(bdev, fw);
-+		if (!err)
++		if (!err || READ_ONCE(bdev->suspended))
 +			break;
 +		bt_dev_dbg(hdev, "Firmware download failed (%d)", err);
 +	}
@@ -493,6 +494,10 @@ index 000000000000..02dd2535530a
 +
 +	guard(mutex)(&bdev->power_lock);
 +
++	/* The HCI core may still try to restart the controller */
++	if (bdev->suspended)
++		return -EBUSY;
++
 +	err = regulator_bulk_enable(ARRAY_SIZE(btxradio_supplies),
 +				    bdev->supplies);
 +	if (err)
@@ -512,13 +517,10 @@ index 000000000000..02dd2535530a
 +	return 0;
 +}
 +
-+/* Returns whether the controller was powered */
-+static bool btxradio_power_off(struct btxradio_dev *bdev)
++static void btxradio_power_off_locked(struct btxradio_dev *bdev)
 +{
-+	guard(mutex)(&bdev->power_lock);
-+
 +	if (!bdev->powered)
-+		return false;
++		return;
 +
 +	/* Drop what is received while the lines go down */
 +	btxradio_set_hci_mode(bdev, false);
@@ -528,8 +530,13 @@ index 000000000000..02dd2535530a
 +	clk_disable_unprepare(bdev->clk);
 +	regulator_bulk_disable(ARRAY_SIZE(btxradio_supplies), bdev->supplies);
 +	bdev->powered = false;
++}
 +
-+	return true;
++static void btxradio_power_off(struct btxradio_dev *bdev)
++{
++	guard(mutex)(&bdev->power_lock);
++
++	btxradio_power_off_locked(bdev);
 +}
 +
 +static int btxradio_open(struct hci_dev *hdev)
@@ -560,8 +567,8 @@ index 000000000000..02dd2535530a
 +{
 +	struct btxradio_dev *bdev = hci_get_drvdata(hdev);
 +
-+	skb_queue_purge(&bdev->txq);
 +	cancel_work_sync(&bdev->tx_work);
++	skb_queue_purge(&bdev->txq);
 +
 +	return 0;
 +}
@@ -811,7 +818,11 @@ index 000000000000..02dd2535530a
 +{
 +	struct btxradio_dev *bdev = dev_get_drvdata(dev);
 +
-+	WRITE_ONCE(bdev->suspended, btxradio_power_off(bdev));
++	guard(mutex)(&bdev->power_lock);
++
++	WRITE_ONCE(bdev->suspended, true);
++	bdev->reprobe = bdev->powered;
++	btxradio_power_off_locked(bdev);
 +
 +	return 0;
 +}
@@ -821,9 +832,14 @@ index 000000000000..02dd2535530a
 +	struct btxradio_dev *bdev = dev_get_drvdata(dev);
 +	struct btxradio_reprobe *reprobe;
 +
-+	if (!bdev->suspended)
-+		return 0;
++	if (!bdev->reprobe) {
++		guard(mutex)(&bdev->power_lock);
 +
++		WRITE_ONCE(bdev->suspended, false);
++		return 0;
++	}
++
++	/* It stays off until it is probed again */
 +	reprobe = kzalloc_obj(*reprobe);
 +	if (!reprobe)
 +		return -ENOMEM;

@@ -17,26 +17,39 @@ interval.
 Wait for the LE Connection Update Complete event, as le_conn_update_sync()
 does, so that the command queue serializes the updates.
 ---
- net/bluetooth/hci_sync.c | 9 +++++++--
- 1 file changed, 7 insertions(+), 2 deletions(-)
+ net/bluetooth/hci_sync.c | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
 
 diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
-index 23e151cbd985..87f1bf539c8e 100644
+index 23e151cbd985..75f66a1722a0 100644
 --- a/net/bluetooth/hci_sync.c
 +++ b/net/bluetooth/hci_sync.c
-@@ -7952,8 +7952,13 @@ int hci_le_conn_update_sync(struct hci_dev *hdev, struct hci_conn *conn,
+@@ -7942,6 +7942,7 @@ int hci_le_conn_update_sync(struct hci_dev *hdev, struct hci_conn *conn,
+ 			    struct hci_conn_params *params)
+ {
+ 	struct hci_cp_le_conn_update cp;
++	unsigned long timeout;
+ 
+ 	memset(&cp, 0, sizeof(cp));
+ 	cp.handle		= cpu_to_le16(conn->handle);
+@@ -7952,8 +7953,18 @@ int hci_le_conn_update_sync(struct hci_dev *hdev, struct hci_conn *conn,
  	cp.min_ce_len		= cpu_to_le16(0x0000);
  	cp.max_ce_len		= cpu_to_le16(0x0000);
  
 -	return __hci_cmd_sync_status(hdev, HCI_OP_LE_CONN_UPDATE,
 -				     sizeof(cp), &cp, HCI_CMD_TIMEOUT);
 +	/* Wait for the update to finish: until then the controller rejects any
-+	 * further update for this connection with Command Disallowed.
++	 * further update for this connection with Command Disallowed. The link
++	 * is lost if nothing is received for the supervision timeout, so there
++	 * is no point in waiting for longer than that.
 +	 */
++	timeout = max(HCI_CMD_TIMEOUT,
++		      msecs_to_jiffies(conn->le_supv_timeout * 10));
++
 +	return __hci_cmd_sync_status_sk(hdev, HCI_OP_LE_CONN_UPDATE,
 +					sizeof(cp), &cp,
 +					HCI_EV_LE_CONN_UPDATE_COMPLETE,
-+					HCI_LE_CONN_TIMEOUT, NULL);
++					timeout, NULL);
  }
  
  static int hci_le_conn_rate_request_sync(struct hci_dev *hdev, void *data)

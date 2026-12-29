@@ -8,16 +8,16 @@ Allwinner SoCs. The Bluetooth function is connected over a UART and has its
 own reset and wakeup lines. The supplies and the low power clock are shared
 with the WLAN function.
 ---
- .../net/bluetooth/xradio,xr829-bt.yaml        | 71 +++++++++++++++++++
- 1 file changed, 71 insertions(+)
+ .../net/bluetooth/xradio,xr829-bt.yaml        | 72 +++++++++++++++++++
+ 1 file changed, 72 insertions(+)
  create mode 100644 Documentation/devicetree/bindings/net/bluetooth/xradio,xr829-bt.yaml
 
 diff --git a/Documentation/devicetree/bindings/net/bluetooth/xradio,xr829-bt.yaml b/Documentation/devicetree/bindings/net/bluetooth/xradio,xr829-bt.yaml
 new file mode 100644
-index 000000000000..8b26e623ed58
+index 000000000000..35ee4f7af79a
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/net/bluetooth/xradio,xr829-bt.yaml
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,72 @@
 +# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 +%YAML 1.2
 +---
@@ -87,5 +87,6 @@ index 000000000000..8b26e623ed58
 +            reset-gpios = <&r_pio 0 2 GPIO_ACTIVE_LOW>;
 +            vbat-supply = <&reg_bldo1>;
 +            vddio-supply = <&reg_aldo3>;
++            local-bd-address = [00 00 00 00 00 00];
 +        };
 +    };

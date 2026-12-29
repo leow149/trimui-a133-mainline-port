@@ -7,11 +7,11 @@ Subject: [PATCH] arm64: dts: allwinner: trimui-smartpro: Describe the XR829
 The Bluetooth function of the XR829 is connected to UART1. Describe it there
 instead of exposing its reset line as an rfkill switch.
 ---
- .../allwinner/sun50i-a133-trimui-smartpro.dts | 25 ++++++++-----------
- 1 file changed, 10 insertions(+), 15 deletions(-)
+ .../allwinner/sun50i-a133-trimui-smartpro.dts | 26 +++++++++----------
+ 1 file changed, 13 insertions(+), 13 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index dab18c263a81..1f74ff532865 100644
+index dab18c263a81..f8a23558e95d 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 @@ -125,14 +125,6 @@ reg_vcc5v: regulator-vcc5v {
@@ -29,18 +29,18 @@ index dab18c263a81..1f74ff532865 100644
  	/*
  	 * Passively cooled handheld: under combined CPU+GPU load the single
  	 * 80 C passive trip let step_wise settle at 1.2 GHz while the die kept
-@@ -773,17 +765,20 @@ &uart0 {
- 	status = "okay";
+@@ -774,16 +766,24 @@ &uart0 {
  };
  
--/*
+ /*
 - * XR829 Bluetooth, HCI over UART1. The firmware is downloaded by userspace,
 - * which then attaches the UART as an H4 line discipline. BT_RST_N (PL2) is
 - * driven through rfkill-gpio. BT_WAKE (PL4) and BT_HOSTWAKE (PL3) are not
 - * described: there is no binding or driver for XR829 low-power mode, the
 - * userspace tool keeps BT_WAKE high while the HCI is attached.
-- */
-+/* RTS and CTS are not used: CTS floats and would stall the transmission. */
++ * No flow control: CTS floats and would stall the transmission. RTS still has
++ * to be connected, the controller only sends while it is asserted.
+  */
  &uart1 {
  	pinctrl-names = "default";
  	pinctrl-0 = <&uart1_pg_pins>;
@@ -53,6 +53,8 @@ index dab18c263a81..1f74ff532865 100644
 +		reset-gpios = <&r_pio 0 2 GPIO_ACTIVE_LOW>; /* PL2 */
 +		vbat-supply = <&reg_bldo1>;
 +		vddio-supply = <&reg_aldo3>;
++		/* Filled in by the boot loader */
++		local-bd-address = [00 00 00 00 00 00];
 +	};
  };
  
