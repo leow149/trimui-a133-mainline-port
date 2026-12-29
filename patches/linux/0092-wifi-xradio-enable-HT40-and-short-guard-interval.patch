@@ -46,7 +46,7 @@ index 9fd9c3b2162e..fa23576f33af 100644
  		.ht_supported  = 1,
  		.ampdu_factor  = IEEE80211_HT_MAX_AMPDU_32K,
 diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
-index a61f8db5eb08..5606836f4b76 100644
+index c67f58f7d599..08020f6a3936 100644
 --- a/drivers/net/wireless/xradio/wsm.c
 +++ b/drivers/net/wireless/xradio/wsm.c
 @@ -447,6 +447,26 @@ struct wsm_association_mode_ht40 {

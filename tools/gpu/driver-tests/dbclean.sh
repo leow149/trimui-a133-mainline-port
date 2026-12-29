@@ -1,0 +1,5 @@
+#!/bin/bash
+# dbclean.sh: build the clean tree (gpu-perf + new work, no debug) for the handheld into clean.so
+cd $(dirname $0); (cd /home/user/claude/rocknix_a133_port/mesa-clean; touch src/imagination/common/pvr_debug.* src/imagination/vulkan/*.c src/imagination/pco/*.c); (cd /home/user/claude/rocknix_a133_port/mesa-clean; (git diff --name-only fdf425f6; git diff --name-only gpu-perf gpu-joblog) | sort -u | rsync -a --files-from=- . root@192.168.1.118:/mnt/ext1/rocknix/mesa-263/)
+ssh root@192.168.1.118 'R=/mnt/ext1/rocknix; chown -R 1000:1000 $R/mesa-263; timeout 100 docker run --rm --name mesa-dev --memory=10g --user 1000:1000 -v $R:$R -w $R -e HOME=$R ghcr.io/rocknix/rocknix-build:latest $R/mesa-263-cfg/build.sh 2>&1 | grep -E " error|warning: unused|FAILED" | head; ls -la --time-style=+%T $R/mesa-263-build/src/imagination/vulkan/libvulkan_powervr_mesa.so'
+rsync -a root@192.168.1.118:/mnt/ext1/rocknix/mesa-263-build/src/imagination/vulkan/libvulkan_powervr_mesa.so clean.so; strings clean.so | grep -c PVR_JOB_LOG

@@ -13,10 +13,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 2 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index ba2002969373..a5e32e4bf7be 100644
+index 5471a06f93f1..8bfc79a3dd2c 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -1759,6 +1759,8 @@ patternProperties:
+@@ -1781,6 +1781,8 @@ patternProperties:
      description: Transpeed
    "^traverse,.*":
      description: Traverse Technologies Australia Pty Ltd

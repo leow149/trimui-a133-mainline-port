@@ -17,7 +17,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 21 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/gpu/drm/imagination/pvr_hwrt.c b/drivers/gpu/drm/imagination/pvr_hwrt.c
-index 05c68c78da22..b34d2a1702d7 100644
+index 6057f8dd1eaf..b5c3bde3f2dd 100644
 --- a/drivers/gpu/drm/imagination/pvr_hwrt.c
 +++ b/drivers/gpu/drm/imagination/pvr_hwrt.c
 @@ -254,20 +254,31 @@ hwrt_init_common_fw_structure(struct pvr_file *pvr_file,

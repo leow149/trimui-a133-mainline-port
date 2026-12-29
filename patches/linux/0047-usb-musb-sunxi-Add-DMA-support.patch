@@ -109,7 +109,7 @@ index aaa6ae66ddf1..54f7253c60b5 100644
  		/* REVISIT this happened for a while on some short reads...
  		 * the cleanup still needs investigation... looks bad...
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index 11c5ac2e1a17..f7f11c400e6d 100644
+index cc620356bfb9..1c5d27abc616 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
 @@ -9,6 +9,7 @@

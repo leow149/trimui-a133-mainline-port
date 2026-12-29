@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 13:57:09 +0100
+Subject: [PATCH] WIP: pco: don't read the coverage to discard fragments when
+ there's a single sample
+
+---
+ src/imagination/pco/pco_nir_pvfio.c | 64 +++++++++++++++++++++++++++--
+ 1 file changed, 60 insertions(+), 4 deletions(-)
+
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index dd29ad409655..a59a3110268a 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -977,6 +977,58 @@ bool pco_nir_lower_sample_mask_out(nir_shader *shader, bool insert_check)
+    return true;
+ }
+ 
++static bool accumulate_discard(nir_builder *b,
++                               nir_intrinsic_instr *intr,
++                               void *cb_data)
++{
++   nir_deref_instr *discarded = cb_data;
++   nir_def *cond;
++
++   b->cursor = nir_before_instr(&intr->instr);
++   switch (intr->intrinsic) {
++   case nir_intrinsic_demote:
++      cond = nir_imm_true(b);
++      break;
++
++   case nir_intrinsic_demote_if:
++      cond = nir_ior(b, nir_load_deref(b, discarded), intr->src[0].ssa);
++      break;
++
++   default:
++      return false;
++   }
++
++   nir_store_deref(b, discarded, cond, 1);
++   return true;
++}
++
++/**
++ * \brief Returns whether the fragment was discarded, at the builder's cursor.
++ *
++ * Unlike is_helper_invocation this doesn't include the invocations which
++ * started as helpers. With a single sample the ISP already ignores feedback for
++ * fragments which aren't covered, so there's no need to read the coverage.
++ */
++static nir_def *build_discarded(nir_builder *b)
++{
++   nir_function_impl *impl = nir_shader_get_entrypoint(b->shader);
++   nir_cursor cursor = b->cursor;
++
++   nir_variable *var =
++      nir_local_variable_create(impl, glsl_bool_type(), "discarded");
++   b->cursor = nir_before_impl(impl);
++   nir_deref_instr *deref = nir_build_deref_var(b, var);
++   nir_store_deref(b, deref, nir_imm_false(b), 1);
++
++   nir_shader_intrinsics_pass(b->shader,
++                              accumulate_discard,
++                              nir_metadata_control_flow,
++                              deref);
++
++   b->cursor = cursor;
++   return nir_load_deref(b, deref);
++}
++
+ static bool lower_isp_fb(nir_builder *b, struct pfo_state *state)
+ {
+    nir_shader *shader = b->shader;
+@@ -1019,14 +1071,18 @@ static bool lower_isp_fb(nir_builder *b, struct pfo_state *state)
+    /* Only shaders that can discard need the ISP feedback; with it, every
+     * object becomes punch-through and loses hidden surface removal.
+     */
+-   nir_def *discard_cond =
+-      state->may_discard ? nir_is_helper_invocation(b, 1) : NULL;
++   nir_def *discard_cond = NULL;
+ 
+    /* Drop depth writes and discard cond if early fragment tests. */
+    if (shader->info.fs.early_fragment_tests) {
+       state->depth_feedback_src = NULL;
+-      discard_cond = NULL;
+-   } else if (state->depth_feedback_src) {
++   } else if (state->may_discard) {
++      discard_cond = state->fs->uses.sample_check_skip
++                        ? build_discarded(b)
++                        : nir_is_helper_invocation(b, 1);
++   }
++
++   if (state->depth_feedback_src) {
+       /* Clamp depth to [0..1] */
+       state->depth_feedback_src = nir_fsat(b, state->depth_feedback_src);
+    }

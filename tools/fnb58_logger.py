@@ -8,6 +8,15 @@ re-initialising and closing the meter (tools/fnb58_read.py in a loop) made its
 OUT endpoint time out, after which usbhid reset it and it stayed dead until
 replugged (2026-11-08, twice).
 
+The time-out isn't understood: on 2026-12-27 it also hit a second start 20
+minutes after the first logger had been stopped, and a first start about 12 s
+after plugging in (a first start after about 19 s had worked). Since then the logger waits
+until the meter has been connected for 20 s and sends the start commands one
+at a time; the first try with that worked, which doesn't prove the cause.
+To be careful,
+leave the logger running for the whole session; a marker file refuses a second
+start until the meter has been replugged (its USB device number changes then).
+
 Protocol as in tools/fnb58_read.py. On a write error the logger logs it and
 exits instead of retrying, so it never hammers a wedged meter.
 """
@@ -25,14 +34,51 @@ def find_dev():
 def pkt(cmd, crc):
     return b"\x00" + bytes([0xAA, cmd]) + b"\x00" * 61 + bytes([crc])
 
+def usb_dir(dev):
+    d = os.path.realpath("/sys/class/hidraw/%s/device" % os.path.basename(dev))
+    while d != "/" and not os.path.exists(d + "/devnum"):
+        d = os.path.dirname(d)
+    return d
+
+def settle(dev, secs=20):
+    """Wait until the meter has been connected for a while (its storage is probed first)."""
+    f = usb_dir(dev) + "/power/connected_duration"
+    while os.path.exists(f) and int(open(f).read()) < secs * 1000:
+        time.sleep(0.5)
+
+def once_per_plug(dev):
+    d = usb_dir(dev)
+    if d == "/":
+        return
+    boot = open("/proc/sys/kernel/random/boot_id").read().strip()
+    key = "%s %s %s" % (boot, os.path.basename(d), open(d + "/devnum").read().strip())
+    mark = os.path.expanduser("~/.cache/fnb58_logger.last")
+    if os.path.exists(mark) and open(mark).read() == key:
+        sys.exit("meter was already opened since it was plugged in: replug it first")
+    os.makedirs(os.path.dirname(mark), exist_ok=True)
+    with open(mark, "w") as f:
+        f.write(key)
+
 def main():
     logpath = sys.argv[1]
     dev = sys.argv[2] if len(sys.argv) > 2 else find_dev()
+    once_per_plug(dev)
     log = open(logpath, "a", buffering=1)
+    settle(dev)
+    step = "open"
     fd = os.open(dev, os.O_RDWR)
     try:
+        # one command at a time: read what the meter sends before the next one
         for c, k in ((0x81, 0x8E), (0x82, 0x96), (0x82, 0x96)):
+            step = "init 0x%02x" % c
             os.write(fd, pkt(c, k))
+            t, n = time.time(), 0
+            while time.time() - t < 0.3:
+                if select.select([fd], [], [], 0.05)[0]:
+                    os.read(fd, 64)
+                    n += 1
+            log.write(f"# {time.time():.1f} {step} ok, {n} packets\n")
+        step = "keepalive"
         next_keep = time.time()
         bucket_v, bucket_i = [], []
         bstart = time.time()
@@ -57,7 +103,7 @@ def main():
                 bucket_v, bucket_i = [], []
                 bstart = time.time()
     except OSError as e:
-        log.write(f"# {time.time():.1f} stopped: {e}\n")
+        log.write(f"# {time.time():.1f} stopped at {step}: {e}\n")
         sys.exit(1)
 
 if __name__ == "__main__":

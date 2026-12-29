@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Mon, 28 Dec 2026 20:19:51 +0100
+Subject: [PATCH] wifi: xradio: Don't leave the network on a forged deauth
+
+Every received deauth frame reset the firmware, without a look at its
+sender or whether it was protected. mac80211 drops an unprotected one on a
+link with management frame protection, so it went on as associated while
+the firmware had left the network. Anybody nearby could cut a WPA3 link
+like that.
+
+Only act on frames from our access point, and with protection only on
+those that the firmware has decrypted.
+---
+ drivers/net/wireless/xradio/ap.c     |  1 +
+ drivers/net/wireless/xradio/sta.c    |  1 +
+ drivers/net/wireless/xradio/wsm.c    | 10 +++++++++-
+ drivers/net/wireless/xradio/xradio.h |  1 +
+ 4 files changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/xradio/ap.c b/drivers/net/wireless/xradio/ap.c
+index 870f53dae4a9..f8f84db35d96 100644
+--- a/drivers/net/wireless/xradio/ap.c
++++ b/drivers/net/wireless/xradio/ap.c
+@@ -615,6 +615,7 @@ void xradio_bss_info_changed(struct ieee80211_hw *dev,
+ 				if (ap_sta)
+ 					mfp = ap_sta->mfp;
+ 				rcu_read_unlock();
++				WRITE_ONCE(priv->mfp, mfp);
+ 
+ 				/*
+ 				 * With the policy off the firmware silently drops
+diff --git a/drivers/net/wireless/xradio/sta.c b/drivers/net/wireless/xradio/sta.c
+index 0ca437919d8a..18676100c88b 100644
+--- a/drivers/net/wireless/xradio/sta.c
++++ b/drivers/net/wireless/xradio/sta.c
+@@ -1611,6 +1611,7 @@ void xradio_unjoin_work(struct work_struct *work)
+ 		cancel_work_sync(&priv->update_filtering_work);
+ 		cancel_work_sync(&priv->set_beacon_wakeup_period_work);
+ 		memset(&priv->join_bssid[0], 0, sizeof(priv->join_bssid));
++		priv->mfp = false;
+ 		priv->join_status = XRADIO_JOIN_STATUS_PASSIVE;
+ 
+ 		/* Unjoin is a reset. */
+diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
+index 3473a60ab884..e7b8e31e0234 100644
+--- a/drivers/net/wireless/xradio/wsm.c
++++ b/drivers/net/wireless/xradio/wsm.c
+@@ -1559,8 +1559,16 @@ static int wsm_receive_indication(struct xradio_common *hw_priv,
+ 		if (!priv->cqm_use_rssi)
+ 			rx.rcpiRssi = rx.rcpiRssi / 2 - 110;
+ 
++		/*
++		 * With management frame protection, an unprotected deauth is
++		 * forged or left to mac80211 (SA Query): don't act on it.
++		 */
+ 		if (!rx.status && unlikely(ieee80211_is_deauth(hdr->frame_control))) {
+-			if (priv->join_status == XRADIO_JOIN_STATUS_STA) {
++			if (priv->join_status == XRADIO_JOIN_STATUS_STA &&
++			    ether_addr_equal(hdr->addr3, priv->join_bssid) &&
++			    (!priv->mfp ||
++			     (ieee80211_has_protected(hdr->frame_control) &&
++			      WSM_RX_STATUS_ENCRYPTION(rx.flags)))) {
+ 				/* Shedule unjoin work */
+ 				dev_dbg(hw_priv->pdev,
+ 					"Issue unjoin command (RX).\n");
+diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
+index ec299a027fbd..870e48590c11 100644
+--- a/drivers/net/wireless/xradio/xradio.h
++++ b/drivers/net/wireless/xradio/xradio.h
+@@ -392,6 +392,7 @@ struct xradio_vif {
+ 	/* WSM Join */
+ 	enum xradio_join_status	join_status;
+ 	u8			join_bssid[ETH_ALEN];
++	bool			mfp;	/* associated with protected management frames */
+ 	struct work_struct	join_work;
+ 	struct delayed_work	join_timeout;
+ 	struct work_struct	unjoin_work;

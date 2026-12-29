@@ -31,26 +31,26 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 114 insertions(+)
 
 diff --git a/drivers/tty/serial/8250/8250_dw.c b/drivers/tty/serial/8250/8250_dw.c
-index 51d026f20825..d7096326b2ee 100644
+index a5e893e45959..a244ce3b4d4f 100644
 --- a/drivers/tty/serial/8250/8250_dw.c
 +++ b/drivers/tty/serial/8250/8250_dw.c
-@@ -16,6 +16,7 @@
- #include <linux/delay.h>
+@@ -17,6 +17,7 @@
  #include <linux/device.h>
+ #include <linux/err.h>
  #include <linux/io.h>
 +#include <linux/iopoll.h>
  #include <linux/lockdep.h>
  #include <linux/module.h>
  #include <linux/platform_device.h>
-@@ -51,6 +52,7 @@
- #define DW_UART_QUIRK_APMC0D08		BIT(4)
+@@ -53,6 +54,7 @@
  #define DW_UART_QUIRK_CPR_VALUE		BIT(5)
  #define DW_UART_QUIRK_IER_KICK		BIT(6)
-+#define DW_UART_QUIRK_CHCFG_AT_BUSY	BIT(7)
+ #define DW_UART_QUIRK_SKIP_EMPTY_FIFO_READ	BIT(7)
++#define DW_UART_QUIRK_CHCFG_AT_BUSY	BIT(8)
  
  /*
   * Number of consecutive IIR_NO_INT interrupts required to trigger interrupt
-@@ -77,6 +79,7 @@ struct dw8250_data {
+@@ -79,6 +81,7 @@ struct dw8250_data {
  	unsigned int		skip_autocfg:1;
  	unsigned int		uart_16550_compatible:1;
  	unsigned int		in_idle:1;
@@ -58,7 +58,7 @@ index 51d026f20825..d7096326b2ee 100644
  
  	u8			no_int_count;
  };
-@@ -99,6 +102,94 @@ static inline u32 dw8250_modify_msr(struct uart_port *p, unsigned int offset, u3
+@@ -101,6 +104,94 @@ static inline u32 dw8250_modify_msr(struct uart_port *p, unsigned int offset, u3
  	return value;
  }
  
@@ -153,7 +153,7 @@ index 51d026f20825..d7096326b2ee 100644
  static void dw8250_idle_exit(struct uart_port *p)
  {
  	struct dw8250_data *d = to_dw8250_data(p->private_data);
-@@ -107,6 +198,12 @@ static void dw8250_idle_exit(struct uart_port *p)
+@@ -109,6 +200,12 @@ static void dw8250_idle_exit(struct uart_port *p)
  	if (d->uart_16550_compatible)
  		return;
  
@@ -166,7 +166,7 @@ index 51d026f20825..d7096326b2ee 100644
  	if (up->capabilities & UART_CAP_FIFO)
  		serial_port_out(p, UART_FCR, up->fcr);
  	serial_port_out(p, UART_MCR, up->mcr);
-@@ -141,6 +238,11 @@ static int dw8250_idle_enter(struct uart_port *p)
+@@ -143,6 +240,11 @@ static int dw8250_idle_enter(struct uart_port *p)
  
  	d->in_idle = 1;
  
@@ -178,7 +178,7 @@ index 51d026f20825..d7096326b2ee 100644
  	/* Prevent triggering interrupt from RBR filling */
  	serial_port_out(p, UART_IER, 0);
  
-@@ -188,9 +290,15 @@ static int dw8250_idle_enter(struct uart_port *p)
+@@ -190,9 +292,15 @@ static int dw8250_idle_enter(struct uart_port *p)
  static void dw8250_set_divisor(struct uart_port *p, unsigned int baud,
  			       unsigned int quot, unsigned int quot_frac)
  {
@@ -194,7 +194,7 @@ index 51d026f20825..d7096326b2ee 100644
  	ret = dw8250_idle_enter(p);
  	if (ret < 0)
  		return;
-@@ -845,6 +953,11 @@ static const struct dw8250_platform_data dw8250_dw_apb = {
+@@ -854,6 +962,11 @@ static const struct dw8250_platform_data dw8250_dw_apb = {
  	.usr_reg = DW_UART_USR,
  };
  
@@ -206,7 +206,7 @@ index 51d026f20825..d7096326b2ee 100644
  static const struct dw8250_platform_data dw8250_octeon_3860_data = {
  	.usr_reg = OCTEON_UART_USR,
  	.quirks = DW_UART_QUIRK_OCTEON,
-@@ -890,6 +1003,7 @@ static const struct dw8250_platform_data dw8250_ultrarisc_dp1000_data = {
+@@ -904,6 +1017,7 @@ static const struct dw8250_platform_data dw8250_tda54 = {
  
  static const struct of_device_id dw8250_of_match[] = {
  	{ .compatible = "snps,dw-apb-uart", .data = &dw8250_dw_apb },

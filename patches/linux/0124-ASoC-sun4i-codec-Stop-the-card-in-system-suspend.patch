@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 02:26:36 +0100
+Subject: [PATCH] ASoC: sun4i-codec: Stop the card in system suspend
+
+Without the ASoC suspend callbacks, a stream that is running when the
+system goes to sleep keeps the DAC, its clock and the speaker amplifier
+on. On the TrimUI Smart Pro that costs about 80 mW in s2idle.
+---
+ sound/soc/sunxi/sun4i-codec.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/sound/soc/sunxi/sun4i-codec.c b/sound/soc/sunxi/sun4i-codec.c
+index e0d79b275f2a..00750430765c 100644
+--- a/sound/soc/sunxi/sun4i-codec.c
++++ b/sound/soc/sunxi/sun4i-codec.c
+@@ -2693,6 +2693,7 @@ static struct platform_driver sun4i_codec_driver = {
+ 	.driver = {
+ 		.name = "sun4i-codec",
+ 		.of_match_table = sun4i_codec_of_match,
++		.pm = pm_sleep_ptr(&snd_soc_pm_ops),
+ 	},
+ 	.probe = sun4i_codec_probe,
+ 	.remove = sun4i_codec_remove,

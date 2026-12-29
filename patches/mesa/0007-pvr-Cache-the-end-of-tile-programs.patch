@@ -25,7 +25,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  7 files changed, 186 insertions(+), 26 deletions(-)
 
 diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
-index e15e3a1e28ea..91c466c01fbe 100644
+index b2222791ae1d..e9f57f7ddcd0 100644
 --- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
 +++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
 @@ -221,6 +221,10 @@ static void pvr_cmd_buffer_free_resources(struct pvr_cmd_buffer *cmd_buffer)
@@ -233,10 +233,10 @@ index 73808e457e23..7fd804e9e7ae 100644
     }
  
 diff --git a/src/imagination/vulkan/pvr_cmd_buffer.h b/src/imagination/vulkan/pvr_cmd_buffer.h
-index 3221a8e11838..ec8971453421 100644
+index a5b8c8c6cd84..1e837cae1704 100644
 --- a/src/imagination/vulkan/pvr_cmd_buffer.h
 +++ b/src/imagination/vulkan/pvr_cmd_buffer.h
-@@ -586,6 +586,11 @@ struct pvr_cmd_buffer {
+@@ -589,6 +589,11 @@ struct pvr_cmd_buffer {
     /* Array of struct pvr_depth_bias_state. */
     struct util_dynarray depth_bias_array;
  

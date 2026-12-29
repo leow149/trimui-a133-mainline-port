@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 05:13:49 +0100
+Subject: [PATCH] arm64: dts: allwinner: a133: trimui-smartpro: Run the PMIC
+ bus at 200 kHz
+
+The CPU regulator is on this bus, so every CPU frequency change that needs
+another voltage has to wait for a transfer. At the default of 100 kHz, a
+single register write takes about 0.45 ms, most of the time of the whole
+change.
+
+Use 200 kHz, like the vendor device tree.
+---
+ arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+index d4e6ebb6fabd..58e9d576473d 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+@@ -558,6 +558,7 @@ &pwm {
+ };
+ 
+ &r_i2c0 {
++	clock-frequency = <200000>;
+ 	status = "okay";
+ 
+ 	axp717: pmic@34 {

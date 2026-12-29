@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 02:13:51 +0100
+Subject: [PATCH] usb: musb: sunxi: Unregister the extcon notifier when probing
+ fails
+
+sunxi_musb_init() is called by the probe function of the musb-hdrc
+device, but it registers the extcon notifier with the parent device as
+the managed device. If musb-hdrc fails to probe after that, for example
+because the DMA controller isn't available yet, the notifier stays
+registered, and the next attempt warns and fails for good:
+
+  notifier callback sunxi_musb_host_notifier already registered
+  musb-hdrc musb-hdrc.2.auto: error -EEXIST: musb_init_controller failed
+
+Unregister the notifier in the error path and in sunxi_musb_exit(),
+before the work that it schedules is cancelled.
+---
+ drivers/usb/musb/sunxi.c | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
+index d717ff86923d..93788e1240aa 100644
+--- a/drivers/usb/musb/sunxi.c
++++ b/drivers/usb/musb/sunxi.c
+@@ -252,14 +252,14 @@ static int sunxi_musb_init(struct musb *musb)
+ 	writeb(SUNXI_MUSB_VEND0_PIO_MODE, musb->mregs + SUNXI_MUSB_VEND0);
+ 
+ 	/* Register notifier before calling phy_init() */
+-	ret = devm_extcon_register_notifier(glue->dev, glue->extcon,
+-					EXTCON_USB_HOST, &glue->host_nb);
++	ret = extcon_register_notifier(glue->extcon, EXTCON_USB_HOST,
++				       &glue->host_nb);
+ 	if (ret)
+ 		goto error_reset_assert;
+ 
+ 	ret = phy_init(glue->phy);
+ 	if (ret)
+-		goto error_reset_assert;
++		goto error_unregister_notifier;
+ 
+ 	musb->isr = sunxi_musb_interrupt;
+ 
+@@ -268,6 +268,10 @@ static int sunxi_musb_init(struct musb *musb)
+ 
+ 	return 0;
+ 
++error_unregister_notifier:
++	extcon_unregister_notifier(glue->extcon, EXTCON_USB_HOST,
++				   &glue->host_nb);
++	cancel_work_sync(&glue->work);
+ error_reset_assert:
+ 	if (test_bit(SUNXI_MUSB_FL_HAS_RESET, &glue->flags))
+ 		reset_control_assert(glue->rst);
+@@ -285,6 +289,8 @@ static int sunxi_musb_exit(struct musb *musb)
+ 
+ 	pm_runtime_put(musb->controller);
+ 
++	extcon_unregister_notifier(glue->extcon, EXTCON_USB_HOST,
++				   &glue->host_nb);
+ 	cancel_work_sync(&glue->work);
+ 	if (test_bit(SUNXI_MUSB_FL_PHY_ON, &glue->flags))
+ 		phy_power_off(glue->phy);

@@ -17,7 +17,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 52 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/gpu/drm/sun4i/sun8i_tcon_top.c b/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
-index 9cbd655518b2..e254d5fc7b15 100644
+index 86e1e8fed03a..30fe507ff587 100644
 --- a/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
 +++ b/drivers/gpu/drm/sun4i/sun8i_tcon_top.c
 @@ -18,6 +18,8 @@
@@ -50,7 +50,7 @@ index 9cbd655518b2..e254d5fc7b15 100644
  	struct clk_hw_onecell_data *clk_data;
  	struct sun8i_tcon_top *tcon_top;
  	const struct sun8i_tcon_top_quirks *quirks;
-@@ -281,8 +290,7 @@ static int sun8i_tcon_top_bind(struct device *dev, struct device *master,
+@@ -280,8 +289,7 @@ static int sun8i_tcon_top_bind(struct device *dev, struct device *master,
  	return ret;
  }
  
@@ -60,7 +60,7 @@ index 9cbd655518b2..e254d5fc7b15 100644
  {
  	struct sun8i_tcon_top *tcon_top = dev_get_drvdata(dev);
  	struct clk_hw_onecell_data *clk_data = tcon_top->clk_data;
-@@ -297,6 +305,29 @@ static void sun8i_tcon_top_unbind(struct device *dev, struct device *master,
+@@ -296,6 +304,29 @@ static void sun8i_tcon_top_unbind(struct device *dev, struct device *master,
  	reset_control_assert(tcon_top->rst);
  }
  
@@ -90,7 +90,7 @@ index 9cbd655518b2..e254d5fc7b15 100644
  static const struct component_ops sun8i_tcon_top_ops = {
  	.bind	= sun8i_tcon_top_bind,
  	.unbind	= sun8i_tcon_top_unbind,
-@@ -304,12 +335,27 @@ static const struct component_ops sun8i_tcon_top_ops = {
+@@ -303,12 +334,27 @@ static const struct component_ops sun8i_tcon_top_ops = {
  
  static int sun8i_tcon_top_probe(struct platform_device *pdev)
  {

@@ -15,6 +15,9 @@ board limit for a dedicated charger or anything not detected as a PC
 port, since USB-C chargers often show no BC1.2 signature. Also run the
 VBUS work once at probe, so a supply that is present at boot is handled.
 
+When VBUS goes away, and on resume, go back to 500 mA until the next result:
+the next supply may be a PC port.
+
 Tested on the TrimUI Smart Pro (limit 2.5 A) with a 140 W USB-C charger:
 DCP detected at boot, limit 2.5 A. At 2.5 A input and 1.92 A charge
 current the input power at the meter rises from 5.9 W to 8.0 W.
@@ -22,11 +25,11 @@ current the input power at the meter rises from 5.9 W to 8.0 W.
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
- drivers/power/supply/axp20x_usb_power.c | 61 ++++++++++++++++++++++++-
- 1 file changed, 59 insertions(+), 2 deletions(-)
+ drivers/power/supply/axp20x_usb_power.c | 72 ++++++++++++++++++++++++-
+ 1 file changed, 70 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/power/supply/axp20x_usb_power.c b/drivers/power/supply/axp20x_usb_power.c
-index e951b2b64b25..c3d2e3b8fcce 100644
+index 53e3e05c2c8c..66778b245d67 100644
 --- a/drivers/power/supply/axp20x_usb_power.c
 +++ b/drivers/power/supply/axp20x_usb_power.c
 @@ -93,6 +93,8 @@ struct axp20x_usb_power {
@@ -83,7 +86,7 @@ index e951b2b64b25..c3d2e3b8fcce 100644
  static void axp717_usb_power_poll_vbus(struct work_struct *work)
  {
  	struct axp20x_usb_power *power =
-@@ -166,10 +206,25 @@ static void axp717_usb_power_poll_vbus(struct work_struct *work)
+@@ -166,10 +206,29 @@ static void axp717_usb_power_poll_vbus(struct work_struct *work)
  		return;
  
  	val &= AXP717_PWR_STATUS_VBUS_GOOD;
@@ -93,6 +96,10 @@ index e951b2b64b25..c3d2e3b8fcce 100644
 +		power->bc_pending = val && power->max_input_cur &&
 +				    power->usb_bc_det_fld;
 +		power->bc_due = jiffies + AXP717_BC_SETTLE_TIME;
++		/* The next supply may be a PC, until it's known to be more. */
++		if (!val && power->max_input_cur && power->usb_bc_det_fld)
++			axp717_usb_power_set_input_current_limit(power,
++					min(500000, power->max_input_cur));
 +	}
  
  	power->old_status = val;
@@ -110,7 +117,21 @@ index e951b2b64b25..c3d2e3b8fcce 100644
  }
  
  static int axp20x_get_usb_type(struct axp20x_usb_power *power,
-@@ -1034,7 +1089,9 @@ static int axp20x_usb_power_probe(struct platform_device *pdev)
+@@ -875,6 +934,13 @@ static int axp20x_usb_power_resume(struct device *dev)
+ 	while (i < power->num_irqs)
+ 		enable_irq(power->irqs[i++]);
+ 
++	/* The supply may have been swapped: look at it as if it were new. */
++	if (power->max_input_cur && power->usb_bc_det_fld) {
++		axp717_usb_power_set_input_current_limit(power,
++					min(500000, power->max_input_cur));
++		power->old_status = 0;
++	}
++
+ 	mod_delayed_work(system_power_efficient_wq, &power->vbus_detect, DEBOUNCE_TIME);
+ 
+ 	return 0;
+@@ -1033,7 +1099,9 @@ static int axp20x_usb_power_probe(struct platform_device *pdev)
  			return ret;
  	}
  

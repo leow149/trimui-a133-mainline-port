@@ -14,10 +14,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 5 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/arm/sunxi.yaml b/Documentation/devicetree/bindings/arm/sunxi.yaml
-index f04db28c630a..871996ba9356 100644
+index 28437c47ac01..b6e60263ded4 100644
 --- a/Documentation/devicetree/bindings/arm/sunxi.yaml
 +++ b/Documentation/devicetree/bindings/arm/sunxi.yaml
-@@ -943,6 +943,11 @@ properties:
+@@ -953,6 +953,11 @@ properties:
            - const: transpeed,8k618-t
            - const: allwinner,sun50i-h618
  

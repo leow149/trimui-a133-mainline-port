@@ -1,0 +1,47 @@
+--- a/src/imagination/pco/pco_ra.c
++++ b/src/imagination/pco/pco_ra.c
+@@ -43,6 +43,26 @@
+    unsigned offset;
+ };
+ 
++static unsigned resolve_node(struct hash_table_u64 *overrides, pco_ref ref)
++{
++   struct vec_override *override =
++      _mesa_hash_table_u64_search(overrides, ref.val);
++
++   return override ? override->ref.val : ref.val;
++}
++
++static void add_ref_interference(struct ra_graph *ra_graph,
++                                 struct hash_table_u64 *overrides,
++                                 pco_ref ref0,
++                                 pco_ref ref1)
++{
++   unsigned node0 = resolve_node(overrides, ref0);
++   unsigned node1 = resolve_node(overrides, ref1);
++
++   if (node0 != node1)
++      ra_add_node_interference(ra_graph, node0, node1);
++}
++
+ enum pco_ra_ctx_state {
+    PCO_RA_CTX_STATE_OPTIMAL,
+    PCO_RA_CTX_STATE_MAXIMUM,
+@@ -827,7 +847,7 @@
+          continue;
+ 
+       pco_foreach_instr_src_ssa (psrc, vec) {
+-         ra_add_node_interference(ra_graph, vec->dest[0].val, psrc->val);
++         add_ref_interference(ra_graph, overrides, vec->dest[0], *psrc);
+       }
+    }
+ 
+@@ -841,7 +861,7 @@
+ 
+       pco_foreach_instr_dest_ssa (pdest, instr) {
+          pco_foreach_instr_src_ssa (psrc, instr) {
+-            ra_add_node_interference(ra_graph, pdest->val, psrc->val);
++            add_ref_interference(ra_graph, overrides, *pdest, *psrc);
+          }
+       }
+    }

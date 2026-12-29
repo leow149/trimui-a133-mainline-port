@@ -1,0 +1,70 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 04:06:49 +0100
+Subject: [PATCH] WIP: pco: unroll longer loops, keep a few constants in
+ registers
+
+---
+ src/imagination/pco/pco_nir.c | 28 ++++++++++++++++++++++++++--
+ 1 file changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index fa9d5536d657..655fbbc855c2 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -79,7 +79,7 @@ static const nir_shader_compiler_options nir_options = {
+    .lower_uadd_carry = true,
+    .lower_usub_borrow = true,
+ 
+-   .max_unroll_iterations = 16,
++   .max_unroll_iterations = 64,
+    .max_samples = 4,
+ 
+    .io_options = nir_io_vectorizer_ignores_types,
+@@ -1412,6 +1412,23 @@ lower_phi_with_undefs(nir_builder *b, nir_phi_instr *phi, UNUSED void *cb_data)
+    return progress;
+ }
+ 
++/* Constants that are used more than once, as long as they are this few, stay in
++ * registers instead of being loaded again for each use.
++ */
++#define MAX_SHARED_CONSTS 8
++
++static bool
++count_shared_consts(UNUSED nir_builder *b, nir_instr *instr, void *cb_data)
++{
++   unsigned *count = cb_data;
++
++   if (instr->type == nir_instr_type_load_const &&
++       !list_is_singular(&nir_instr_as_load_const(instr)->def.uses))
++      ++*count;
++
++   return false;
++}
++
+ static bool
+ remat_load_const(nir_builder *b, nir_instr *instr, UNUSED void *cb_data)
+ {
+@@ -1439,6 +1456,7 @@ remat_load_const(nir_builder *b, nir_instr *instr, UNUSED void *cb_data)
+ 
+    return true;
+ }
++
+ /**
+  * \brief Runs post-processing passes on a NIR shader.
+  *
+@@ -1495,7 +1513,13 @@ void pco_postprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+ 
+    NIR_PASS(_, nir, nir_trivialize_registers);
+ 
+-   if (!internal) {
++   unsigned shared_consts = 0;
++   nir_shader_instructions_pass(nir,
++                                count_shared_consts,
++                                nir_metadata_all,
++                                &shared_consts);
++
++   if (!internal && shared_consts > MAX_SHARED_CONSTS) {
+       nir_shader_instructions_pass(nir,
+                                    remat_load_const,
+                                    nir_metadata_none,

@@ -9,7 +9,7 @@ on the way, and how it was verified. Patch numbers in the older sections are tho
 | | |
 |---|---|
 | GPU | PowerVR GE8300 (BVNC 22.102.54.38) on the mainline `powervr` driver, at 696 MHz |
-| Vulkan | Mesa's PowerVR driver with 25 patches; Vulkan 1.2 as reported by `vulkaninfo` |
+| Vulkan | Mesa's PowerVR driver with the patches in `patches/mesa/`; Vulkan 1.2 as reported by `vulkaninfo` |
 | OpenGL | OpenGL 3.2 core/compat and OpenGL ES 3.1 through Zink (Alpine's Mesa 26.2) |
 | Benchmark | vkmark 2025.01, headless, 1280x720: score 265 (208 before patch 0008) |
 | Video decode | Cedrus: H.264 and 8-bit H.265 bit-exact to FFmpeg's software decoders, MPEG-2 within IDCT rounding |

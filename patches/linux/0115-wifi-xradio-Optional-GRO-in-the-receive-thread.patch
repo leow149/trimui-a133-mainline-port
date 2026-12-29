@@ -268,10 +268,10 @@ index 57086db45bb4..0ca437919d8a 100644
  				queue_work(priv->hw_priv->workqueue, &priv->set_tim_work);
  				break;
 diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
-index af6e1eb53358..4e34b2cd83aa 100644
+index b06f3ab4d7df..3473a60ab884 100644
 --- a/drivers/net/wireless/xradio/wsm.c
 +++ b/drivers/net/wireless/xradio/wsm.c
-@@ -1407,7 +1407,7 @@ void wms_send_deauth_to_self(struct xradio_common *hw_priv, struct xradio_vif *p
+@@ -1404,7 +1404,7 @@ void wms_send_deauth_to_self(struct xradio_common *hw_priv, struct xradio_vif *p
  				memcpy(deauth->bssid, priv->vif->addr, ETH_ALEN);
  				deauth->seq_ctrl = 0;
  				deauth->u.deauth.reason_code = WLAN_REASON_DEAUTH_LEAVING;
@@ -280,7 +280,7 @@ index af6e1eb53358..4e34b2cd83aa 100644
  			}
  		}
  	} else if (priv->join_status == XRADIO_JOIN_STATUS_STA) {
-@@ -1429,7 +1429,7 @@ void wms_send_deauth_to_self(struct xradio_common *hw_priv, struct xradio_vif *p
+@@ -1426,7 +1426,7 @@ void wms_send_deauth_to_self(struct xradio_common *hw_priv, struct xradio_vif *p
  		memcpy(deauth->bssid, priv->join_bssid, ETH_ALEN);
  		deauth->seq_ctrl = 0;
  		deauth->u.deauth.reason_code = WLAN_REASON_DEAUTH_LEAVING;
@@ -289,7 +289,7 @@ index af6e1eb53358..4e34b2cd83aa 100644
  	}
  }
  
-@@ -1459,7 +1459,7 @@ void wms_send_disassoc_to_self(struct xradio_common *hw_priv, struct xradio_vif
+@@ -1456,7 +1456,7 @@ void wms_send_disassoc_to_self(struct xradio_common *hw_priv, struct xradio_vif
  				memcpy(disassoc->bssid, priv->vif->addr, ETH_ALEN);
  				disassoc->seq_ctrl = 0;
  				disassoc->u.disassoc.reason_code = WLAN_REASON_DISASSOC_STA_HAS_LEFT;
@@ -298,7 +298,7 @@ index af6e1eb53358..4e34b2cd83aa 100644
  			}
  		}
  	} else if (priv->join_status == XRADIO_JOIN_STATUS_STA) {
-@@ -1481,7 +1481,7 @@ void wms_send_disassoc_to_self(struct xradio_common *hw_priv, struct xradio_vif
+@@ -1478,7 +1478,7 @@ void wms_send_disassoc_to_self(struct xradio_common *hw_priv, struct xradio_vif
  		memcpy(disassoc->bssid, priv->join_bssid, ETH_ALEN);
  		disassoc->seq_ctrl = 0;
  		disassoc->u.disassoc.reason_code = WLAN_REASON_DISASSOC_DUE_TO_INACTIVITY;
@@ -307,7 +307,7 @@ index af6e1eb53358..4e34b2cd83aa 100644
  	}
  }
  
-@@ -2488,7 +2488,7 @@ int wsm_handle_rx(struct xradio_common *hw_priv, int id,
+@@ -2485,7 +2485,7 @@ int wsm_handle_rx(struct xradio_common *hw_priv, int id,
  					if (!hw_priv->beacon_bkp)
  						hw_priv->beacon_bkp = \
  						skb_copy(hw_priv->beacon, GFP_ATOMIC);

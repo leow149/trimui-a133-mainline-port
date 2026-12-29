@@ -103,10 +103,10 @@ index 045673076558..8a8229a05fe4 100644
        return nir_is_null_descriptor(b, deref_def);
     }
 diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
-index e78c438c8f9c..931fc7acbf12 100644
+index 0a7db01c4b41..bf4e39c56092 100644
 --- a/src/imagination/pco/pco_trans_nir.c
 +++ b/src/imagination/pco/pco_trans_nir.c
-@@ -2474,6 +2474,37 @@ static pco_instr *trans_is_null_desc(trans_ctx *tctx,
+@@ -2464,6 +2464,37 @@ static pco_instr *trans_is_null_desc(trans_ctx *tctx,
        pco_movi32(&tctx->b, dynidx_stride, pco_ref_imm32(stride));
     }
  

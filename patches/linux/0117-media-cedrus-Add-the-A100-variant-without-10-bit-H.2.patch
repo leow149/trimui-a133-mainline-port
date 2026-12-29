@@ -11,7 +11,7 @@ accepted them anyway. Reject them, so that userspace decodes in software.
  1 file changed, 14 insertions(+)
 
 diff --git a/drivers/staging/media/sunxi/cedrus/cedrus.c b/drivers/staging/media/sunxi/cedrus/cedrus.c
-index 96acd52e380c..5b0256009b61 100644
+index d060dcd3c01c..080375fa5e7e 100644
 --- a/drivers/staging/media/sunxi/cedrus/cedrus.c
 +++ b/drivers/staging/media/sunxi/cedrus/cedrus.c
 @@ -653,6 +653,16 @@ static const struct cedrus_variant sun50i_h6_cedrus_variant = {

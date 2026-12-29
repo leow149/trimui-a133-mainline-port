@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 05:58:35 +0100
+Subject: [PATCH] power: supply: axp20x_battery: Report the AXP717 current only
+ while charging
+
+The AXP717 ADC has a channel for the battery charge current, but none for
+the discharge current. The driver returns the raw charge current for
+CURRENT_NOW in every state. While the battery is not being charged the
+channel holds a meaningless non-zero value, so user space shows a power
+draw that does not exist.
+
+Return the measured value only while the battery is charging, 0 when the
+charger is in standby and -ENODATA when the battery is discharging.
+
+Fixes: 6625767049c2 ("power: supply: axp20x_battery: add support for AXP717")
+---
+ drivers/power/supply/axp20x_battery.c | 31 +++++++++++++++++----------
+ 1 file changed, 20 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/power/supply/axp20x_battery.c b/drivers/power/supply/axp20x_battery.c
+index 463ad3e23ea3..a592f62190c5 100644
+--- a/drivers/power/supply/axp20x_battery.c
++++ b/drivers/power/supply/axp20x_battery.c
+@@ -518,20 +518,29 @@ static int axp717_battery_get_prop(struct power_supply *psy,
+ 		return 0;
+ 
+ 	case POWER_SUPPLY_PROP_CURRENT_NOW:
+-		/*
+-		 * The offset of this value is currently unknown and is
+-		 * not documented in the datasheet. Based on
+-		 * observation it's assumed to be somewhere around
+-		 * 450ma. I will leave the value raw for now. Note that
+-		 * IIO framework gives mA but Power Supply framework
+-		 * gives uA.
+-		 */
+-		ret = iio_read_channel_processed_scale(axp20x_batt->batt_chrg_i,
+-						       &val->intval, 1000);
++		ret = regmap_read(axp20x_batt->regmap, AXP717_PMU_STATUS_2,
++				  &reg);
+ 		if (ret)
+ 			return ret;
+ 
+-		return 0;
++		/*
++		 * The ADC only measures the charge current. The value it
++		 * holds while the battery is not being charged is
++		 * meaningless, and the discharge current is not available.
++		 */
++		switch (FIELD_GET(AXP717_PWR_STATUS_MASK, reg)) {
++		case AXP717_PWR_STATUS_BAT_CHRG:
++			/* IIO framework gives mA, Power Supply framework uA */
++			return iio_read_channel_processed_scale(axp20x_batt->batt_chrg_i,
++								&val->intval, 1000);
++
++		case AXP717_PWR_STATUS_BAT_STANDBY:
++			val->intval = 0;
++			return 0;
++
++		default:
++			return -ENODATA;
++		}
+ 
+ 	case POWER_SUPPLY_PROP_CAPACITY:
+ 		ret = regmap_read(axp20x_batt->regmap, AXP717_ON_INDICATE,

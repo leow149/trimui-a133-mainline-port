@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Sun, 27 Dec 2026 13:48:07 +0100
+Subject: [PATCH] WIP: pco: only read the destination for blend factors when
+ needed, simplify multiply blending
+
+---
+ src/imagination/pco/pco_nir_pvfio.c | 41 +++++++++++++++++++++++++----
+ 1 file changed, 36 insertions(+), 5 deletions(-)
+
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index 390c5eac9d8f..dd29ad409655 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -458,6 +458,14 @@ static inline uint8_t sop_src(unsigned chan)
+    return (chan < 2 ? PCO_SOP_S1_F16 : PCO_SOP_S2_F16) + (chan & 1);
+ }
+ 
++static inline bool factor_reads_dst(enum pipe_blendfactor factor)
++{
++   return factor == PIPE_BLENDFACTOR_DST_COLOR ||
++          factor == PIPE_BLENDFACTOR_INV_DST_COLOR ||
++          factor == PIPE_BLENDFACTOR_DST_ALPHA ||
++          factor == PIPE_BLENDFACTOR_INV_DST_ALPHA;
++}
++
+ static uint8_t
+ sop_factor(enum pipe_blendfactor factor, unsigned chan, bool has_alpha)
+ {
+@@ -508,13 +516,30 @@ static nir_def *blend_with_sop(nir_builder *b,
+    struct nir_io_semantics io_semantics = nir_intrinsic_io_semantics(store);
+    unsigned rt = io_semantics.location - FRAG_RESULT_DATA0;
+    const nir_lower_blend_options *opts = &state->fs->blend_opts;
+-   const nir_lower_blend_channel *chans[4] = { &opts->rt[rt].rgb,
+-                                               &opts->rt[rt].rgb,
+-                                               &opts->rt[rt].rgb,
+-                                               &opts->rt[rt].alpha };
++   nir_lower_blend_channel rgb = opts->rt[rt].rgb;
++   nir_lower_blend_channel alpha = opts->rt[rt].alpha;
++   const nir_lower_blend_channel *chans[4] = { &rgb, &rgb, &rgb, &alpha };
+    bool has_alpha =
+       util_format_has_alpha(state->fs->output_formats[io_semantics.location]);
+ 
++   /* src * dst + dst * 0 = src * 0 + dst * src, which doesn't need another
++    * multiplication.
++    */
++   if (rgb.func == PIPE_BLEND_ADD &&
++       rgb.src_factor == PIPE_BLENDFACTOR_DST_COLOR &&
++       rgb.dst_factor == PIPE_BLENDFACTOR_ZERO) {
++      rgb.src_factor = PIPE_BLENDFACTOR_ZERO;
++      rgb.dst_factor = PIPE_BLENDFACTOR_SRC_COLOR;
++   }
++
++   if (alpha.func == PIPE_BLEND_ADD &&
++       (alpha.src_factor == PIPE_BLENDFACTOR_DST_COLOR ||
++        alpha.src_factor == PIPE_BLENDFACTOR_DST_ALPHA) &&
++       alpha.dst_factor == PIPE_BLENDFACTOR_ZERO) {
++      alpha.src_factor = PIPE_BLENDFACTOR_ZERO;
++      alpha.dst_factor = PIPE_BLENDFACTOR_SRC_ALPHA;
++   }
++
+    nir_def *in[4];
+    for (unsigned u = 0; u < 4; ++u) {
+       if (u < input->num_components)
+@@ -570,13 +595,19 @@ static nir_def *blend_with_sop(nir_builder *b,
+    /* Multiply it by its factors. */
+    if (scale_src) {
+       struct sop_ops scale;
++      bool uses_dst = false;
+       for (unsigned u = 0; u < 4; ++u) {
++         uses_dst |= factor_reads_dst(chans[u]->src_factor);
+          scale.a[u] = sop_factor(chans[u]->src_factor, u, has_alpha);
+          scale.b[u] = sop_src(u);
+          scale.c[u] = PCO_SOP_ZERO | PCO_SOP_MOD;
+       }
+ 
+-      nir_def *scaled = build_sop(b, 2, srcs, &scale);
++      /* Only read the destination when it's needed: this has to wait for the
++       * previous layers.
++       */
++      nir_def *scale_srcs[6] = { uses_dst ? dst : NULL, srcs[1], srcs[2] };
++      nir_def *scaled = build_sop(b, 2, scale_srcs, &scale);
+       srcs[3] = nir_channel(b, scaled, 0);
+       srcs[4] = nir_channel(b, scaled, 1);
+    }

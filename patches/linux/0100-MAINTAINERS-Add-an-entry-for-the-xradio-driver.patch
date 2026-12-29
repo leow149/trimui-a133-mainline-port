@@ -10,10 +10,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 7 insertions(+)
 
 diff --git a/MAINTAINERS b/MAINTAINERS
-index fa4fb256d0c5..8e7fbc805163 100644
+index 26470542777e..610727e43b16 100644
 --- a/MAINTAINERS
 +++ b/MAINTAINERS
-@@ -30078,6 +30078,13 @@ S:	Supported
+@@ -30903,6 +30903,13 @@ S:	Supported
  W:	http://www.marvell.com
  F:	drivers/i2c/busses/i2c-xlp9xx.c
  

@@ -26,7 +26,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 129 insertions(+)
 
 diff --git a/sound/soc/sunxi/sun4i-codec.c b/sound/soc/sunxi/sun4i-codec.c
-index f1205f52e1be..5da289062dd4 100644
+index d2182431f6d2..e0d79b275f2a 100644
 --- a/sound/soc/sunxi/sun4i-codec.c
 +++ b/sound/soc/sunxi/sun4i-codec.c
 @@ -16,7 +16,9 @@
@@ -182,7 +182,7 @@ index f1205f52e1be..5da289062dd4 100644
  static struct snd_soc_dai_link *sun4i_codec_create_link(struct device *dev,
  							int *num_links)
  {
-@@ -1667,6 +1774,7 @@ static struct snd_soc_dai_link *sun4i_codec_create_link(struct device *dev,
+@@ -1666,6 +1773,7 @@ static struct snd_soc_dai_link *sun4i_codec_create_link(struct device *dev,
  	link->platforms->name	= dev_name(dev);
  	link->dai_fmt		= SND_SOC_DAIFMT_I2S;
  	link->init		= sun4i_codec_machine_init;
@@ -190,7 +190,7 @@ index f1205f52e1be..5da289062dd4 100644
  
  	*num_links = 1;
  
-@@ -2279,6 +2387,7 @@ struct sun4i_codec_quirks {
+@@ -2278,6 +2386,7 @@ struct sun4i_codec_quirks {
  	unsigned int reg_adc_rxdata;	/* RX FIFO offset for DMA config */
  	bool has_reset;
  	bool playback_only;
@@ -198,7 +198,7 @@ index f1205f52e1be..5da289062dd4 100644
  	u32 dma_max_burst;
  };
  
-@@ -2380,6 +2489,7 @@ static const struct sun4i_codec_quirks sun50i_a100_codec_quirks = {
+@@ -2379,6 +2488,7 @@ static const struct sun4i_codec_quirks sun50i_a100_codec_quirks = {
  	.reg_dac_txdata	= SUN8I_H3_CODEC_DAC_TXDATA,
  	.has_reset	= true,
  	.playback_only	= true,
@@ -206,7 +206,7 @@ index f1205f52e1be..5da289062dd4 100644
  	.dma_max_burst	= SUN4I_DMA_MAX_BURST,
  };
  
-@@ -2497,6 +2607,25 @@ static int sun4i_codec_probe(struct platform_device *pdev)
+@@ -2496,6 +2606,25 @@ static int sun4i_codec_probe(struct platform_device *pdev)
  		return dev_err_probe(&pdev->dev, PTR_ERR(scodec->gpio_hp),
  				     "Failed to get hp-det gpio\n");
  

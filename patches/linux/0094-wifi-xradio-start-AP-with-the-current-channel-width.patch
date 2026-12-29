@@ -18,7 +18,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
-index 8adae886e608..af6e1eb53358 100644
+index 99c0d342dd25..b06f3ab4d7df 100644
 --- a/drivers/net/wireless/xradio/wsm.c
 +++ b/drivers/net/wireless/xradio/wsm.c
 @@ -1011,7 +1011,7 @@ int wsm_start(struct xradio_common *hw_priv, const struct wsm_start *arg,

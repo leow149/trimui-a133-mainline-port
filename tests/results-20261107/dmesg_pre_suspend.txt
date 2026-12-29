@@ -70,7 +70,7 @@
 [  320.538420] ieee80211 phy0: ignore IEEE80211_CONF_CHANGE_MONITOR (1)IEEE80211_CONF_CHANGE_IDLE (1)
 [  338.811329] ieee80211 phy0: ignore IEEE80211_CONF_CHANGE_MONITOR (0)IEEE80211_CONF_CHANGE_IDLE (1)
 [  338.811489] ieee80211 phy0: Freq 2412 (wsm ch: 1).
-[  338.811899] wlan0: authenticate with xx:xx:xx:xx:xx:01 (local address=02:00:34:9a:30:3a)
+[  338.811899] wlan0: authenticate with xx:xx:xx:xx:xx:01 (local address=02:00:00:aa:bb:00)
 [  338.820068] wlan0: send auth to xx:xx:xx:xx:xx:01 (try 1/3)
 [  338.843973] wlan0: authenticated
 [  338.851461] wlan0: associate with xx:xx:xx:xx:xx:01 (try 1/3)

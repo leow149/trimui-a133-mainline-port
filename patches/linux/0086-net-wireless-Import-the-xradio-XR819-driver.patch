@@ -48,10 +48,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  drivers/net/wireless/xradio/sta.h    |  149 ++
  drivers/net/wireless/xradio/tx.c     | 1321 +++++++++++
  drivers/net/wireless/xradio/tx.h     |   85 +
- drivers/net/wireless/xradio/wsm.c    | 3010 ++++++++++++++++++++++++++
+ drivers/net/wireless/xradio/wsm.c    | 3007 ++++++++++++++++++++++++++
  drivers/net/wireless/xradio/wsm.h    | 2355 ++++++++++++++++++++
  drivers/net/wireless/xradio/xradio.h |  585 +++++
- 40 files changed, 18199 insertions(+)
+ 40 files changed, 18196 insertions(+)
  create mode 100644 drivers/net/wireless/xradio/Kconfig
  create mode 100644 drivers/net/wireless/xradio/Makefile
  create mode 100644 drivers/net/wireless/xradio/ap.c
@@ -12573,10 +12573,10 @@ index 000000000000..2c276b42ca53
 +#endif /* XRADIO_TXRX_H */
 diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
 new file mode 100644
-index 000000000000..7c8bb9d9b76c
+index 000000000000..208b806a9f28
 --- /dev/null
 +++ b/drivers/net/wireless/xradio/wsm.c
-@@ -0,0 +1,3010 @@
+@@ -0,0 +1,3007 @@
 +/*
 + * WSM host interfaces for XRadio drivers
 + *
@@ -13650,7 +13650,6 @@ index 000000000000..7c8bb9d9b76c
 +
 +	if (change_mask) {
 +		struct ieee80211_sta *sta;
-+		int ret = 0;
 +
 +
 +		for (i = 0; i < MAX_STA_IN_AP_MODE ; ++i) {
@@ -13669,9 +13668,7 @@ index 000000000000..7c8bb9d9b76c
 +					wsm_printk(XRADIO_DBG_MSG, "WRBC - could not find sta %pM\n",
 +							priv->link_id_db[i].mac);
 +				} else {
-+					ret = ieee80211_sta_ps_transition_ni(sta, (sta_asleep_mask & mask) ? true: false);
-+					wsm_printk(XRADIO_DBG_MSG, "PS State NOTIFIED %d\n", ret);
-+					WARN_ON(ret);
++					ieee80211_sta_ps_transition_ni(sta, (sta_asleep_mask & mask) ? true: false);
 +				}
 +				rcu_read_unlock();
 +			}

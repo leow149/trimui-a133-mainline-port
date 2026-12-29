@@ -19,7 +19,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 22 insertions(+)
 
 diff --git a/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c b/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c
-index fab08193be8e..fee9e3980fdd 100644
+index 4caecac93dde..e9a1c07f49ac 100644
 --- a/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c
 +++ b/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c
 @@ -22,6 +22,7 @@

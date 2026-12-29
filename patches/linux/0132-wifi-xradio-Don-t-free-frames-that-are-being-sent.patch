@@ -1,0 +1,356 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Mon, 28 Dec 2026 20:19:51 +0100
+Subject: [PATCH] wifi: xradio: Don't free frames that are being sent
+
+mac80211 flushes the queues with drop set on every disconnect. The driver
+freed all frames right away then, including one that the bus thread was
+just writing to the chip or filling in the TX status of. Keep the two
+apart with a mutex.
+
+While at it, fix the other problems of the flush: it allocated memory
+with GFP_KERNEL under a spinlock, looped forever when another interface
+had frames in the queue, and invalidated the frames that interface had
+in the chip. Take the frames off the queue without allocating anything,
+and make only their own packet IDs invalid. The IDs go on counting for new
+frames, so that a late confirmation can't match one of them.
+---
+ drivers/net/wireless/xradio/bh.c     | 28 ++++++++-
+ drivers/net/wireless/xradio/main.c   |  1 +
+ drivers/net/wireless/xradio/queue.c  | 92 ++++++++++++++++------------
+ drivers/net/wireless/xradio/scan.c   |  3 +-
+ drivers/net/wireless/xradio/sta.c    |  4 ++
+ drivers/net/wireless/xradio/tx.c     |  8 ++-
+ drivers/net/wireless/xradio/wsm.c    |  2 +-
+ drivers/net/wireless/xradio/xradio.h |  2 +
+ 8 files changed, 93 insertions(+), 47 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
+index 5fb9f5b1950a..4d5d89abeb77 100644
+--- a/drivers/net/wireless/xradio/bh.c
++++ b/drivers/net/wireless/xradio/bh.c
+@@ -562,6 +562,8 @@ static int xradio_bh_deliver(struct xradio_common *hw_priv, int id,
+ 			     struct sk_buff **skb)
+ {
+ 	int type = id & ~WSM_TX_LINK_ID(WSM_TX_LINK_ID_MAX);
++	bool confirm = type == 0x0404 || type == 0x041E;
++	int ret;
+ 
+ 	if (hw_priv->rx_thread) {
+ 		if (type == 0x0804 &&
+@@ -574,7 +576,7 @@ static int xradio_bh_deliver(struct xradio_common *hw_priv, int id,
+ 				xradio_rx_kick(hw_priv, XRADIO_RX_RUN);
+ 			return 0;
+ 		}
+-		if (type != 0x0404 && type != 0x041E &&
++		if (!confirm &&
+ 		    atomic_read(&hw_priv->rx_pending)) {
+ 			xradio_rx_kick(hw_priv, XRADIO_RX_RUN | XRADIO_RX_FLUSH);
+ 			wait_event(hw_priv->rx_idle_wq,
+@@ -582,7 +584,14 @@ static int xradio_bh_deliver(struct xradio_common *hw_priv, int id,
+ 		}
+ 	}
+ 
+-	return wsm_handle_rx(hw_priv, id, (struct wsm_hdr *)(*skb)->data, skb);
++	/* Reports the status in the skb that was sent. */
++	if (confirm)
++		mutex_lock(&hw_priv->tx_skb_lock);
++	ret = wsm_handle_rx(hw_priv, id, (struct wsm_hdr *)(*skb)->data, skb);
++	if (confirm)
++		mutex_unlock(&hw_priv->tx_skb_lock);
++
++	return ret;
+ }
+ 
+ bool xradio_multi_rx;
+@@ -775,7 +784,8 @@ static void xradio_bh_tx_dump(struct device *dev, u8 *data, size_t len)
+ 			xradio_wsm_msg_name(msgid), msgid, le16_to_cpu(p[0]));
+ }
+ 
+-static int xradio_bh_tx(struct xradio_common *hw_priv){
++static int __xradio_bh_tx(struct xradio_common *hw_priv)
++{
+ 	int txavailable;
+ 	int txburst;
+ 	int vif_selected;
+@@ -854,6 +864,18 @@ static int xradio_bh_tx(struct xradio_common *hw_priv){
+ 		return 0;
+ }
+ 
++static int xradio_bh_tx(struct xradio_common *hw_priv)
++{
++	int ret;
++
++	/* A flush must not free the frame while it's being written. */
++	mutex_lock(&hw_priv->tx_skb_lock);
++	ret = __xradio_bh_tx(hw_priv);
++	mutex_unlock(&hw_priv->tx_skb_lock);
++
++	return ret;
++}
++
+ static int xradio_tx_burst = 16;
+ module_param_named(tx_burst, xradio_tx_burst, int, 0644);
+ MODULE_PARM_DESC(tx_burst, "Frames to send between two checks for received data (1-16)");
+diff --git a/drivers/net/wireless/xradio/main.c b/drivers/net/wireless/xradio/main.c
+index ad7a65d9f64d..3c9a6657ceb3 100644
+--- a/drivers/net/wireless/xradio/main.c
++++ b/drivers/net/wireless/xradio/main.c
+@@ -349,6 +349,7 @@ static struct ieee80211_hw *xradio_init_common(size_t hw_priv_data_len)
+ 	/* Initialize locks. */
+ 	spin_lock_init(&hw_priv->vif_list_lock);
+ 	mutex_init(&hw_priv->wsm_cmd_mux);
++	mutex_init(&hw_priv->tx_skb_lock);
+ 	mutex_init(&hw_priv->conf_mutex);
+ 	mutex_init(&hw_priv->wsm_oper_lock);
+ 	atomic_set(&hw_priv->tx_lock, 0);
+diff --git a/drivers/net/wireless/xradio/queue.c b/drivers/net/wireless/xradio/queue.c
+index 51420f089b59..83c83d501b84 100644
+--- a/drivers/net/wireless/xradio/queue.c
++++ b/drivers/net/wireless/xradio/queue.c
+@@ -75,28 +75,27 @@ static inline u32 xradio_queue_make_packet_id(u8 queue_generation, u8 queue_id,
+ 		((u32)queue_generation << 28);
+ }
+ 
+-static void xradio_queue_post_gc(struct xradio_queue_stats *stats,
++/*
++ * Free the frames of items that were taken off the queue, without its lock,
++ * and make the items available again.
++ */
++static void xradio_queue_post_gc(struct xradio_queue *queue,
+ 				 struct list_head *gc_list)
+ {
++	struct xradio_queue_stats *stats = queue->stats;
+ 	struct xradio_queue_item *item;
+ 
+-	while (!list_empty(gc_list)) {
+-		item = list_first_entry(
+-			gc_list, struct xradio_queue_item, head);
+-		list_del(&item->head);
++	if (list_empty(gc_list))
++		return;
++
++	list_for_each_entry(item, gc_list, head) {
+ 		stats->skb_dtor(stats->hw_priv, item->skb, &item->txpriv);
+-		kfree(item);
++		item->skb = NULL;
+ 	}
+-}
+ 
+-static void xradio_queue_register_post_gc(struct list_head *gc_list,
+-				     struct xradio_queue_item *item)
+-{
+-	struct xradio_queue_item *gc_item;
+-	gc_item = kmalloc(sizeof(struct xradio_queue_item), GFP_KERNEL);
+-	BUG_ON(!gc_item);
+-	memcpy(gc_item, item, sizeof(struct xradio_queue_item));
+-	list_add_tail(&gc_item->head, gc_list);
++	spin_lock_bh(&queue->lock);
++	list_splice_tail(gc_list, &queue->free_pool);
++	spin_unlock_bh(&queue->lock);
+ }
+ 
+ static void __xradio_queue_gc(struct xradio_queue *queue,
+@@ -131,9 +130,7 @@ static void __xradio_queue_gc(struct xradio_queue *queue,
+ 		//	xradio_debug_tx_ttl(priv);
+ 		//	spin_unlock(&priv->vif_lock);
+ 		//}
+-		xradio_queue_register_post_gc(head, item);
+-		item->skb = NULL;
+-		list_move_tail(&item->head, &queue->free_pool);
++		list_move_tail(&item->head, head);
+ 	}
+ 
+ 	if (wakeup_stats)
+@@ -168,7 +165,7 @@ static void xradio_queue_gc(struct timer_list *t)
+ 	spin_lock_bh(&queue->lock);
+ 	__xradio_queue_gc(queue, &list, true);
+ 	spin_unlock_bh(&queue->lock);
+-	xradio_queue_post_gc(queue->stats, &list);
++	xradio_queue_post_gc(queue, &list);
+ }
+ 
+ int xradio_queue_stats_init(struct xradio_queue_stats *stats,
+@@ -246,31 +243,44 @@ int xradio_queue_init(struct xradio_queue *queue,
+ 	return 0;
+ }
+ 
+-/* TODO:COMBO: Flush only a particular interface specific parts */
++static int xradio_queue_take(struct list_head *from, struct list_head *to,
++			     int if_id)
++{
++	struct xradio_queue_item *item, *tmp;
++	int cnt = 0;
++
++	list_for_each_entry_safe(item, tmp, from, head) {
++		WARN_ON(!item->skb);
++		if (if_id != XRWL_ALL_IFS && item->txpriv.if_id != if_id)
++			continue;
++		/* A late TX confirm must not find it, or its successor. */
++		++item->generation;
++		list_move_tail(&item->head, to);
++		cnt++;
++	}
++
++	return cnt;
++}
++
++/*
++ * Drop the frames of an interface. The caller holds hw_priv->tx_skb_lock:
++ * the bus thread may be sending one of them.
++ */
+ int xradio_queue_clear(struct xradio_queue *queue, int if_id)
+ {
+-	int i, cnt, iter;
++	int i, pending, iter;
+ 	struct xradio_queue_stats *stats = queue->stats;
+ 	LIST_HEAD(gc_list);
+ 
+-	cnt = 0;
+ 	spin_lock_bh(&queue->lock);
+-	queue->generation++;
+-	queue->generation &= 0xf;
+-	list_splice_tail_init(&queue->queue, &queue->pending);
+-	while (!list_empty(&queue->pending)) {
+-		struct xradio_queue_item *item = list_first_entry(
+-			&queue->pending, struct xradio_queue_item, head);
+-		WARN_ON(!item->skb);
+-		if (XRWL_ALL_IFS == if_id || item->txpriv.if_id == if_id) {
+-			xradio_queue_register_post_gc(&gc_list, item);
+-			item->skb = NULL;
+-			list_move_tail(&item->head, &queue->free_pool);
+-			cnt++;
+-		}
++	if (if_id == XRWL_ALL_IFS) {
++		queue->generation++;
++		queue->generation &= 0xf;
+ 	}
+-	queue->num_queued -= cnt;
+-	queue->num_pending = 0;
++	pending = xradio_queue_take(&queue->pending, &gc_list, if_id);
++	queue->num_pending -= pending;
++	queue->num_queued -= pending;
++	queue->num_queued -= xradio_queue_take(&queue->queue, &gc_list, if_id);
+ 	if (XRWL_ALL_IFS != if_id) {
+ 		queue->num_queued_vif[if_id] = 0;
+ 		queue->num_pending_vif[if_id] = 0;
+@@ -307,7 +317,7 @@ int xradio_queue_clear(struct xradio_queue *queue, int if_id)
+ 	}
+ 	spin_unlock_bh(&queue->lock);
+ 	wake_up(&stats->wait_link_id_empty);
+-	xradio_queue_post_gc(stats, &gc_list);
++	xradio_queue_post_gc(queue, &gc_list);
+ 	return 0;
+ }
+ 
+@@ -376,7 +386,7 @@ int xradio_queue_put(struct xradio_queue *queue, struct sk_buff *skb,
+ 		return -EINVAL;
+ 
+ 	spin_lock_bh(&queue->lock);
+-	if (!WARN_ON(list_empty(&queue->free_pool))) {
++	if (!list_empty(&queue->free_pool)) {
+ 		struct xradio_queue_item *item = list_first_entry(
+ 			&queue->free_pool, struct xradio_queue_item, head);
+ 		BUG_ON(item->skb);
+@@ -384,7 +394,9 @@ int xradio_queue_put(struct xradio_queue *queue, struct sk_buff *skb,
+ 		list_move_tail(&item->head, &queue->queue);
+ 		item->skb = skb;
+ 		item->txpriv = *txpriv;
+-		item->generation  = 1; /* avoid packet ID is 0.*/
++		/* Don't reuse the ID of a flushed frame, and avoid ID 0. */
++		if (!++item->generation)
++			item->generation = 1;
+ 		item->pack_stk_wr = 0;
+ 		item->packetID = xradio_queue_make_packet_id(
+ 			queue->generation, queue->queue_id,
+diff --git a/drivers/net/wireless/xradio/scan.c b/drivers/net/wireless/xradio/scan.c
+index a3635328a4d7..fdb23d4f5d2c 100644
+--- a/drivers/net/wireless/xradio/scan.c
++++ b/drivers/net/wireless/xradio/scan.c
+@@ -894,7 +894,8 @@ void xradio_probe_work(struct work_struct *work)
+ 	if (!ret)
+ 		IEEE80211_SKB_CB(frame.skb)->flags |= IEEE80211_TX_STAT_ACK;
+ 
+-	BUG_ON(xradio_queue_remove(queue, hw_priv->pending_frame_id));
++	/* Fails if the frame was flushed meanwhile. */
++	xradio_queue_remove(queue, hw_priv->pending_frame_id);
+ 
+ 	if (ret) {
+ 		hw_priv->scan.direct_probe = 0;
+diff --git a/drivers/net/wireless/xradio/sta.c b/drivers/net/wireless/xradio/sta.c
+index 18676100c88b..4a0f93b8cd3d 100644
+--- a/drivers/net/wireless/xradio/sta.c
++++ b/drivers/net/wireless/xradio/sta.c
+@@ -151,8 +151,10 @@ void xradio_stop(struct ieee80211_hw *dev)
+ 	spin_unlock(&hw_priv->event_queue_lock);
+ 	__xradio_free_event_queue(&list);
+ 
++	mutex_lock(&hw_priv->tx_skb_lock);
+ 	for (i = 0; i < 4; i++)
+ 		xradio_queue_clear(&hw_priv->tx_queue[i], XRWL_ALL_IFS);
++	mutex_unlock(&hw_priv->tx_skb_lock);
+ 
+ 	/* HACK! */
+ 	if (atomic_xchg(&hw_priv->tx_lock, 1) != 1)
+@@ -852,8 +854,10 @@ int __xradio_flush(struct xradio_common *hw_priv, bool drop, int if_id)
+ 		 * Temporary workaround: 2s
+ 		 */
+ 		if (drop) {
++			mutex_lock(&hw_priv->tx_skb_lock);
+ 			for (i = 0; i < 4; ++i)
+ 				xradio_queue_clear(&hw_priv->tx_queue[i],if_id);
++			mutex_unlock(&hw_priv->tx_skb_lock);
+ 		} else if(!hw_priv->bh_error){
+ 			ret = wait_event_timeout(
+ 				hw_priv->tx_queue_stats.wait_link_id_empty,
+diff --git a/drivers/net/wireless/xradio/tx.c b/drivers/net/wireless/xradio/tx.c
+index eac41e3db02e..ea886162d09b 100644
+--- a/drivers/net/wireless/xradio/tx.c
++++ b/drivers/net/wireless/xradio/tx.c
+@@ -1105,14 +1105,18 @@ void xradio_tx(struct ieee80211_hw *dev, struct ieee80211_tx_control *control, s
+ 	spin_lock_bh(&priv->ps_state_lock);
+ 	{
+ 		tid_update = xradio_tx_h_pm_state(priv, &t);
+-		BUG_ON(xradio_queue_put(&hw_priv->tx_queue[t.queue],
+-				t.skb, &t.txpriv));
++		ret = xradio_queue_put(&hw_priv->tx_queue[t.queue],
++				       t.skb, &t.txpriv);
+ #ifdef ROC_DEBUG
+ 		txrx_printk(XRADIO_DBG_ERROR, "QPUT %x, %pM, if_id - %d\n",
+ 			t.hdr->frame_control, t.da, priv->if_id);
+ #endif
+ 	}
+ 	spin_unlock_bh(&priv->ps_state_lock);
++	if (unlikely(ret)) {
++		rcu_read_unlock();
++		goto drop;
++	}
+ 
+ #if defined(CONFIG_XRADIO_USE_EXTENSIONS)
+ 	if (tid_update && sta)
+diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
+index e7b8e31e0234..00589c507671 100644
+--- a/drivers/net/wireless/xradio/wsm.c
++++ b/drivers/net/wireless/xradio/wsm.c
+@@ -2667,7 +2667,7 @@ static bool wsm_handle_tx_data(struct xradio_vif *priv,
+ 		/* See detailed description of "join" below.
+ 		 * We are dropping everything except AUTH in non-joined mode. */
+ 		wsm_printk(XRADIO_DBG_MSG, "Drop frame (0x%.4X).\n", fctl);
+-		BUG_ON(xradio_queue_remove(queue,
++		WARN_ON(xradio_queue_remove(queue,
+ 			__le32_to_cpu(wsm->packetID)));
+ 		handled = true;
+ 	}
+diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
+index 870e48590c11..84de1276e5ee 100644
+--- a/drivers/net/wireless/xradio/xradio.h
++++ b/drivers/net/wireless/xradio/xradio.h
+@@ -245,6 +245,8 @@ struct xradio_common {
+ 	int				wsm_tx_seq;	/* byte */
+ 	int				hw_bufs_used;
+ 	int				hw_bufs_used_vif[XRWL_MAX_VIFS];
++	/* held while the bus thread uses a queued skb, and to flush them */
++	struct mutex			tx_skb_lock;
+ 	bool				powersave_enabled;
+ 	bool				device_can_sleep;
+ 	/* Keep xradio awake (WUP = 1) 1 second after each scan to avoid

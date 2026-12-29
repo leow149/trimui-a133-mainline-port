@@ -34,7 +34,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  5 files changed, 138 insertions(+), 10 deletions(-)
 
 diff --git a/src/imagination/vulkan/pvr_arch_cmd_buffer.c b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
-index 91c466c01fbe..a52395b62c2f 100644
+index e9f57f7ddcd0..fc915fbf0036 100644
 --- a/src/imagination/vulkan/pvr_arch_cmd_buffer.c
 +++ b/src/imagination/vulkan/pvr_arch_cmd_buffer.c
 @@ -5096,7 +5096,8 @@ void PVR_PER_ARCH(CmdBeginRendering)(VkCommandBuffer commandBuffer,

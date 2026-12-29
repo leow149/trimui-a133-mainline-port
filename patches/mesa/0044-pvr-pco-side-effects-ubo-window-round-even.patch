@@ -1,0 +1,65 @@
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index 9f8e41bf..a5f3147a 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -952,8 +952,10 @@ static pco_binding_data *ubo_hoist_candidate(pco_common_data *common,
+    }
+ 
+    unsigned end = offset + intr->def.num_components * sizeof(uint32_t);
+-   if (offset % sizeof(uint32_t) || end > PVR_UBO_HOIST_WINDOW_BYTES)
++   if (offset % sizeof(uint32_t) || offset >= PVR_UBO_HOIST_WINDOW_BYTES ||
++       end > PVR_UBO_HOIST_WINDOW_BYTES) {
+       return NULL;
++   }
+ 
+    unsigned desc_set, binding;
+    if (!ubo_load_binding(intr, &desc_set, &binding) ||
+diff --git a/src/imagination/pco/pco_nir_algebraic.py b/src/imagination/pco/pco_nir_algebraic.py
+index c53521da..26435243 100644
+--- a/src/imagination/pco/pco_nir_algebraic.py
++++ b/src/imagination/pco/pco_nir_algebraic.py
+@@ -16,7 +16,9 @@ def lowered_fround_even(src):
+    even = ('fmul', ('ffloor', ('!ffma', abs_src, 0.5, 0.25)), 2.0)
+    above_half = ('slt', 0.5, ('!fsub', abs_src, even))
+ 
+-   return ('fcopysign_pco', ('fadd', even, above_half), src)
++   rounded = ('fcopysign_pco', ('fadd', even, above_half), src)
++
++   return ('bcsel', ('flt', abs_src, 8388608.0), rounded, src)
+ 
+ lower_algebraic.append((('fround_even', a), lowered_fround_even(a)))
+ 
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index 56eaccf0..e9a0e36d 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -1376,7 +1376,8 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
+    if (!shader->info.internal)
+       progress |= z_replicate(shader, &state);
+ 
+-   fs->uses.no_output = !shader_has_output_stores(shader);
++   fs->uses.no_output =
++      !shader_has_output_stores(shader) && !shader->info.writes_memory;
+ 
+    util_dynarray_fini(&state.stores);
+    util_dynarray_fini(&state.loads);
+diff --git a/src/imagination/vulkan/pvr_device.c b/src/imagination/vulkan/pvr_device.c
+index cbe68870..c65c4624 100644
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -619,10 +619,14 @@ VkResult pvr_BindBufferMemory2(VkDevice _device,
+ 
+       assert(pBindInfos[i].memoryOffset % buffer->alignment == 0);
+ 
++      VkDeviceSize size = buffer->vk.size;
++      if (buffer->vk.usage & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)
++         size += PVR_UBO_HOIST_WINDOW_BYTES;
++
+       VkResult result = pvr_bind_memory(device,
+                                         mem,
+                                         pBindInfos[i].memoryOffset,
+-                                        buffer->vk.size,
++                                        size,
+                                         buffer->alignment,
+                                         &buffer->vma,
+                                         &buffer->dev_addr);

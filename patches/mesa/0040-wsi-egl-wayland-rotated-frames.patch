@@ -1,0 +1,127 @@
+diff --git a/src/egl/drivers/dri2/egl_dri2.h b/src/egl/drivers/dri2/egl_dri2.h
+index 31916f82..bf997b14 100644
+--- a/src/egl/drivers/dri2/egl_dri2.h
++++ b/src/egl/drivers/dri2/egl_dri2.h
+@@ -352,7 +352,7 @@ struct dri2_egl_surface {
+ #endif
+       bool locked;
+       int age;
+-   } color_buffers[4], *back, *current;
++   } color_buffers[5], *back, *current;
+ #endif
+ 
+ #ifdef HAVE_ANDROID_PLATFORM
+diff --git a/src/vulkan/wsi/wsi_common_wayland.c b/src/vulkan/wsi/wsi_common_wayland.c
+index 8a1e86f4..7f1c46ab 100644
+--- a/src/vulkan/wsi/wsi_common_wayland.c
++++ b/src/vulkan/wsi/wsi_common_wayland.c
+@@ -187,6 +187,9 @@ struct wsi_wl_surface {
+    struct zwp_linux_dmabuf_feedback_v1 *wl_dmabuf_feedback;
+    struct dmabuf_feedback dmabuf_feedback, pending_dmabuf_feedback;
+    struct vk_instance *instance;
++
++   /* last wl_surface buffer transform sent */
++   enum wl_output_transform buffer_transform;
+ };
+ 
+ struct wsi_wl_swapchain {
+@@ -203,6 +206,8 @@ struct wsi_wl_swapchain {
+    VkExtent2D extent;
+    VkFormat vk_format;
+    enum wsi_wl_buffer_type buffer_type;
++
++   enum wl_output_transform buffer_transform;
+    uint32_t drm_format;
+    enum wl_shm_format shm_format;
+ 
+@@ -1899,6 +1904,46 @@ wsi_wl_surface_get_min_image_count(struct wsi_wl_display *display,
+    return display->fifo_manager ? WSI_WL_DEFAULT_NUM_IMAGES : WSI_WL_BUMPED_NUM_IMAGES;
+ }
+ 
++/* Vulkan rotations are clockwise, wl_output ones counter-clockwise */
++static enum wl_output_transform
++wsi_wl_transform_from_vk(VkSurfaceTransformFlagBitsKHR transform)
++{
++   switch (transform) {
++   case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR:
++      return WL_OUTPUT_TRANSFORM_270;
++   case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR:
++      return WL_OUTPUT_TRANSFORM_180;
++   case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR:
++      return WL_OUTPUT_TRANSFORM_90;
++   default:
++      return WL_OUTPUT_TRANSFORM_NORMAL;
++   }
++}
++
++static VkSurfaceTransformFlagBitsKHR
++wsi_wl_current_transform(VkSurfaceTransformFlagsKHR supported)
++{
++   VkSurfaceTransformFlagBitsKHR transform;
++
++   switch (debug_get_num_option("MESA_VK_WSI_WL_OUTPUT_TRANSFORM", 0)) {
++   case 90:
++      transform = VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
++      break;
++   case 180:
++      transform = VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR;
++      break;
++   case 270:
++      transform = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR;
++      break;
++   default:
++      transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
++      break;
++   }
++
++   return (supported & transform) ? transform
++                                  : VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
++}
++
+ static VkResult
+ wsi_wl_surface_get_capabilities(VkIcdSurfaceBase *icd_surface,
+                                 struct wsi_device *wsi_device,
+@@ -1935,7 +1980,15 @@ wsi_wl_surface_get_capabilities(VkIcdSurfaceBase *icd_surface,
+    };
+ 
+    caps->surfaceCapabilities.supportedTransforms = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+-   caps->surfaceCapabilities.currentTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
++   if (wl_proxy_get_version((struct wl_proxy *)surface->surface) >=
++       WL_SURFACE_SET_BUFFER_TRANSFORM_SINCE_VERSION) {
++      caps->surfaceCapabilities.supportedTransforms |=
++         VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR |
++         VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR |
++         VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
++   }
++   caps->surfaceCapabilities.currentTransform =
++      wsi_wl_current_transform(caps->surfaceCapabilities.supportedTransforms);
+    caps->surfaceCapabilities.maxImageArrayLayers = 1;
+ 
+    caps->surfaceCapabilities.supportedCompositeAlpha =
+@@ -3415,6 +3468,18 @@ wsi_wl_swapchain_queue_present(struct wsi_swapchain *wsi_chain,
+    }
+ 
+    assert(image_index < chain->base.image_count);
++   /* The app owns the wl_surface and can set its transform too (Qt does), so a
++    * rotated transform goes with every attach.
++    */
++   if (chain->buffer_transform != WL_OUTPUT_TRANSFORM_NORMAL ||
++       wsi_wl_surface->buffer_transform != chain->buffer_transform) {
++      wl_surface_set_buffer_transform(wsi_wl_surface->wayland_surface.wrapper,
++                                      chain->buffer_transform);
++      wsi_wl_surface->buffer_transform = chain->buffer_transform;
++   }
++   /* damage rects are not in the transformed buffer's coordinates */
++   if (chain->buffer_transform != WL_OUTPUT_TRANSFORM_NORMAL)
++      damage = NULL;
+    wl_surface_attach(wsi_wl_surface->wayland_surface.wrapper,
+                      chain->images[image_index].wayland_buffer.buffer, 0, 0);
+ 
+@@ -3936,6 +4001,7 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+    VkPresentModeKHR present_mode = wsi_swapchain_get_present_mode(wsi_device, pCreateInfo);
+ 
+    chain->color.colorspace = pCreateInfo->imageColorSpace;
++   chain->buffer_transform = wsi_wl_transform_from_vk(pCreateInfo->preTransform);
+ 
+    enum wsi_wl_buffer_type buffer_type;
+    struct wsi_base_image_params *image_params = NULL;

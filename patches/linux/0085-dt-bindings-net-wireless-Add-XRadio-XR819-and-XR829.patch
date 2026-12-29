@@ -82,10 +82,10 @@ index 000000000000..284222f0fc8f
 +        };
 +    };
 diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index a5e32e4bf7be..4933dd7e72c3 100644
+index 8bfc79a3dd2c..d15d4950cdf0 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -1939,6 +1939,8 @@ patternProperties:
+@@ -1961,6 +1961,8 @@ patternProperties:
      description: Xilinx
    "^xnano,.*":
      description: Xnano

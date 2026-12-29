@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 00:10:29 +0100
+Subject: [PATCH] drm/imagination: Don't let geometry jobs wait for the
+ previous fragment job
+
+A geometry job that's paired with a fragment job depends on the scheduled
+fence of the last fragment job in the queue, so that fragment jobs are
+submitted in order. Dependencies on the driver's own jobs are also turned into
+firmware waits, though, so the geometry job doesn't start before the previous
+fragment job is finished, and the two never run at the same time.
+
+Keep this fence out of the job's dependencies, and only wait for it in
+prepare_job().
+---
+ drivers/gpu/drm/imagination/pvr_job.c   | 10 ++--------
+ drivers/gpu/drm/imagination/pvr_job.h   | 10 ++++++++++
+ drivers/gpu/drm/imagination/pvr_queue.c |  7 +++++++
+ 3 files changed, 19 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/gpu/drm/imagination/pvr_job.c b/drivers/gpu/drm/imagination/pvr_job.c
+index 58989dc29b39..229134cad1e0 100644
+--- a/drivers/gpu/drm/imagination/pvr_job.c
++++ b/drivers/gpu/drm/imagination/pvr_job.c
+@@ -32,6 +32,7 @@ static void pvr_job_release(struct kref *kref)
+ 	pvr_context_put(job->ctx);
+ 
+ 	WARN_ON(job->paired_job);
++	dma_fence_put(job->frag_order_fence);
+ 
+ 	pvr_queue_job_cleanup(job);
+ 	pvr_job_release_pm_ref(job);
+@@ -667,14 +668,7 @@ pvr_jobs_link_geom_frag(struct pvr_job_data *job_data, u32 *job_count)
+ 							   frag_job->type);
+ 		f = get_last_queued_job_scheduled_fence(frag_queue, job_data,
+ 							i);
+-		if (f) {
+-			int err = drm_sched_job_add_dependency(&geom_job->base,
+-							       f);
+-			if (err) {
+-				*job_count = i;
+-				return err;
+-			}
+-		}
++		geom_job->frag_order_fence = f;
+ 
+ 		/* The KCCB slot will be reserved by the geometry job, so we can
+ 		 * drop the KCCB fence on the fragment job.
+diff --git a/drivers/gpu/drm/imagination/pvr_job.h b/drivers/gpu/drm/imagination/pvr_job.h
+index 0ca003c5c475..57ea0c36de89 100644
+--- a/drivers/gpu/drm/imagination/pvr_job.h
++++ b/drivers/gpu/drm/imagination/pvr_job.h
+@@ -54,6 +54,16 @@ struct pvr_job {
+ 	 */
+ 	struct pvr_job *paired_job;
+ 
++	/**
++	 * @frag_order_fence: Scheduled fence of the fragment job queued before
++	 * the one this geometry job is paired with.
++	 *
++	 * It only keeps the fragment jobs in order when they are submitted. It
++	 * must not be added to the job dependencies: those become FW waits, and
++	 * the geometry job would wait for the end of the previous fragment job.
++	 */
++	struct dma_fence *frag_order_fence;
++
+ 	/** @cccb_fence: Fence used to wait for CCCB space. */
+ 	struct dma_fence *cccb_fence;
+ 
+diff --git a/drivers/gpu/drm/imagination/pvr_queue.c b/drivers/gpu/drm/imagination/pvr_queue.c
+index d61a9af8be27..ead877e86068 100644
+--- a/drivers/gpu/drm/imagination/pvr_queue.c
++++ b/drivers/gpu/drm/imagination/pvr_queue.c
+@@ -585,6 +585,13 @@ pvr_queue_prepare_job(struct drm_sched_job *sched_job,
+ 	 */
+ 	pvr_queue_job_fence_init(job->done_fence, queue);
+ 
++	/* The paired fragment job is submitted along with the geometry job, and
++	 * has to come after the fragment jobs queued before it. Wait for this
++	 * before reserving anything those jobs may need.
++	 */
++	if (job->frag_order_fence && !dma_fence_is_signaled(job->frag_order_fence))
++		return dma_fence_get(job->frag_order_fence);
++
+ 	/* CCCB fence is used to make sure we have enough space in the CCCB to
+ 	 * submit our commands.
+ 	 */

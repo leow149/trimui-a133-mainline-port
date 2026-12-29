@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Mon, 28 Dec 2026 19:08:58 +0100
+Subject: [PATCH] drm/imagination: Let userspace ask for CPU-cached buffer
+ objects
+
+On devices that aren't cache coherent, all buffer objects are mapped
+write-combined, which makes it very slow for the CPU to read back what
+the GPU has rendered: on an Allwinner A133, copying a 320x240 RGBA image
+takes 2.4 ms, compared with 0.15 ms from a cached mapping.
+
+Add a flag that maps a buffer object cached. Userspace does the cache
+maintenance, which arm64 allows from EL0. Bump the driver's minor
+version so that userspace can tell whether the flag is supported.
+---
+ drivers/gpu/drm/imagination/pvr_drv.h | 3 ++-
+ drivers/gpu/drm/imagination/pvr_gem.c | 8 +++++++-
+ drivers/gpu/drm/imagination/pvr_gem.h | 4 ++--
+ include/uapi/drm/pvr_drm.h            | 9 +++++++--
+ 4 files changed, 18 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/gpu/drm/imagination/pvr_drv.h b/drivers/gpu/drm/imagination/pvr_drv.h
+index 7fa147312dd1..8c29e0aac434 100644
+--- a/drivers/gpu/drm/imagination/pvr_drv.h
++++ b/drivers/gpu/drm/imagination/pvr_drv.h
+@@ -13,9 +13,10 @@
+ /*
+  * Driver interface version:
+  *  - 1.0: Initial interface
++ *  - 1.1: Add DRM_PVR_BO_CPU_CACHED
+  */
+ #define PVR_DRIVER_MAJOR 1
+-#define PVR_DRIVER_MINOR 0
++#define PVR_DRIVER_MINOR 1
+ #define PVR_DRIVER_PATCHLEVEL 0
+ 
+ int pvr_get_uobj(u64 usr_ptr, u32 usr_size, u32 min_size, u32 obj_size, void *out);
+diff --git a/drivers/gpu/drm/imagination/pvr_gem.c b/drivers/gpu/drm/imagination/pvr_gem.c
+index d8660d6a8e01..1a813112ef9d 100644
+--- a/drivers/gpu/drm/imagination/pvr_gem.c
++++ b/drivers/gpu/drm/imagination/pvr_gem.c
+@@ -111,6 +111,11 @@ pvr_gem_object_flags_validate(u64 flags)
+ 			return false;
+ 	}
+ 
++	/* A cached CPU mapping needs userspace to be able to map the object. */
++	if ((flags & DRM_PVR_BO_CPU_CACHED) &&
++	    !(flags & DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS))
++		return false;
++
+ 	return true;
+ }
+ 
+@@ -359,7 +364,8 @@ pvr_gem_object_create(struct pvr_device *pvr_dev, size_t size, u64 flags)
+ 	if (size == 0 || !pvr_gem_object_flags_validate(flags))
+ 		return ERR_PTR(-EINVAL);
+ 
+-	if (device_get_dma_attr(drm_dev->dev) == DEV_DMA_COHERENT)
++	if (device_get_dma_attr(drm_dev->dev) == DEV_DMA_COHERENT ||
++	    (flags & DRM_PVR_BO_CPU_CACHED))
+ 		flags |= PVR_BO_CPU_CACHED;
+ 
+ 	shmem_obj = drm_gem_shmem_create(drm_dev, size);
+diff --git a/drivers/gpu/drm/imagination/pvr_gem.h b/drivers/gpu/drm/imagination/pvr_gem.h
+index 4286e047ae24..38d60d0ab6ca 100644
+--- a/drivers/gpu/drm/imagination/pvr_gem.h
++++ b/drivers/gpu/drm/imagination/pvr_gem.h
+@@ -59,8 +59,8 @@ struct pvr_file;
+ 
+ #define PVR_BO_KERNEL_FLAGS_MASK (PVR_BO_CPU_CACHED | PVR_BO_FW_NO_CLEAR_ON_RESET)
+ 
+-/* Bits 61..3 are undefined. */
+-/* Bits 2..0 are defined in the UAPI. */
++/* Bits 61..4 are undefined. */
++/* Bits 3..0 are defined in the UAPI. */
+ 
+ /* Other utilities. */
+ #define PVR_BO_UNDEFINED_MASK ~(PVR_BO_KERNEL_FLAGS_MASK | DRM_PVR_BO_FLAGS_MASK)
+diff --git a/include/uapi/drm/pvr_drm.h b/include/uapi/drm/pvr_drm.h
+index ccf6c2112468..5db0538f8d26 100644
+--- a/include/uapi/drm/pvr_drm.h
++++ b/include/uapi/drm/pvr_drm.h
+@@ -532,14 +532,19 @@ struct drm_pvr_ioctl_dev_query_args {
+  * CPU mapping options
+  *    :DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS: Allow userspace to map and access the contents of this
+  *       memory. It is not valid to specify this flag with DRM_PVR_BO_PM_FW_PROTECT.
++ *    :DRM_PVR_BO_CPU_CACHED: Map this memory cached on the CPU rather than write-combined. Unless
++ *       the device is cache coherent, userspace must clean the CPU caches after writing and
++ *       invalidate them before reading data written by the device. It is only valid to specify
++ *       this flag with DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS. Available since driver version 1.1.
+  */
+ #define DRM_PVR_BO_BYPASS_DEVICE_CACHE _BITULL(0)
+ #define DRM_PVR_BO_PM_FW_PROTECT _BITULL(1)
+ #define DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS _BITULL(2)
+-/* Bits 3..63 are reserved. */
++#define DRM_PVR_BO_CPU_CACHED _BITULL(3)
++/* Bits 4..63 are reserved. */
+ 
+ #define DRM_PVR_BO_FLAGS_MASK (DRM_PVR_BO_BYPASS_DEVICE_CACHE | DRM_PVR_BO_PM_FW_PROTECT | \
+-			       DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS)
++			       DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS | DRM_PVR_BO_CPU_CACHED)
+ 
+ /**
+  * struct drm_pvr_ioctl_create_bo_args - Arguments for %DRM_IOCTL_PVR_CREATE_BO

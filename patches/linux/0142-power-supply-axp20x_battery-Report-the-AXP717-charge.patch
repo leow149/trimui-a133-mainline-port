@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 05:58:35 +0100
+Subject: [PATCH] power: supply: axp20x_battery: Report the AXP717 charge
+
+The AXP717 fuel gauge only provides a percentage. User space such as UPower
+needs the full and the current charge to show the energy of the battery and
+the time until it is full.
+
+Derive both from the design capacity of the battery and the percentage, as
+cw2015_battery does.
+---
+ drivers/power/supply/axp20x_battery.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/drivers/power/supply/axp20x_battery.c b/drivers/power/supply/axp20x_battery.c
+index a592f62190c5..4b3f98a4a8ed 100644
+--- a/drivers/power/supply/axp20x_battery.c
++++ b/drivers/power/supply/axp20x_battery.c
+@@ -431,6 +431,7 @@ static int axp717_battery_get_prop(struct power_supply *psy,
+ 				   union power_supply_propval *val)
+ {
+ 	struct axp20x_batt_ps *axp20x_batt = power_supply_get_drvdata(psy);
++	union power_supply_propval capacity;
+ 	int ret = 0, reg;
+ 
+ 	switch (psp) {
+@@ -542,6 +543,26 @@ static int axp717_battery_get_prop(struct power_supply *psy,
+ 			return -ENODATA;
+ 		}
+ 
++	case POWER_SUPPLY_PROP_CHARGE_FULL:
++		return power_supply_battery_info_get_prop(psy->battery_info,
++							  POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
++							  val);
++
++	case POWER_SUPPLY_PROP_CHARGE_NOW:
++		ret = power_supply_battery_info_get_prop(psy->battery_info,
++							 POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
++							 val);
++		if (ret)
++			return ret;
++
++		ret = axp717_battery_get_prop(psy, POWER_SUPPLY_PROP_CAPACITY,
++					      &capacity);
++		if (ret)
++			return ret;
++
++		val->intval = val->intval / 100 * capacity.intval;
++		return 0;
++
+ 	case POWER_SUPPLY_PROP_CAPACITY:
+ 		ret = regmap_read(axp20x_batt->regmap, AXP717_ON_INDICATE,
+ 				  &reg);
+@@ -872,6 +893,8 @@ static enum power_supply_property axp717_battery_props[] = {
+ 	POWER_SUPPLY_PROP_HEALTH,
+ 	POWER_SUPPLY_PROP_VOLTAGE_MAX,
+ 	POWER_SUPPLY_PROP_VOLTAGE_MIN,
++	POWER_SUPPLY_PROP_CHARGE_FULL,
++	POWER_SUPPLY_PROP_CHARGE_NOW,
+ 	POWER_SUPPLY_PROP_CAPACITY,
+ 	POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT,
+ };

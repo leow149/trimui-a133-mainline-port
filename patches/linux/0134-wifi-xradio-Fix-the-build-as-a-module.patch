@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Mon, 28 Dec 2026 20:19:52 +0100
+Subject: [PATCH] wifi: xradio: Fix the build as a module
+
+gro_init() and gro_cleanup() are not exported. Only use GRO in the receive
+thread when the driver is built in.
+---
+ drivers/net/wireless/xradio/bh.c | 21 ++++++++++++++-------
+ 1 file changed, 14 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
+index adfb29db0e5d..f0bab421a3db 100644
+--- a/drivers/net/wireless/xradio/bh.c
++++ b/drivers/net/wireless/xradio/bh.c
+@@ -56,6 +56,12 @@ static bool xradio_bh_rt = true;
+ module_param_named(bh_rt, xradio_bh_rt, bool, 0644);
+ MODULE_PARM_DESC(bh_rt, "Run the bus thread with realtime priority (applied at probe)");
+ 
++/* gro_init() and gro_cleanup() are not exported to modules. */
++static inline bool xradio_has_gro(struct xradio_common *hw_priv)
++{
++	return IS_BUILTIN(CONFIG_XRADIO) && hw_priv->rx_gro;
++}
++
+ int xradio_register_bh(struct xradio_common *hw_priv)
+ {
+ 	int ret = 0;
+@@ -75,8 +81,9 @@ int xradio_register_bh(struct xradio_common *hw_priv)
+ 	atomic_set(&hw_priv->rx_kick, 0);
+ 	skb_queue_head_init(&hw_priv->mac_queue);
+ 	hw_priv->rx_thread = NULL;
+-	hw_priv->rx_gro = xradio_use_rx_thread && xradio_use_rx_gro;
+-	if (hw_priv->rx_gro)
++	hw_priv->rx_gro = IS_BUILTIN(CONFIG_XRADIO) && xradio_use_rx_thread &&
++			  xradio_use_rx_gro;
++	if (xradio_has_gro(hw_priv))
+ 		gro_init(&hw_priv->gro);
+ 	if (xradio_use_rx_thread) {
+ 		struct task_struct *rx;
+@@ -84,7 +91,7 @@ int xradio_register_bh(struct xradio_common *hw_priv)
+ 		rx = kthread_run(&xradio_rx_thread, hw_priv, "xradio_rx");
+ 		if (!IS_ERR(rx))
+ 			hw_priv->rx_thread = rx;
+-		else if (hw_priv->rx_gro) {
++		else if (xradio_has_gro(hw_priv)) {
+ 			gro_cleanup(&hw_priv->gro);
+ 			hw_priv->rx_gro = false;
+ 		}
+@@ -98,7 +105,7 @@ int xradio_register_bh(struct xradio_common *hw_priv)
+ 			kthread_stop(hw_priv->rx_thread);
+ 			hw_priv->rx_thread = NULL;
+ 		}
+-		if (hw_priv->rx_gro) {
++		if (xradio_has_gro(hw_priv)) {
+ 			gro_cleanup(&hw_priv->gro);
+ 			hw_priv->rx_gro = false;
+ 		}
+@@ -125,7 +132,7 @@ void xradio_unregister_bh(struct xradio_common *hw_priv)
+ 	}
+ 	skb_queue_purge(&hw_priv->rx_queue);
+ 	skb_queue_purge(&hw_priv->mac_queue);
+-	if (hw_priv->rx_gro) {
++	if (xradio_has_gro(hw_priv)) {
+ 		gro_cleanup(&hw_priv->gro);
+ 		hw_priv->rx_gro = false;
+ 	}
+@@ -480,7 +487,7 @@ static int xradio_bh_rx_availlen(struct xradio_common *hw_priv){
+ /* Hand a frame to mac80211, directly from the rx thread if that uses GRO. */
+ void xradio_rx_to_mac(struct xradio_common *hw_priv, struct sk_buff *skb)
+ {
+-	if (!hw_priv->rx_gro) {
++	if (!xradio_has_gro(hw_priv)) {
+ 		ieee80211_rx_irqsafe(hw_priv->hw, skb);
+ 		return;
+ 	}
+@@ -538,7 +545,7 @@ static int xradio_rx_thread(void *arg)
+ 				if (skb)
+ 					dev_kfree_skb(skb);
+ 			}
+-			if (hw_priv->rx_gro) {
++			if (xradio_has_gro(hw_priv)) {
+ 				xradio_rx_mac_queue(hw_priv);
+ 				if (n < 16 && (stop || (kick & XRADIO_RX_FLUSH)))
+ 					gro_flush_normal(&hw_priv->gro, false);

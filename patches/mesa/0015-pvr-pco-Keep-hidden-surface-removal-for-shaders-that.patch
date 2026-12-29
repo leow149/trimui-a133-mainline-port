@@ -51,7 +51,7 @@ index fb57374a2a8a..661dc80e0a1c 100644
  
     struct {
 diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
-index 96a647c314f7..e84f204ad6d1 100644
+index 04489ffa1300..1e7fe681f5fc 100644
 --- a/src/imagination/pco/pco_internal.h
 +++ b/src/imagination/pco/pco_internal.h
 @@ -1830,7 +1830,7 @@ bool pco_nir_lower_interpolation(nir_shader *shader, pco_fs_data *fs);
@@ -64,10 +64,10 @@ index 96a647c314f7..e84f204ad6d1 100644
  bool pco_nir_lower_subgroups(nir_shader *shader);
  bool pco_nir_lower_tex(nir_shader *shader, pco_data *data, pco_ctx *ctx);
 diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
-index e5249c4785c5..8e46c9851d6e 100644
+index 72f71fae92d5..831184957871 100644
 --- a/src/imagination/pco/pco_nir.c
 +++ b/src/imagination/pco/pco_nir.c
-@@ -1110,7 +1110,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+@@ -1107,7 +1107,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
     NIR_PASS(_, nir, pco_nir_lower_tex, data, ctx);
  
     if (nir->info.stage == MESA_SHADER_FRAGMENT) {
@@ -76,7 +76,7 @@ index e5249c4785c5..8e46c9851d6e 100644
           NIR_PASS(_, nir, pco_nir_lower_alpha_to_coverage);
  
        NIR_PASS(_, nir, nir_lower_blend, &data->fs.blend_opts);
-@@ -1122,7 +1122,10 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+@@ -1119,7 +1119,10 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
        NIR_PASS(_, nir, nir_opt_peephole_select, &peep_opts);
        NIR_PASS(_, nir, pco_nir_lower_interpolation, &data->fs);
        if (!internal)
@@ -89,7 +89,7 @@ index e5249c4785c5..8e46c9851d6e 100644
        NIR_PASS(_, nir, nir_lower_is_helper_invocation);
        NIR_PASS(_, nir, pco_nir_lower_fs_intrinsics);
 diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
-index e28d2b0d9604..540e4cd099ca 100644
+index b46f8a9b8d79..88eebee8f56b 100644
 --- a/src/imagination/pco/pco_nir_pvfio.c
 +++ b/src/imagination/pco/pco_nir_pvfio.c
 @@ -36,8 +36,35 @@ struct pfo_state {
@@ -128,7 +128,7 @@ index e28d2b0d9604..540e4cd099ca 100644
  /** Per-vertex input pass state. */
  struct pvi_state {
     nir_def *attribs[MAX_VERTEX_GENERIC_ATTRIBS]; /** Loaded vertex attribs. */
-@@ -500,11 +527,11 @@ static bool lower_sample_mask_out(nir_builder *b, nir_intrinsic_instr *intr, UNU
+@@ -499,11 +526,11 @@ static bool lower_sample_mask_out(nir_builder *b, nir_intrinsic_instr *intr, UNU
     return true;
  }
  
@@ -143,7 +143,7 @@ index e28d2b0d9604..540e4cd099ca 100644
  
     /* If the sample check isn't present, then add one ourselves. */
     nir_builder b = nir_builder_at(
-@@ -554,7 +581,11 @@ static bool lower_isp_fb(nir_builder *b, struct pfo_state *state)
+@@ -553,7 +580,11 @@ static bool lower_isp_fb(nir_builder *b, struct pfo_state *state)
  
     nir_def *undef = nir_undef(b, 1, 32);
  
@@ -156,7 +156,7 @@ index e28d2b0d9604..540e4cd099ca 100644
  
     /* Drop depth writes and discard cond if early fragment tests. */
     if (shader->info.fs.early_fragment_tests) {
-@@ -612,7 +643,7 @@ static void cond_disable_frag_store(nir_builder *b,
+@@ -611,7 +642,7 @@ static void cond_disable_frag_store(nir_builder *b,
   */
  static bool handle_early_frag(nir_shader *shader, struct pfo_state *state)
  {
@@ -165,7 +165,7 @@ index e28d2b0d9604..540e4cd099ca 100644
        return false;
  
     nir_builder b = nir_builder_create(nir_shader_get_entrypoint(shader));
-@@ -805,6 +836,7 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
+@@ -804,6 +835,7 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
  
     struct pfo_state state = {
        .fs = fs,
@@ -173,7 +173,7 @@ index e28d2b0d9604..540e4cd099ca 100644
     };
  
     state.loads = UTIL_DYNARRAY_INIT;
-@@ -815,7 +847,7 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
+@@ -814,7 +846,7 @@ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs)
     /* TODO: instead of doing multiple passes, probably better to just cache all
      * the stores
      */
@@ -183,10 +183,10 @@ index e28d2b0d9604..540e4cd099ca 100644
                                               lower_alpha_to_one,
                                               nir_metadata_control_flow,
 diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
-index 2e5db2f540d7..5a4211837657 100644
+index ad6cda69513e..0d1b4f8d1262 100644
 --- a/src/imagination/vulkan/pvr_arch_pipeline.c
 +++ b/src/imagination/vulkan/pvr_arch_pipeline.c
-@@ -2715,6 +2715,23 @@ pvr_preprocess_shader_data(pco_data *data,
+@@ -2721,6 +2721,23 @@ pvr_preprocess_shader_data(pco_data *data,
        if (state->ms)
           data->fs.uses.alpha_to_coverage = state->ms->alpha_to_coverage_enable;
  

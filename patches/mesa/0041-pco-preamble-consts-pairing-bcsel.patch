@@ -1,0 +1,597 @@
+--- a/src/imagination/pco/pco_bool.c
++++ b/src/imagination/pco/pco_bool.c
+@@ -36,6 +36,24 @@
+          progress = true;
+       }
+ 
++      pco_foreach_instr_dest (pdest, instr) {
++         if (!pco_ref_is_reg(*pdest) || pco_ref_get_bits(*pdest) != 1)
++            continue;
++
++         *pdest = pco_ref_bits(*pdest, 32);
++
++         progress = true;
++      }
++
++      pco_foreach_instr_src (psrc, instr) {
++         if (!pco_ref_is_reg(*psrc) || pco_ref_get_bits(*psrc) != 1)
++            continue;
++
++         *psrc = pco_ref_bits(*psrc, 32);
++
++         progress = true;
++      }
++
+       pco_foreach_instr_src_vreg_ssa (psrc, instr) {
+          if (pco_ref_get_bits(*psrc) != 1)
+             continue;
+--- a/src/imagination/pco/pco_const_imms.c
++++ b/src/imagination/pco/pco_const_imms.c
+@@ -163,6 +163,11 @@
+                   constreg_cmp);
+ }
+ 
++bool pco_imm_is_const_reg(uint32_t imm)
++{
++   return constreg_lookup(imm) != NULL;
++}
++
+ /**
+  * \brief Converts immediates into constant register lookups where possible.
+  *
+--- a/src/imagination/pco/pco_group_instrs.c
++++ b/src/imagination/pco/pco_group_instrs.c
+@@ -182,7 +182,7 @@
+ }
+ 
+ /* How far to look for the second instruction of a pair. */
+-#define PAIR_WINDOW 16
++#define PAIR_WINDOW 32
+ 
+ /** Checks if two register references overlap. */
+ static bool refs_overlap(pco_ref a, pco_ref b)
+@@ -212,8 +212,7 @@
+    }
+ 
+    if (pco_instr_get_olchk(instr) || pco_instr_get_atom(instr) ||
+-       pco_instr_get_end(instr) || pco_instr_get_rpt(instr) > 1 ||
+-       pco_instr_get_exec_cnd(instr) != PCO_EXEC_CND_E1_ZX)
++       pco_instr_get_end(instr) || pco_instr_get_rpt(instr) > 1)
+       return false;
+ 
+    pco_ref dest = instr->dest[0];
+@@ -252,6 +251,16 @@
+    if (pco_instr_has_rpt(instr) && pco_instr_get_rpt(instr) > 1)
+       return false;
+ 
++   pco_foreach_instr_src (psrc, instr) {
++      if (pco_ref_is_idx_reg(*psrc))
++         return false;
++   }
++
++   pco_foreach_instr_dest (pdest, instr) {
++      if (pco_ref_is_idx_reg(*pdest) || pco_ref_is_pred(*pdest))
++         return false;
++   }
++
+    switch (instr->op) {
+    case PCO_OP_FADD:
+    case PCO_OP_FMUL:
+@@ -262,6 +271,24 @@
+    case PCO_OP_UNPCK:
+    case PCO_OP_FRCP:
+    case PCO_OP_FRSQ:
++   case PCO_OP_FLOG:
++   case PCO_OP_FEXP:
++   case PCO_OP_SCMP:
++   case PCO_OP_BCMP:
++   case PCO_OP_BCSEL:
++   case PCO_OP_BCSEL_S0:
++   case PCO_OP_CSEL:
++   case PCO_OP_NCSEL:
++   case PCO_OP_FSIGN:
++   case PCO_OP_FCEIL:
++   case PCO_OP_MIN:
++   case PCO_OP_MAX:
++   case PCO_OP_IADD32:
++   case PCO_OP_IMUL32:
++   case PCO_OP_IMADD32:
++   case PCO_OP_LOGICAL:
++   case PCO_OP_SHIFT:
++   case PCO_OP_COPYSIGN:
+       return true;
+ 
+    default:
+@@ -301,9 +328,12 @@
+ }
+ 
+ /** Finds a later instruction that can run in phase 1 of instr's group. */
+-static pco_instr *find_pair(pco_instr *instr, struct list_head *instrs)
++static pco_instr *
++find_pair(pco_instr *instr, struct list_head *instrs, bool *swap)
+ {
+-   if (!can_pair_instr(instr, false))
++   bool phase0 = can_pair_instr(instr, false);
++   bool phase1 = can_pair_instr(instr, true);
++   if (!phase0 && !phase1)
+       return NULL;
+ 
+    unsigned count = 0;
+@@ -315,7 +345,10 @@
+       if (++count > PAIR_WINDOW)
+          return NULL;
+ 
+-      if (can_pair_instr(next, true) && !depends_on(next, instr, true)) {
++      bool keep = phase0 && can_pair_instr(next, true);
++      if ((keep || (phase1 && can_pair_instr(next, false))) &&
++          pco_instr_get_exec_cnd(next) == pco_instr_get_exec_cnd(instr) &&
++          !depends_on(next, instr, true)) {
+          bool blocked = false;
+          list_for_each_entry_from (pco_instr,
+                                    between,
+@@ -331,8 +364,10 @@
+             }
+          }
+ 
+-         if (!blocked)
++         if (!blocked) {
++            *swap = !keep;
+             return next;
++         }
+       }
+ 
+       if (!can_look_past(next))
+@@ -429,8 +464,14 @@
+          /* Mapping takes the instructions off the list. */
+          while (!list_is_empty(&instrs)) {
+             pco_instr *instr = list_first_entry(&instrs, pco_instr, link);
++            bool swap = false;
+             pco_instr *pair =
+-               PCO_DEBUG(NO_PAIRS) ? NULL : find_pair(instr, &instrs);
++               PCO_DEBUG(NO_PAIRS) ? NULL : find_pair(instr, &instrs, &swap);
++            if (swap) {
++               pco_instr *tmp = instr;
++               instr = pair;
++               pair = tmp;
++            }
+ 
+             igrp = pco_igrp_create(func);
+             pco_instr_to_igrp(&b, instr, pair, igrp, &offset_bytes);
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -1843,6 +1843,7 @@
+ 
+ /* PCO IR passes. */
+ bool pco_const_imms(pco_shader *shader);
++bool pco_imm_is_const_reg(uint32_t imm);
+ bool pco_bool(pco_shader *shader);
+ bool pco_cf(pco_shader *shader);
+ bool pco_dce(pco_shader *shader);
+--- a/src/imagination/pco/pco_map.py
++++ b/src/imagination/pco/pco_map.py
+@@ -2611,6 +2611,38 @@
+    ]
+ )
+ 
++group_map(O_BCSEL_S0,
++   hdr=(I_IGRP_HDR_MAIN, [
++      ('oporg', 'p0_p1_p2'),
++      ('olchk', OM_OLCHK),
++      ('w1p', False),
++      ('w0p', True),
++      ('cc', OM_EXEC_CND),
++      ('end', OM_END),
++      ('atom', OM_ATOM),
++      ('rpt', OM_RPT)
++   ]),
++   enc_ops=[
++      ('0', O_MBYP, ['ft0'], [SRC(0)]),
++      ('1', O_MBYP, ['ft1'], [SRC(2)]),
++      ('2_tst', O_TST, ['ftt', '_'], ['is1', '_'], [(OM_TST_OP_MAIN, 'zero'), (OM_TST_TYPE_MAIN, 'u32'), (OM_PHASE2END, True)]),
++      ('2_mov', O_MOVC, [DEST(0), '_'], ['ftt', 'ft1', SRC(1), '_', '_'])
++   ],
++   srcs=[
++      ('s[0]', ('0', SRC(0)), 's0'),
++      ('s[1]', ('2_mov', SRC(2)), 'is4'),
++      ('s[3]', ('1', SRC(0)), 's3'),
++   ],
++   iss=[
++      ('is[0]', 's1'),
++      ('is[1]', 'ft0'),
++      ('is[4]', 'fte'),
++   ],
++   dests=[
++      ('w[0]', ('2_mov', DEST(0)), 'w0'),
++   ]
++)
++
+ group_map(O_CSEL,
+    hdr=(I_IGRP_HDR_MAIN, [
+       ('oporg', 'p0_p1_p2'),
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -1198,7 +1198,7 @@
+                                  UNUSED const void *data)
+ {
+    const nir_def *def = nir_instr_def((nir_instr *)instr);
+-   if (def->bit_size != 32)
++   if (def->bit_size != 32 && def->bit_size != 1)
+       return true;
+ 
+    switch (instr->type) {
+@@ -1672,6 +1672,132 @@
+    return true;
+ }
+ 
++#define MAX_PREAMBLE_CONSTS 48
++#define MIN_NEW_PREAMBLE_CONSTS 4
++
++static bool use_wants_shared_const(nir_src *src)
++{
++   if (nir_src_is_if(src) ||
++       nir_src_use_instr(src)->type != nir_instr_type_alu)
++      return false;
++
++   switch (nir_instr_as_alu(nir_src_use_instr(src))->op) {
++   case nir_op_fadd:
++   case nir_op_fmul:
++   case nir_op_ffma:
++   case nir_op_ffma_weak:
++   case nir_op_fmin:
++   case nir_op_fmax:
++   case nir_op_flt:
++   case nir_op_fge:
++   case nir_op_feq:
++   case nir_op_fneu:
++   case nir_op_bcsel:
++   case nir_op_slt:
++   case nir_op_sge:
++   case nir_op_seq:
++   case nir_op_sne:
++   case nir_op_ieq:
++   case nir_op_ine:
++   case nir_op_ilt:
++   case nir_op_ige:
++   case nir_op_ult:
++   case nir_op_uge:
++      return true;
++
++   default:
++      return false;
++   }
++}
++
++static void consts_to_preamble(nir_shader *nir, pco_data *data)
++{
++   if (PCO_DEBUG(NO_PREAMBLE) || nir->info.stage != MESA_SHADER_FRAGMENT)
++      return;
++
++   nir_function_impl *impl = nir_shader_get_entrypoint(nir);
++   uint32_t vals[MAX_PREAMBLE_CONSTS];
++   unsigned num_uses[MAX_PREAMBLE_CONSTS];
++   unsigned count = 0;
++
++   for (unsigned pass = 0; pass < 2; ++pass) {
++      nir_foreach_block (block, impl) {
++         nir_foreach_instr_safe (instr, block) {
++            if (instr->type != nir_instr_type_load_const)
++               continue;
++
++            nir_load_const_instr *nconst = nir_instr_as_load_const(instr);
++            if (nconst->def.num_components != 1 || nconst->def.bit_size != 32 ||
++                pco_imm_is_const_reg(nconst->value[0].u32))
++               continue;
++
++            uint32_t val = nconst->value[0].u32;
++            unsigned idx = 0;
++            while (idx < count && vals[idx] != val)
++               ++idx;
++
++            if (pass == 0) {
++               unsigned wanted = 0;
++               nir_foreach_use_including_if (src, &nconst->def)
++                  wanted += use_wants_shared_const(src);
++
++               if (wanted && idx == count && count < ARRAY_SIZE(vals)) {
++                  vals[count] = val;
++                  num_uses[count++] = 0;
++               }
++
++               if (idx < count)
++                  num_uses[idx] += wanted;
++
++               continue;
++            }
++
++            if (idx == count)
++               continue;
++
++            nir_foreach_use_including_if_safe (src, &nconst->def) {
++               if (!use_wants_shared_const(src))
++                  continue;
++
++               nir_builder b =
++                  nir_builder_at(nir_before_instr(nir_src_use_instr(src)));
++               nir_src_rewrite(
++                  src,
++                  nir_load_preamble(&b,
++                                    1,
++                                    32,
++                                    .base = data->common.preamble.count + idx));
++            }
++         }
++      }
++
++      if (pass == 0 &&
++          (!count || (!data->common.preamble.count &&
++                      count < MIN_NEW_PREAMBLE_CONSTS)))
++         return;
++
++      for (unsigned u = 1; pass == 0 && u < count; ++u) {
++         for (unsigned v = u; v > 0 && num_uses[v] > num_uses[v - 1]; --v) {
++            SWAP(num_uses[v], num_uses[v - 1]);
++            SWAP(vals[v], vals[v - 1]);
++         }
++      }
++   }
++
++   nir_function_impl *preamble = nir_shader_get_preamble(nir);
++   nir_builder b = nir_builder_at(nir_after_impl(preamble));
++   for (unsigned u = 0; u < count; ++u) {
++      nir_store_preamble(&b,
++                         nir_imm_int(&b, vals[u]),
++                         .base = data->common.preamble.count + u);
++   }
++
++   data->common.preamble.count += count;
++   nir_progress(true, impl, nir_metadata_control_flow);
++   nir_progress(true, preamble, nir_metadata_control_flow);
++   NIR_PASS(_, nir, nir_opt_dce);
++}
++
+ /**
+  * \brief Runs post-processing passes on a NIR shader.
+  *
+@@ -1728,6 +1854,9 @@
+ 
+    NIR_PASS(_, nir, nir_trivialize_registers);
+ 
++   if (!internal)
++      consts_to_preamble(nir, data);
++
+    unsigned shared_consts = 0;
+    nir_shader_instructions_pass(nir,
+                                 count_shared_consts,
+--- a/src/imagination/pco/pco_nir_algebraic.py
++++ b/src/imagination/pco/pco_nir_algebraic.py
+@@ -13,28 +13,15 @@
+ 
+ def lowered_fround_even(src):
+    abs_src = ('fabs', src)
+-   ffloor_temp = ('ffloor', abs_src)
+-   ffract_temp = ('ffract', abs_src)
++   even = ('fmul', ('ffloor', ('!ffma', abs_src, 0.5, 0.25)), 2.0)
++   above_half = ('slt', 0.5, ('!fsub', abs_src, even))
+ 
+-   ceil_temp = ('fadd', ffloor_temp, 1.0)
+-   even_temp = ('fmul', ffloor_temp, 0.5)
+-
+-   even_ffract_temp = ('ffract', even_temp)
+-
+-   ishalf_temp = ('feq', ffract_temp, 0.5)
+-   ffract_temp = ('bcsel', ishalf_temp, even_ffract_temp, ffract_temp)
+-
+-   lesshalf_temp = ('flt', ffract_temp, 0.5)
+-   result_temp = ('bcsel', lesshalf_temp, ffloor_temp, ceil_temp)
+-
+-   res = ('fcopysign_pco', result_temp, src)
+-   return res
++   return ('fcopysign_pco', ('fadd', even, above_half), src)
+ 
+ lower_algebraic.append((('fround_even', a), lowered_fround_even(a)))
+ 
+-# Since fceil/ffloor preserve signed-zero, this ftrunc lowering does so too.
+ lower_ftrunc = [
+-    (('ftrunc', a) , ('bcsel', ('flt', a, 0.0), ('fceil', a), ('ffloor', a)))
++    (('ftrunc', a) , ('fcopysign_pco', ('ffloor', ('fabs', a)), a))
+ ]      
+ 
+ lower_algebraic.extend(lower_ftrunc)
+--- a/src/imagination/pco/pco_nir_tex.c
++++ b/src/imagination/pco/pco_nir_tex.c
+@@ -219,6 +219,17 @@
+    return num_comps - 1;
+ }
+ 
++static bool is_first_layer(nir_def *coords, bool coords_are_float)
++{
++   nir_scalar layer = nir_scalar_resolved(coords, coords->num_components - 1);
++
++   if (!nir_scalar_is_const(layer))
++      return false;
++
++   return coords_are_float ? nir_scalar_as_float(layer) <= 0.5
++                           : nir_scalar_as_int(layer) <= 0;
++}
++
+ static inline bool tex_src_is_float(nir_tex_instr *tex,
+                                     nir_tex_src_type src_type)
+ {
+@@ -623,6 +634,10 @@
+                   &float_array_index,
+                   &int_array_index);
+ 
++   bool first_layer = tex->is_array && tex->op != nir_texop_lod &&
++                      is_first_layer(tex_srcs[nir_tex_src_coord],
++                                     tex_src_is_float(tex, nir_tex_src_coord));
++
+    bool use_int_coords = !tex_src_is_float(tex, nir_tex_src_coord) &&
+                          hw_int_support;
+ 
+@@ -653,7 +668,7 @@
+       lod_set = true;
+    }
+ 
+-   if (tex->is_array && tex->op != nir_texop_lod) {
++   if (tex->is_array && tex->op != nir_texop_lod && !first_layer) {
+       if (hw_array_support) {
+          params.array_index = int_array_index;
+          UNREACHABLE("Hardware support for array indexing not implemented");
+--- a/src/imagination/pco/pco_ops.py
++++ b/src/imagination/pco/pco_ops.py
+@@ -504,6 +504,7 @@
+ O_SCMP = hw_op('scmp', OM_ALU + [OM_TST_OP_MAIN], 1, 2, [], [[RM_ABS, RM_NEG], [RM_ABS, RM_NEG]])
+ O_BCMP = hw_op('bcmp', OM_ALU + [OM_TST_OP_MAIN, OM_TST_TYPE_MAIN], 1, 2, [], [[RM_ABS, RM_NEG], [RM_ABS, RM_NEG]])
+ O_BCSEL = hw_op('bcsel', OM_ALU, 1, 3, [], [[], [RM_ABS, RM_NEG], [RM_ABS, RM_NEG]])
++O_BCSEL_S0 = hw_op('bcsel.s0', OM_ALU, 1, 3, [], [[], [], [RM_ABS, RM_NEG]])
+ O_CSEL = hw_op('csel', OM_ALU + [OM_TST_OP_MAIN, OM_TST_TYPE_MAIN], 1, 3, [], [[], [RM_ABS, RM_NEG], [RM_ABS, RM_NEG]])
+ O_NCSEL = hw_op('ncsel', OM_ALU, 1, 3, [], [[], [RM_ABS, RM_NEG], [RM_ABS, RM_NEG]])
+ O_PSEL = hw_op('psel', OM_ALU, 1, 3)
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -361,6 +361,10 @@
+                                       sizeof(*multi_uses),
+                                       BITSET_WORDS(func->next_ssa));
+ 
++      pco_foreach_ssa_bool_if_in_func (pif, func) {
++         BITSET_SET(multi_uses, pif->cond.val);
++      }
++
+       pco_foreach_instr_in_func_safe_rev (instr, func) {
+          pco_foreach_instr_src_ssa (psrc, instr) {
+             if (BITSET_TEST(multi_uses, psrc->val) || uses[psrc->val].instr) {
+@@ -637,6 +641,9 @@
+    case PCO_OP_NCSEL:
+       return BITFIELD_BIT(0) | BITFIELD_BIT(1) | BITFIELD_BIT(2);
+ 
++   case PCO_OP_BCSEL_S0:
++      return BITFIELD_BIT(0) | BITFIELD_BIT(2);
++
+    case PCO_OP_CSEL:
+    case PCO_OP_BCSEL:
+       return BITFIELD_BIT(1) | BITFIELD_BIT(2);
+@@ -650,6 +657,12 @@
+    }
+ }
+ 
++static inline bool is_shared_reg(pco_ref ref)
++{
++   return pco_ref_is_reg(ref) &&
++          pco_ref_get_reg_class(ref) == PCO_REG_CLASS_SHARED;
++}
++
+ /** Returns the shared register that a source is just a copy of. */
+ static const pco_ref *shared_copy_src(pco_instr **writes, pco_ref src)
+ {
+@@ -706,7 +719,7 @@
+          continue;
+       }
+ 
+-      pco_foreach_instr_in_func (instr, func) {
++      pco_foreach_instr_in_func_safe (instr, func) {
+          unsigned mask = shared_src_mask(instr);
+          if (!mask)
+             continue;
+@@ -715,7 +728,9 @@
+          if ((instr->op == PCO_OP_FADD || instr->op == PCO_OP_FMUL ||
+               instr->op == PCO_OP_FMAD) &&
+              !shared_copy_src(writes, instr->src[0]) &&
+-             shared_copy_src(writes, instr->src[1]) &&
++             !is_shared_reg(instr->src[0]) &&
++             (is_shared_reg(instr->src[1]) ||
++              shared_copy_src(writes, instr->src[1])) &&
+              !pco_ref_has_mods_set(instr->src[0]) &&
+              !pco_ref_has_mods_set(instr->src[1])) {
+             pco_ref tmp = instr->src[0];
+@@ -723,6 +738,29 @@
+             instr->src[1] = tmp;
+          }
+ 
++         if (instr->op == PCO_OP_BCSEL &&
++             (is_shared_reg(instr->src[0]) ||
++              shared_copy_src(writes, instr->src[0])) &&
++             !is_shared_reg(instr->src[1]) &&
++             !shared_copy_src(writes, instr->src[1]) &&
++             !pco_ref_has_mods_set(instr->src[1])) {
++            pco_builder b =
++               pco_builder_create(func, pco_cursor_before_instr(instr));
++            pco_instr *sel =
++               pco_bcsel_s0(&b,
++                            instr->dest[0],
++                            instr->src[0],
++                            instr->src[1],
++                            instr->src[2],
++                            .exec_cnd = pco_instr_get_exec_cnd(instr));
++            if (pco_ref_is_ssa(sel->dest[0]))
++               writes[sel->dest[0].val] = sel;
++            pco_instr_delete(instr);
++            instr = sel;
++            mask = shared_src_mask(instr);
++            progress = true;
++         }
++
+          u_foreach_bit (s, mask) {
+             pco_ref *psrc = &instr->src[s];
+             const pco_ref *from = shared_copy_src(writes, *psrc);
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -2662,19 +2662,25 @@
+    case nir_intrinsic_load_preamble:
+       instr = pco_mov(&tctx->b,
+                       dest,
+-                      pco_ref_hwreg_vec(nir_intrinsic_base(intr) +
+-                                   tctx->shader->data.common.preamble.start,
+-                                        PCO_REG_CLASS_SHARED,
+-                                        pco_ref_get_chans(dest)),
++                      pco_ref_bits(
++                         pco_ref_hwreg_vec(
++                            nir_intrinsic_base(intr) +
++                               tctx->shader->data.common.preamble.start,
++                            PCO_REG_CLASS_SHARED,
++                            pco_ref_get_chans(dest)),
++                         pco_ref_get_bits(dest)),
+                       .rpt = pco_ref_get_chans(dest));
+       break;
+ 
+    case nir_intrinsic_store_preamble:
+       instr = pco_mov(&tctx->b,
+-                      pco_ref_hwreg_vec(nir_intrinsic_base(intr) +
+-                                   tctx->shader->data.common.preamble.start,
+-                                        PCO_REG_CLASS_SHARED,
+-                                        pco_ref_get_chans(src[0])),
++                      pco_ref_bits(
++                         pco_ref_hwreg_vec(
++                            nir_intrinsic_base(intr) +
++                               tctx->shader->data.common.preamble.start,
++                            PCO_REG_CLASS_SHARED,
++                            pco_ref_get_chans(src[0])),
++                         pco_ref_get_bits(src[0])),
+                       src[0],
+                       .rpt = pco_ref_get_chans(src[0]));
+       break;
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -2680,6 +2680,11 @@
+       data->common.shareds += count;
+    }
+ 
++   if (data->common.preamble.count > 0) {
++      data->common.preamble.start = data->common.shareds;
++      data->common.shareds += data->common.preamble.count;
++   }
++
+    /* Allocate shareds for the hoisted UBO ranges. */
+    for (unsigned desc_set = 0; desc_set < ARRAY_SIZE(data->common.desc_sets);
+         ++desc_set) {
+@@ -2698,11 +2703,6 @@
+       }
+    }
+ 
+-   if (data->common.preamble.count > 0) {
+-      data->common.preamble.start = data->common.shareds;
+-      data->common.shareds += data->common.preamble.count;
+-   }
+-
+    if (data->common.uses.point_sampler) {
+       data->common.shareds = ALIGN_POT(data->common.shareds, 4);
+       data->common.point_sampler = (pco_range){

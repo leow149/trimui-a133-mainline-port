@@ -21,9 +21,9 @@ Not submitted upstream yet. A ROCKNIX image for the device is built from the sam
 | Video decoding | ✅ H.264 and 8-bit H.265 (bit-exact, up to 4K), MPEG-2; behind the IOMMU, zero-copy to the display. The video engine can't decode 10-bit H.265 |
 | Input | ✅ Buttons and both sticks (two UART microcontrollers) as one gamepad, power and volume keys, slider switch |
 | Wi-Fi | ✅ XR829, 2.4 GHz, HT40 + short GI, WPA2 and WPA3. TCP over WPA3: 79-85 Mbit/s receive, 64-70 Mbit/s send (ROCKNIX, 40 MHz AP). Fast WPA3 needs a small firmware patch, see [Building](#building) and docs/wifi-throughput.md. Stable MAC address. Station, access point (hotspot, `rootfs/root/ap-up.sh`) and station + AP at the same time |
-| Bluetooth | ✅ XR829 (H4 on UART1): firmware loaded at boot by a userspace uploader, classic and LE scanning work; stable BD address. Works alongside Wi-Fi at normal scan duty cycles (see docs/wifi-bt-coexistence.md) |
+| Bluetooth | ✅ XR829 (H4 on UART1): kernel driver `btxradio`, classic and LE scanning work; stable BD address, set by U-Boot. Works alongside Wi-Fi at normal scan duty cycles (see docs/wifi-bt-coexistence.md) |
 | Audio | ✅ Stereo speakers and headphones, jack detection mutes the speakers |
-| Power | ✅ Battery level and charging (AXP717): 2.5 A input limit, 1.92 A charge current, battery current reading. No USB-PD or Type-C negotiation: the board has no PD chip and the PMIC's CC pins aren't connected (docs/axp717-typec-bc-re.md). CPU frequency scaling up to 1.8 GHz (A133P), thermal throttling (CPU trips at 90, 97 and 103 °C, critical at 110 °C), see docs/cpu-power-sd.md, suspend (s2idle) |
+| Power | ✅ Battery level and charging (AXP717): 2.5 A input limit, 1.92 A charge current, battery current reading. No USB-PD or Type-C negotiation: the board has no PD chip and the PMIC's CC pins aren't connected (docs/axp717-typec-bc-re.md). CPU frequency scaling up to 1.8 GHz (A133P), thermal throttling (CPU trips at 90, 97 and 103 °C, critical at 110 °C), see docs/cpu-power-sd.md, deep sleep (scp/README.md) and s2idle |
 | USB | ✅ Data port: OTG by ID pin. Device mode with DMA (NCM network: ~310 Mbit/s to the host, ~155 from it, survives suspend); host mode with 5 V VBUS from the AXP717 (bus-powered hubs, sticks ~33 MB/s, Ethernet adapters), switched by the ID pin; no back-feed into a USB-C charger (docs/usb-otg.md). Second port: host only |
 | Other | ✅ SD card (UHS-I SDR104: 63 MB/s read, 45 MB/s write), eMMC, RTC, RGB LEDs (23), UART console, reboot, hardware watchdog |
 | Not working yet | ❌ video encoding. GPU frequency scaling isn't implemented (the GPU runs at a fixed 696 MHz). VP9 hardware decode is not possible: the A133 has no Hantro G2 (see docs/vp9-bringup.md); VP9 decodes in software. |
@@ -36,10 +36,12 @@ Suspend (s2idle) re-tested 2026-11-07 with the GPU, video engine and WiFi active
 
 ```
 patches/
-  linux/         Kernel series (117 patches) and defconfig
-  u-boot/        Board support, DRAM arbiter priorities, Wi-Fi MAC alias, PMIC recovery (4 patches)
-  tf-a/          Watchdog fix for system reset (1 patch)
-  mesa/          PowerVR Vulkan driver fixes (25 patches) and build_mesa.sh
+  linux/         Kernel series (146 patches) and defconfig
+  u-boot/        Board support, DRAM arbiter priorities, PMIC recovery, memory and idle states from TF-A, Bluetooth address (7 patches)
+  tf-a/          Watchdog fix for system reset, restart through the PMIC, CPU idle, deep sleep (4 patches)
+scp/             Firmware of the AR100 coprocessor for deep sleep
+  mesa/          PowerVR Vulkan and Zink fixes (48 patches) and build_mesa.sh
+  sdl2/          Rotation in the driver instead of the compositor (1 patch)
 rootfs/          Files installed on the device
   etc/inittab           busybox init: mounts, watchdog, the scripts below, serial shell
   etc/usb-net.sh        USB network gadget (10.55.0.2) and SSH server at boot
@@ -53,7 +55,8 @@ tools/           Development tools (see below), tools/gpu/ for GPU and display t
 tests/video/     Decoder test: ve_test.sh compares hardware and software decoding
 tests/gpu-matrix/ GPU/display test matrix: RetroArch cores, Wayland/X11 clients, frame rates, underflows
 docs/            gpu-video.md, gpu-perf-vs-stock.md (fragment throughput), gpu-v1-transfer.md (transfer
-                 path on the v1 parameter format), USB OTG, Wi-Fi, Bluetooth, charging and VP9 notes;
+                 path on the v1 parameter format), USB OTG, Wi-Fi, Bluetooth, charging and VP9 notes,
+                 stock-comparison.md and stock-sleep.md (measured against the stock firmware);
                  history/ for older write-ups
 vendor-notes/    Register dumps and notes from the stock firmware, for comparison
 ```
@@ -68,7 +71,7 @@ Cross compiler: `aarch64-linux-gnu-`.
 ```sh
 git clone https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
 cd linux
-git checkout v7.3.4
+git checkout v7.4
 git am /path/to/repo/patches/linux/*.patch
 cp /path/to/repo/patches/linux/trimui-a133-smartpro_defconfig arch/arm64/configs/
 ```
@@ -83,6 +86,9 @@ The config builds the GPU and Wi-Fi firmware into the kernel, from `firmware/` i
   `tools/wifi/patch-xr829-mfp-ba.py firmware/xr829/fw_xr829.bin` adds block ack for WPA3 links;
   without it, WPA3 works but is slow. It only accepts firmware version 52.73.
 
+The Bluetooth driver `btxradio` is a module. It loads `/lib/firmware/xr829/fw_xr829_bt.bin` from the root file
+system, also from the stock firmware.
+
 ```sh
 make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- trimui-a133-smartpro_defconfig
 make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- Image allwinner/sun50i-a133-trimui-smartpro.dtb
@@ -94,15 +100,16 @@ The GE8300 isn't on the `powervr` driver's list of supported cores yet: boot wit
 ### Trusted Firmware and U-Boot
 
 ```sh
-git clone https://github.com/ARM-software/arm-trusted-firmware.git
+git clone --recurse-submodules https://github.com/ARM-software/arm-trusted-firmware.git
 cd arm-trusted-firmware
-git checkout 6a164dd
+git checkout --recurse-submodules v2.16.0
 git am /path/to/repo/patches/tf-a/*.patch
-make CROSS_COMPILE=aarch64-linux-gnu- PLAT=sun50i_a133 bl31
+# Deep sleep needs scp/stage2/sunxi_ar100_fw.h, built by scp/stage2/build.sh
+make CROSS_COMPILE=aarch64-linux-gnu- PLAT=sun50i_a133 SUNXI_AR100_FW_DIR=/path/to/repo/scp/stage2 bl31
 
 git clone https://source.denx.de/u-boot/u-boot.git
 cd u-boot
-git checkout 6073c36b2c8d39afe3ecc789b281667a3ddebc70
+git checkout v2026.10
 git am /path/to/repo/patches/u-boot/*.patch
 make trimui-smartpro_defconfig
 make CROSS_COMPILE=aarch64-linux-gnu- \
@@ -118,7 +125,7 @@ The PowerVR driver is cross-built for Alpine Linux (musl) in an `alpine:edge` co
 ```sh
 mkdir mesa-build && cd mesa-build
 git clone https://gitlab.freedesktop.org/mesa/mesa.git
-git -C mesa checkout 01bab9302a6bf0a082c7ba8c49d74427cf10b0cf
+git -C mesa checkout mesa-26.3.3
 git -C mesa am /path/to/repo/patches/mesa/*.patch
 cp /path/to/repo/patches/mesa/build_mesa.sh .
 docker run --rm -v "$PWD":/work -w /work alpine:edge sh build_mesa.sh
@@ -172,7 +179,7 @@ conformant Vulkan implementation yet.
 | `tools/push_kernel.sh` | Installs kernel/DTB on the device's SD card over the USB network (UART as fallback) |
 | `tools/uboot_test_boot.py` | Boots a test kernel/DTB once from U-Boot over the UART; the next reboot uses the default again |
 | `tools/uart_session.py`, `uart_push.py` | Holds the UART console open behind a FIFO; md5-verified transfers over it |
-| `tools/sync_patches.sh` | Exports `patches/` from the source trees, here and into the ROCKNIX fork; `--check` reports differences |
+| `tools/sync_patches.sh` | Exports the Linux, U-Boot and TF-A series from the source trees, here and into the ROCKNIX fork; `--check` reports differences |
 | `tools/wifi/` | Patch for the XR829 firmware: block ack with management frame protection (script and source) |
 | `tools/reboot_loop.sh` | Reboot reliability test |
 | `tools/padview/` | Framebuffer gamepad viewer |
