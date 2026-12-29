@@ -1,0 +1,42 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 13:12:50 +0100
+Subject: [PATCH] Bluetooth: hci_sync: Wait for the LE connection update to
+ complete
+
+hci_le_conn_update_sync() only waits for the command status. If the
+peripheral requests other parameters while that update is still pending,
+the host accepts the request, but the controller rejects the second LE
+Connection Update command with Command Disallowed. The parameters the
+peripheral asked for are lost and the connection keeps the slower ones.
+
+This happens when user space loads the preferred connection parameters of
+an already connected gamepad and the gamepad then asks for a 7.5 ms
+interval.
+
+Wait for the LE Connection Update Complete event, as le_conn_update_sync()
+does, so that the command queue serializes the updates.
+---
+ net/bluetooth/hci_sync.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
+index 23e151cbd985..87f1bf539c8e 100644
+--- a/net/bluetooth/hci_sync.c
++++ b/net/bluetooth/hci_sync.c
+@@ -7952,8 +7952,13 @@ int hci_le_conn_update_sync(struct hci_dev *hdev, struct hci_conn *conn,
+ 	cp.min_ce_len		= cpu_to_le16(0x0000);
+ 	cp.max_ce_len		= cpu_to_le16(0x0000);
+ 
+-	return __hci_cmd_sync_status(hdev, HCI_OP_LE_CONN_UPDATE,
+-				     sizeof(cp), &cp, HCI_CMD_TIMEOUT);
++	/* Wait for the update to finish: until then the controller rejects any
++	 * further update for this connection with Command Disallowed.
++	 */
++	return __hci_cmd_sync_status_sk(hdev, HCI_OP_LE_CONN_UPDATE,
++					sizeof(cp), &cp,
++					HCI_EV_LE_CONN_UPDATE_COMPLETE,
++					HCI_LE_CONN_TIMEOUT, NULL);
+ }
+ 
+ static int hci_le_conn_rate_request_sync(struct hci_dev *hdev, void *data)
