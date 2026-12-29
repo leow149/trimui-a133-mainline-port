@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 05:13:49 +0100
+Subject: [PATCH] arm64: dts: allwinner: a133: trimui-smartpro: Correct the CPU
+ OPP latency
+
+The latency in the A100 OPP table only covers the clock. On this board, the
+CPU regulator is on an I2C bus, and a frequency change takes about 0.5 ms,
+or 0.65 ms with some margin.
+
+The schedutil governor derives its rate limit from this value. With the old
+one it could change the frequency about 900 times per second.
+---
+ .../allwinner/sun50i-a133-trimui-smartpro.dts | 38 +++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+index 58e9d576473d..dab18c263a81 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+@@ -232,6 +232,44 @@ &cpu0 {
+ 	cpu-supply = <&reg_vdd_cpu>;
+ };
+ 
++/*
++ * Changing the voltage takes most of the time: the CPU regulator is on an I2C
++ * bus.
++ */
++&cpu_opp_table {
++	opp-408000000 {
++		clock-latency-ns = <650000>;
++	};
++
++	opp-600000000 {
++		clock-latency-ns = <650000>;
++	};
++
++	opp-816000000 {
++		clock-latency-ns = <650000>;
++	};
++
++	opp-1008000000 {
++		clock-latency-ns = <650000>;
++	};
++
++	opp-1200000000 {
++		clock-latency-ns = <650000>;
++	};
++
++	opp-1416000000 {
++		clock-latency-ns = <650000>;
++	};
++
++	opp-1608000000 {
++		clock-latency-ns = <650000>;
++	};
++
++	opp-1800000000 {
++		clock-latency-ns = <650000>;
++	};
++};
++
+ &de {
+ 	status = "okay";
+ };
