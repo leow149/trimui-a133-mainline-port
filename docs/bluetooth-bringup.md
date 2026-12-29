@@ -1,6 +1,10 @@
 # Bluetooth (XR829) bring-up — status
 
-Status: **WORKING 2026-11-07 via userspace uploader `tools/bt/xr829_bt_up` (hci0 up, scans see devices).** Kernel driver still open.
+Update 2026-12-29: the kernel driver `btxradio` (patches/linux) replaces the userspace uploader, which has been removed; see the
+history of this repository for `tools/bt`. The first-run quirk below did not occur with the driver. The rest of this file is
+the history of the bring-up.
+
+Status 2026-11-07: **WORKING 2026-11-07 via userspace uploader `tools/bt/xr829_bt_up` (hci0 up, scans see devices).** Kernel driver still open.
 This is roadmap item **1.1**.
 
 ## What's done

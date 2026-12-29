@@ -21,7 +21,7 @@ Not submitted upstream yet. A ROCKNIX image for the device is built from the sam
 | Video decoding | ✅ H.264 and 8-bit H.265 (bit-exact, up to 4K), MPEG-2; behind the IOMMU, zero-copy to the display. The video engine can't decode 10-bit H.265 |
 | Input | ✅ Buttons and both sticks (two UART microcontrollers) as one gamepad, power and volume keys, slider switch |
 | Wi-Fi | ✅ XR829, 2.4 GHz, HT40 + short GI, WPA2 and WPA3. TCP over WPA3: 79-85 Mbit/s receive, 64-70 Mbit/s send (ROCKNIX, 40 MHz AP). Fast WPA3 needs a small firmware patch, see [Building](#building) and docs/wifi-throughput.md. Stable MAC address. Station, access point (hotspot, `rootfs/root/ap-up.sh`) and station + AP at the same time |
-| Bluetooth | ✅ XR829 (H4 on UART1): firmware loaded at boot by a userspace uploader, classic and LE scanning work; stable BD address. Works alongside Wi-Fi at normal scan duty cycles (see docs/wifi-bt-coexistence.md) |
+| Bluetooth | ✅ XR829 (H4 on UART1): kernel driver `btxradio`, classic and LE scanning work; stable BD address, set by U-Boot. Works alongside Wi-Fi at normal scan duty cycles (see docs/wifi-bt-coexistence.md) |
 | Audio | ✅ Stereo speakers and headphones, jack detection mutes the speakers |
 | Power | ✅ Battery level and charging (AXP717): 2.5 A input limit, 1.92 A charge current, battery current reading. No USB-PD or Type-C negotiation: the board has no PD chip and the PMIC's CC pins aren't connected (docs/axp717-typec-bc-re.md). CPU frequency scaling up to 1.8 GHz (A133P), thermal throttling (CPU trips at 90, 97 and 103 °C, critical at 110 °C), see docs/cpu-power-sd.md, suspend (s2idle) |
 | USB | ✅ Data port: OTG by ID pin. Device mode with DMA (NCM network: ~310 Mbit/s to the host, ~155 from it, survives suspend); host mode with 5 V VBUS from the AXP717 (bus-powered hubs, sticks ~33 MB/s, Ethernet adapters), switched by the ID pin; no back-feed into a USB-C charger (docs/usb-otg.md). Second port: host only |
@@ -36,8 +36,8 @@ Suspend (s2idle) re-tested 2026-11-07 with the GPU, video engine and WiFi active
 
 ```
 patches/
-  linux/         Kernel series (118 patches) and defconfig
-  u-boot/        Board support, DRAM arbiter priorities, PMIC recovery, memory and idle states from TF-A (6 patches)
+  linux/         Kernel series (146 patches) and defconfig
+  u-boot/        Board support, DRAM arbiter priorities, PMIC recovery, memory and idle states from TF-A, Bluetooth address (7 patches)
   tf-a/          Watchdog fix for system reset, restart through the PMIC, CPU idle (3 patches)
   mesa/          PowerVR Vulkan driver fixes (25 patches) and build_mesa.sh
 rootfs/          Files installed on the device

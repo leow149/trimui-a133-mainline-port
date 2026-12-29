@@ -1,0 +1,863 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 14:55:31 +0100
+Subject: [PATCH] Bluetooth: btxradio: Add driver for the XRadio XR829
+
+The Bluetooth function of the XR829 starts in a boot ROM, which receives the
+firmware over the UART with a simple packet protocol. The firmware then
+speaks plain H4.
+
+The controller is powered off while the interface is down, so the firmware is
+loaded again each time it is brought up. It has no address of its own and
+depends on the local-bd-address property.
+
+By default an LE scan takes priority over the WLAN function, which shares the
+radio, and leaves little air time for it. This includes the passive scan that
+runs all the time while a paired device is away. Use the vendor command that
+runs the scan at the priority of WLAN data.
+
+Low power mode is not supported: the wakeup line is kept asserted while the
+interface is up.
+
+The controller cannot wake up the system, so power it off during system
+suspend and probe it again on resume.
+---
+ MAINTAINERS                  |   7 +
+ drivers/bluetooth/Kconfig    |  11 +
+ drivers/bluetooth/Makefile   |   1 +
+ drivers/bluetooth/btxradio.c | 774 +++++++++++++++++++++++++++++++++++
+ 4 files changed, 793 insertions(+)
+ create mode 100644 drivers/bluetooth/btxradio.c
+
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 610727e43b16..a6372e9d9080 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -30903,6 +30903,13 @@ S:	Supported
+ W:	http://www.marvell.com
+ F:	drivers/i2c/busses/i2c-xlp9xx.c
+ 
++XRADIO XR829 BLUETOOTH DRIVER
++M:	Leonard Widler <leow149@lucidmail.xyz>
++L:	linux-bluetooth@vger.kernel.org
++S:	Odd Fixes
++F:	Documentation/devicetree/bindings/net/bluetooth/xradio,xr829-bt.yaml
++F:	drivers/bluetooth/btxradio.c
++
+ XRADIO XR819/XR829 WIRELESS DRIVER
+ M:	leow149 <leow149@lucidmail.xyz>
+ L:	linux-wireless@vger.kernel.org
+diff --git a/drivers/bluetooth/Kconfig b/drivers/bluetooth/Kconfig
+index 0dca5e43edc5..f714fc71f9a1 100644
+--- a/drivers/bluetooth/Kconfig
++++ b/drivers/bluetooth/Kconfig
+@@ -474,6 +474,17 @@ config BT_NXPUART
+ 	  Say Y here to compile support for NXP Bluetooth UART device into
+ 	  the kernel, or say M here to compile as a module (btnxpuart).
+ 
++config BT_XRADIO
++	tristate "XRadio HCI UART driver"
++	depends on SERIAL_DEV_BUS
++	select FW_LOADER
++	help
++	  Bluetooth HCI UART driver for the XRadio XR829, a WLAN and Bluetooth
++	  chip found on boards with Allwinner SoCs.
++
++	  Say Y here to compile support for XRadio Bluetooth UART devices into
++	  the kernel, or say M here to compile it as a module (btxradio).
++
+ config BT_INTEL_PCIE
+ 	tristate "Intel HCI PCIe driver"
+ 	depends on PCI && ACPI
+diff --git a/drivers/bluetooth/Makefile b/drivers/bluetooth/Makefile
+index d5eb2568af2e..80ba1efce007 100644
+--- a/drivers/bluetooth/Makefile
++++ b/drivers/bluetooth/Makefile
+@@ -28,6 +28,7 @@ obj-$(CONFIG_BT_MTK)		+= btmtk.o
+ 
+ obj-$(CONFIG_BT_VIRTIO)		+= virtio_bt.o
+ obj-$(CONFIG_BT_NXPUART)	+= btnxpuart.o
++obj-$(CONFIG_BT_XRADIO)		+= btxradio.o
+ 
+ obj-$(CONFIG_BT_HCIUART_NOKIA)	+= hci_nokia.o
+ 
+diff --git a/drivers/bluetooth/btxradio.c b/drivers/bluetooth/btxradio.c
+new file mode 100644
+index 000000000000..02dd2535530a
+--- /dev/null
++++ b/drivers/bluetooth/btxradio.c
+@@ -0,0 +1,774 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Bluetooth support for XRadio serial devices
++ *
++ * Copyright (C) 2026 Leonard Widler <leow149@lucidmail.xyz>
++ */
++
++#include <linux/clk.h>
++#include <linux/completion.h>
++#include <linux/delay.h>
++#include <linux/firmware.h>
++#include <linux/gpio/consumer.h>
++#include <linux/jiffies.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/pm.h>
++#include <linux/regulator/consumer.h>
++#include <linux/serdev.h>
++#include <linux/skbuff.h>
++#include <linux/slab.h>
++#include <linux/spinlock.h>
++#include <linux/unaligned.h>
++#include <linux/workqueue.h>
++
++#include <net/bluetooth/bluetooth.h>
++#include <net/bluetooth/hci_core.h>
++#include <net/bluetooth/hci_h4.h>
++
++#define XR829_FIRMWARE			"xr829/fw_xr829_bt.bin"
++
++#define XRADIO_INIT_SPEED		115200
++#define XRADIO_OPER_SPEED		1500000
++
++#define XRADIO_DOWNLOAD_TRIES		5
++
++/* Boot ROM protocol */
++#define XRADIO_ROM_MAGIC		"BROM"
++#define XRADIO_ROM_SYNC			0x55
++#define XRADIO_ROM_SYNC_TRIES		50
++#define XRADIO_ROM_CHUNK_SIZE		1024
++
++#define XRADIO_ROM_FLAG_ERROR		BIT(0)
++#define XRADIO_ROM_FLAG_RESPONSE	BIT(1)
++#define XRADIO_ROM_FLAG_CSUM		BIT(2)
++
++#define XRADIO_ROM_CMD_WRITE		0x09
++#define XRADIO_ROM_CMD_SET_UART		0x10
++#define XRADIO_ROM_CMD_SET_PC		0x13
++
++#define XRADIO_ROM_UART_MODE		0x03000000
++
++/* Vendor specific HCI commands */
++#define XRADIO_HCI_SET_BDADDR		0xfc0a
++#define XRADIO_HCI_SET_BAUDRATE		0xfc18
++#define XRADIO_HCI_SET_SCAN_COEX	0xfc24
++
++#define XRADIO_WRITE_TIMEOUT		msecs_to_jiffies(1000)
++#define XRADIO_ACK_TIMEOUT		msecs_to_jiffies(1000)
++
++struct xradio_rom_hdr {
++	u8	magic[4];
++	u8	flags;
++	u8	reserved;
++	__be16	csum;
++	__be32	len;
++} __packed;
++
++struct xradio_set_bdaddr {
++	u8		prefix[3];
++	bdaddr_t	bdaddr;
++} __packed;
++
++static const char * const btxradio_supplies[] = { "vbat", "vddio" };
++
++struct btxradio_dev {
++	struct hci_dev *hdev;
++	struct serdev_device *serdev;
++
++	struct regulator_bulk_data supplies[ARRAY_SIZE(btxradio_supplies)];
++	struct clk *clk;
++	struct gpio_desc *reset;
++	struct gpio_desc *device_wakeup;
++	/* Protects powered */
++	struct mutex power_lock;
++	bool powered;
++	bool suspended;
++
++	struct work_struct tx_work;
++	struct sk_buff_head txq;
++	struct sk_buff *rx_skb;
++
++	/* Protects the fields below against the receive callback */
++	spinlock_t rx_lock;
++	bool hci_mode;
++	u8 rom_buf[sizeof(struct xradio_rom_hdr)];
++	size_t rom_len;
++	size_t rom_want;
++	struct completion rom_done;
++};
++
++static void btxradio_set_hci_mode(struct btxradio_dev *bdev, bool enable)
++{
++	spin_lock_bh(&bdev->rx_lock);
++	bdev->hci_mode = enable;
++	bdev->rom_len = 0;
++	bdev->rom_want = 0;
++	spin_unlock_bh(&bdev->rx_lock);
++}
++
++/* Collect the next @len bytes; everything received beyond them is dropped. */
++static void btxradio_rom_expect(struct btxradio_dev *bdev, size_t len)
++{
++	spin_lock_bh(&bdev->rx_lock);
++	reinit_completion(&bdev->rom_done);
++	bdev->rom_len = 0;
++	bdev->rom_want = len;
++	spin_unlock_bh(&bdev->rx_lock);
++}
++
++static int btxradio_write(struct btxradio_dev *bdev, const void *data,
++			  size_t len)
++{
++	ssize_t ret;
++
++	ret = serdev_device_write(bdev->serdev, data, len,
++				  XRADIO_WRITE_TIMEOUT);
++	if (ret < 0)
++		return ret;
++
++	return ret == len ? 0 : -ETIMEDOUT;
++}
++
++static int btxradio_set_baudrate(struct btxradio_dev *bdev, unsigned int speed)
++{
++	if (serdev_device_set_baudrate(bdev->serdev, speed) != speed) {
++		bt_dev_err(bdev->hdev, "Unsupported baud rate %u", speed);
++		return -EINVAL;
++	}
++
++	return 0;
++}
++
++static u32 btxradio_sum(const u8 *data, size_t len)
++{
++	u32 sum = 0;
++
++	for (; len > 1; data += 2, len -= 2)
++		sum += get_unaligned_le16(data);
++	if (len)
++		sum += *data;
++
++	return sum;
++}
++
++static int btxradio_rom_wait_ack(struct btxradio_dev *bdev)
++{
++	const struct xradio_rom_hdr *ack = (const void *)bdev->rom_buf;
++
++	if (!wait_for_completion_timeout(&bdev->rom_done, XRADIO_ACK_TIMEOUT))
++		return -ETIMEDOUT;
++
++	if (memcmp(ack->magic, XRADIO_ROM_MAGIC, sizeof(ack->magic)) ||
++	    !(ack->flags & XRADIO_ROM_FLAG_RESPONSE))
++		return -EPROTO;
++
++	return ack->flags & XRADIO_ROM_FLAG_ERROR ? -EIO : 0;
++}
++
++/*
++ * Send a command to the boot ROM. The arguments are big endian, but the
++ * checksum covers the packet with all fields in little endian byte order.
++ *
++ * With @data, @arg is the load address. The data itself follows after the
++ * command has been acknowledged and is acknowledged separately.
++ */
++static int btxradio_rom_cmd(struct btxradio_dev *bdev, u8 cmd, u32 arg,
++			    const u8 *data, size_t len)
++{
++	struct {
++		struct xradio_rom_hdr hdr;
++		u8 payload[11];
++	} __packed pkt = {
++		.hdr.magic = { 'B', 'R', 'O', 'M' },
++		.hdr.flags = XRADIO_ROM_FLAG_CSUM,
++	};
++	u8 le[sizeof(pkt.payload)];
++	size_t plen = 5;
++	u32 sum;
++	int err;
++
++	pkt.payload[0] = cmd;
++	le[0] = cmd;
++	put_unaligned_be32(arg, &pkt.payload[1]);
++	put_unaligned_le32(arg, &le[1]);
++
++	if (data) {
++		u16 csum = ~btxradio_sum(data, len);
++
++		put_unaligned_be32(len, &pkt.payload[5]);
++		put_unaligned_le32(len, &le[5]);
++		put_unaligned_be16(csum, &pkt.payload[9]);
++		put_unaligned_le16(csum, &le[9]);
++		plen = 11;
++	}
++
++	/* The checksum and the high half of the length are still zero here */
++	sum = btxradio_sum((const u8 *)&pkt.hdr, sizeof(pkt.hdr));
++	sum += plen + btxradio_sum(le, plen);
++	pkt.hdr.csum = cpu_to_be16((u16)~sum);
++	pkt.hdr.len = cpu_to_be32(plen);
++
++	btxradio_rom_expect(bdev, sizeof(struct xradio_rom_hdr));
++	err = btxradio_write(bdev, &pkt, sizeof(pkt.hdr) + plen);
++	if (err)
++		return err;
++
++	err = btxradio_rom_wait_ack(bdev);
++	if (err || !data)
++		return err;
++
++	btxradio_rom_expect(bdev, sizeof(struct xradio_rom_hdr));
++	err = btxradio_write(bdev, data, len);
++	if (err)
++		return err;
++
++	return btxradio_rom_wait_ack(bdev);
++}
++
++/* The boot ROM detects the baud rate and answers "OK" */
++static int btxradio_rom_sync(struct btxradio_dev *bdev)
++{
++	static const u8 sync = XRADIO_ROM_SYNC;
++	int i, err;
++
++	for (i = 0; i < XRADIO_ROM_SYNC_TRIES; i++) {
++		btxradio_rom_expect(bdev, 2);
++		err = btxradio_write(bdev, &sync, sizeof(sync));
++		if (err)
++			return err;
++
++		if (wait_for_completion_timeout(&bdev->rom_done,
++						msecs_to_jiffies(20)) &&
++		    !memcmp(bdev->rom_buf, "OK", 2))
++			return 0;
++	}
++
++	return -ETIMEDOUT;
++}
++
++static void btxradio_reset(struct btxradio_dev *bdev)
++{
++	gpiod_set_value_cansleep(bdev->reset, 1);
++	msleep(20);
++	gpiod_set_value_cansleep(bdev->reset, 0);
++}
++
++static int btxradio_download(struct btxradio_dev *bdev,
++			     const struct firmware *fw)
++{
++	size_t off, len;
++	int err;
++
++	btxradio_reset(bdev);
++
++	err = btxradio_set_baudrate(bdev, XRADIO_INIT_SPEED);
++	if (err)
++		return err;
++
++	err = btxradio_rom_sync(bdev);
++	if (err)
++		return err;
++
++	err = btxradio_rom_cmd(bdev, XRADIO_ROM_CMD_SET_UART,
++			       XRADIO_ROM_UART_MODE | XRADIO_OPER_SPEED,
++			       NULL, 0);
++	if (err)
++		return err;
++
++	usleep_range(5000, 6000);
++	err = btxradio_set_baudrate(bdev, XRADIO_OPER_SPEED);
++	if (err)
++		return err;
++
++	err = btxradio_rom_sync(bdev);
++	if (err)
++		return err;
++
++	for (off = 0; off < fw->size; off += len) {
++		len = min_t(size_t, fw->size - off, XRADIO_ROM_CHUNK_SIZE);
++		err = btxradio_rom_cmd(bdev, XRADIO_ROM_CMD_WRITE, off,
++				       fw->data + off, len);
++		if (err)
++			return err;
++	}
++
++	return btxradio_rom_cmd(bdev, XRADIO_ROM_CMD_SET_PC, 0, NULL, 0);
++}
++
++static int btxradio_load_firmware(struct btxradio_dev *bdev)
++{
++	struct hci_dev *hdev = bdev->hdev;
++	const struct firmware *fw;
++	int i, err;
++
++	err = request_firmware(&fw, XR829_FIRMWARE, &hdev->dev);
++	if (err) {
++		bt_dev_err(hdev, "Failed to load firmware %s (%d)",
++			   XR829_FIRMWARE, err);
++		return err;
++	}
++
++	/*
++	 * The boot ROM may miss the synchronization while the WLAN firmware is
++	 * loaded at the same time, so try again after another reset.
++	 */
++	for (i = 0; i < XRADIO_DOWNLOAD_TRIES; i++) {
++		err = btxradio_download(bdev, fw);
++		if (!err)
++			break;
++		bt_dev_dbg(hdev, "Firmware download failed (%d)", err);
++	}
++	if (err)
++		bt_dev_err(hdev, "Failed to download the firmware (%d)", err);
++
++	release_firmware(fw);
++	return err;
++}
++
++static int btxradio_setup(struct hci_dev *hdev)
++{
++	struct btxradio_dev *bdev = hci_get_drvdata(hdev);
++	__le32 speed = cpu_to_le32(XRADIO_OPER_SPEED);
++	u8 scan_coex = 1;
++	int err;
++
++	btxradio_set_hci_mode(bdev, false);
++
++	err = btxradio_load_firmware(bdev);
++	if (err)
++		return err;
++
++	/* Commands sent before the firmware is up are lost */
++	msleep(300);
++
++	err = btxradio_set_baudrate(bdev, XRADIO_INIT_SPEED);
++	if (err)
++		return err;
++
++	btxradio_set_hci_mode(bdev, true);
++
++	err = __hci_cmd_sync_status(hdev, HCI_OP_RESET, 0, NULL,
++				    HCI_INIT_TIMEOUT);
++	if (err) {
++		bt_dev_err(hdev, "Firmware does not respond (%d)", err);
++		return err;
++	}
++
++	/* The command is still acknowledged at the old baud rate */
++	err = __hci_cmd_sync_status(hdev, XRADIO_HCI_SET_BAUDRATE,
++				    sizeof(speed), &speed, HCI_INIT_TIMEOUT);
++	if (err) {
++		bt_dev_err(hdev, "Failed to change the baud rate (%d)", err);
++		return err;
++	}
++
++	btxradio_set_hci_mode(bdev, false);
++	err = btxradio_set_baudrate(bdev, XRADIO_OPER_SPEED);
++	if (err)
++		return err;
++	msleep(100);
++	btxradio_set_hci_mode(bdev, true);
++
++	/*
++	 * Bluetooth and WLAN share one radio. By default an LE scan has priority
++	 * over WLAN data and blocks it for most of the time. Let the scan run at
++	 * the priority of WLAN data instead.
++	 */
++	err = __hci_cmd_sync_status(hdev, XRADIO_HCI_SET_SCAN_COEX,
++				    sizeof(scan_coex), &scan_coex,
++				    HCI_INIT_TIMEOUT);
++	if (err)
++		bt_dev_warn(hdev, "Failed to set the LE scan priority (%d)",
++			    err);
++
++	return 0;
++}
++
++static int btxradio_set_bdaddr(struct hci_dev *hdev, const bdaddr_t *bdaddr)
++{
++	struct xradio_set_bdaddr cp = {
++		.prefix = { 0x02, 0x00, 0x06 },
++	};
++
++	bacpy(&cp.bdaddr, bdaddr);
++
++	return __hci_cmd_sync_status(hdev, XRADIO_HCI_SET_BDADDR, sizeof(cp),
++				     &cp, HCI_INIT_TIMEOUT);
++}
++
++static int btxradio_power_on(struct btxradio_dev *bdev)
++{
++	int err;
++
++	guard(mutex)(&bdev->power_lock);
++
++	err = regulator_bulk_enable(ARRAY_SIZE(btxradio_supplies),
++				    bdev->supplies);
++	if (err)
++		return err;
++
++	err = clk_prepare_enable(bdev->clk);
++	if (err) {
++		regulator_bulk_disable(ARRAY_SIZE(btxradio_supplies),
++				       bdev->supplies);
++		return err;
++	}
++
++	/* Low power mode is not supported: keep the controller awake */
++	gpiod_set_value_cansleep(bdev->device_wakeup, 1);
++	bdev->powered = true;
++
++	return 0;
++}
++
++/* Returns whether the controller was powered */
++static bool btxradio_power_off(struct btxradio_dev *bdev)
++{
++	guard(mutex)(&bdev->power_lock);
++
++	if (!bdev->powered)
++		return false;
++
++	/* Drop what is received while the lines go down */
++	btxradio_set_hci_mode(bdev, false);
++
++	gpiod_set_value_cansleep(bdev->reset, 1);
++	gpiod_set_value_cansleep(bdev->device_wakeup, 0);
++	clk_disable_unprepare(bdev->clk);
++	regulator_bulk_disable(ARRAY_SIZE(btxradio_supplies), bdev->supplies);
++	bdev->powered = false;
++
++	return true;
++}
++
++static int btxradio_open(struct hci_dev *hdev)
++{
++	struct btxradio_dev *bdev = hci_get_drvdata(hdev);
++	int err;
++
++	btxradio_set_hci_mode(bdev, false);
++
++	err = serdev_device_open(bdev->serdev);
++	if (err) {
++		bt_dev_err(hdev, "Failed to open the UART (%d)", err);
++		return err;
++	}
++	serdev_device_set_flow_control(bdev->serdev, false);
++
++	/* The firmware is loaded by the setup callback */
++	err = btxradio_power_on(bdev);
++	if (err) {
++		bt_dev_err(hdev, "Failed to power on (%d)", err);
++		serdev_device_close(bdev->serdev);
++	}
++
++	return err;
++}
++
++static int btxradio_flush(struct hci_dev *hdev)
++{
++	struct btxradio_dev *bdev = hci_get_drvdata(hdev);
++
++	skb_queue_purge(&bdev->txq);
++	cancel_work_sync(&bdev->tx_work);
++
++	return 0;
++}
++
++static int btxradio_close(struct hci_dev *hdev)
++{
++	struct btxradio_dev *bdev = hci_get_drvdata(hdev);
++
++	btxradio_flush(hdev);
++	serdev_device_close(bdev->serdev);
++	btxradio_power_off(bdev);
++
++	kfree_skb(bdev->rx_skb);
++	bdev->rx_skb = NULL;
++
++	return 0;
++}
++
++static void btxradio_tx_work(struct work_struct *work)
++{
++	struct btxradio_dev *bdev = container_of(work, struct btxradio_dev,
++						 tx_work);
++	struct hci_dev *hdev = bdev->hdev;
++	struct sk_buff *skb;
++	int err;
++
++	while ((skb = skb_dequeue(&bdev->txq))) {
++		err = btxradio_write(bdev, skb->data, skb->len);
++		if (err) {
++			bt_dev_err_ratelimited(hdev, "Failed to send (%d)",
++					       err);
++			hdev->stat.err_tx++;
++		} else {
++			hdev->stat.byte_tx += skb->len;
++		}
++		kfree_skb(skb);
++	}
++}
++
++static int btxradio_send_frame(struct hci_dev *hdev, struct sk_buff *skb)
++{
++	struct btxradio_dev *bdev = hci_get_drvdata(hdev);
++
++	switch (hci_skb_pkt_type(skb)) {
++	case HCI_COMMAND_PKT:
++		hdev->stat.cmd_tx++;
++		break;
++	case HCI_ACLDATA_PKT:
++		hdev->stat.acl_tx++;
++		break;
++	case HCI_SCODATA_PKT:
++		hdev->stat.sco_tx++;
++		break;
++	}
++
++	/* Prepend skb with frame type */
++	memcpy(skb_push(skb, 1), &hci_skb_pkt_type(skb), 1);
++	skb_queue_tail(&bdev->txq, skb);
++	schedule_work(&bdev->tx_work);
++
++	return 0;
++}
++
++/*
++ * A command timed out. Restart the controller, which loads the firmware again,
++ * unless it is just being set up or was powered off for system suspend.
++ */
++static void btxradio_hci_reset(struct hci_dev *hdev)
++{
++	struct btxradio_dev *bdev = hci_get_drvdata(hdev);
++
++	if (test_bit(HCI_UP, &hdev->flags) && !READ_ONCE(bdev->suspended))
++		hci_reset_dev(hdev);
++}
++
++static const struct h4_recv_pkt btxradio_recv_pkts[] = {
++	{ H4_RECV_ACL,		.recv = hci_recv_frame },
++	{ H4_RECV_SCO,		.recv = hci_recv_frame },
++	{ H4_RECV_EVENT,	.recv = hci_recv_frame },
++};
++
++/* Returns false if the data belongs to the HCI */
++static bool btxradio_rom_receive(struct btxradio_dev *bdev, const u8 *data,
++				 size_t count)
++{
++	size_t len;
++
++	guard(spinlock_bh)(&bdev->rx_lock);
++
++	if (bdev->hci_mode)
++		return false;
++
++	len = min(count, bdev->rom_want - bdev->rom_len);
++	if (len) {
++		memcpy(bdev->rom_buf + bdev->rom_len, data, len);
++		bdev->rom_len += len;
++		if (bdev->rom_len == bdev->rom_want)
++			complete(&bdev->rom_done);
++	}
++
++	return true;
++}
++
++static size_t btxradio_receive_buf(struct serdev_device *serdev,
++				   const u8 *data, size_t count)
++{
++	struct btxradio_dev *bdev = serdev_device_get_drvdata(serdev);
++	struct hci_dev *hdev = bdev->hdev;
++
++	if (btxradio_rom_receive(bdev, data, count))
++		return count;
++
++	bdev->rx_skb = h4_recv_skb(hdev, NULL, NULL, bdev->rx_skb, data, count,
++				   btxradio_recv_pkts,
++				   ARRAY_SIZE(btxradio_recv_pkts));
++	if (IS_ERR(bdev->rx_skb)) {
++		bt_dev_err_ratelimited(hdev, "Frame reassembly failed (%ld)",
++				       PTR_ERR(bdev->rx_skb));
++		bdev->rx_skb = NULL;
++		hdev->stat.err_rx++;
++		return count;
++	}
++
++	hdev->stat.byte_rx += count;
++
++	return count;
++}
++
++static const struct serdev_device_ops btxradio_serdev_ops = {
++	.receive_buf	= btxradio_receive_buf,
++	.write_wakeup	= serdev_device_write_wakeup,
++};
++
++static int btxradio_probe(struct serdev_device *serdev)
++{
++	struct device *dev = &serdev->dev;
++	struct btxradio_dev *bdev;
++	struct hci_dev *hdev;
++	int i, err;
++
++	bdev = devm_kzalloc_obj(dev, *bdev);
++	if (!bdev)
++		return -ENOMEM;
++
++	bdev->serdev = serdev;
++	mutex_init(&bdev->power_lock);
++	spin_lock_init(&bdev->rx_lock);
++	init_completion(&bdev->rom_done);
++	INIT_WORK(&bdev->tx_work, btxradio_tx_work);
++	skb_queue_head_init(&bdev->txq);
++
++	for (i = 0; i < ARRAY_SIZE(btxradio_supplies); i++)
++		bdev->supplies[i].supply = btxradio_supplies[i];
++	err = devm_regulator_bulk_get(dev, ARRAY_SIZE(btxradio_supplies),
++				      bdev->supplies);
++	if (err)
++		return dev_err_probe(dev, err, "Failed to get the supplies\n");
++
++	bdev->clk = devm_clk_get(dev, NULL);
++	if (IS_ERR(bdev->clk))
++		return dev_err_probe(dev, PTR_ERR(bdev->clk),
++				     "Failed to get the clock\n");
++
++	bdev->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(bdev->reset))
++		return dev_err_probe(dev, PTR_ERR(bdev->reset),
++				     "Failed to get the reset GPIO\n");
++
++	bdev->device_wakeup = devm_gpiod_get_optional(dev, "device-wakeup",
++						      GPIOD_OUT_LOW);
++	if (IS_ERR(bdev->device_wakeup))
++		return dev_err_probe(dev, PTR_ERR(bdev->device_wakeup),
++				     "Failed to get the device wakeup GPIO\n");
++
++	hdev = hci_alloc_dev();
++	if (!hdev)
++		return -ENOMEM;
++
++	bdev->hdev = hdev;
++
++	serdev_device_set_drvdata(serdev, bdev);
++	serdev_device_set_client_ops(serdev, &btxradio_serdev_ops);
++
++	hdev->bus = HCI_UART;
++	hci_set_drvdata(hdev, bdev);
++	SET_HCIDEV_DEV(hdev, dev);
++
++	hdev->open = btxradio_open;
++	hdev->close = btxradio_close;
++	hdev->flush = btxradio_flush;
++	hdev->setup = btxradio_setup;
++	hdev->send = btxradio_send_frame;
++	hdev->reset = btxradio_hci_reset;
++	hdev->set_bdaddr = btxradio_set_bdaddr;
++
++	/* The firmware is lost when the controller is powered off */
++	hci_set_quirk(hdev, HCI_QUIRK_NON_PERSISTENT_SETUP);
++	/* The controller has no address of its own */
++	hci_set_quirk(hdev, HCI_QUIRK_USE_BDADDR_PROPERTY);
++	/* Not needed, see btxradio_suspend() */
++	hci_set_quirk(hdev, HCI_QUIRK_NO_SUSPEND_NOTIFIER);
++
++	err = hci_register_dev(hdev);
++	if (err < 0) {
++		hci_free_dev(hdev);
++		return dev_err_probe(dev, err,
++				     "Failed to register the HCI device\n");
++	}
++
++	return 0;
++}
++
++static void btxradio_remove(struct serdev_device *serdev)
++{
++	struct btxradio_dev *bdev = serdev_device_get_drvdata(serdev);
++
++	hci_unregister_dev(bdev->hdev);
++	hci_free_dev(bdev->hdev);
++}
++
++struct btxradio_reprobe {
++	struct device *dev;
++	struct work_struct work;
++};
++
++static void btxradio_reprobe_work(struct work_struct *work)
++{
++	struct btxradio_reprobe *reprobe =
++		container_of(work, struct btxradio_reprobe, work);
++	int err;
++
++	err = device_reprobe(reprobe->dev);
++	if (err && err != -EPROBE_DEFER)
++		dev_err(reprobe->dev, "Failed to probe again (%d)\n", err);
++
++	put_device(reprobe->dev);
++	kfree(reprobe);
++	module_put(THIS_MODULE);
++}
++
++/*
++ * The controller cannot wake up the system. Power it off during suspend, which
++ * also lets the shared supplies switch off, and probe it again on resume to
++ * load the firmware.
++ */
++static int btxradio_suspend(struct device *dev)
++{
++	struct btxradio_dev *bdev = dev_get_drvdata(dev);
++
++	WRITE_ONCE(bdev->suspended, btxradio_power_off(bdev));
++
++	return 0;
++}
++
++static int btxradio_resume(struct device *dev)
++{
++	struct btxradio_dev *bdev = dev_get_drvdata(dev);
++	struct btxradio_reprobe *reprobe;
++
++	if (!bdev->suspended)
++		return 0;
++
++	reprobe = kzalloc_obj(*reprobe);
++	if (!reprobe)
++		return -ENOMEM;
++
++	__module_get(THIS_MODULE);
++
++	INIT_WORK(&reprobe->work, btxradio_reprobe_work);
++	reprobe->dev = get_device(dev);
++	queue_work(system_long_wq, &reprobe->work);
++
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(btxradio_pm_ops, btxradio_suspend,
++				btxradio_resume);
++
++static const struct of_device_id btxradio_of_match[] = {
++	{ .compatible = "xradio,xr829-bt" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, btxradio_of_match);
++
++static struct serdev_device_driver btxradio_driver = {
++	.probe	= btxradio_probe,
++	.remove	= btxradio_remove,
++	.driver	= {
++		.name		= "btxradio",
++		.of_match_table	= btxradio_of_match,
++		.pm		= pm_sleep_ptr(&btxradio_pm_ops),
++	},
++};
++module_serdev_device_driver(btxradio_driver);
++
++MODULE_AUTHOR("Leonard Widler <leow149@lucidmail.xyz>");
++MODULE_DESCRIPTION("Bluetooth support for XRadio serial devices");
++MODULE_LICENSE("GPL");
++MODULE_FIRMWARE(XR829_FIRMWARE);

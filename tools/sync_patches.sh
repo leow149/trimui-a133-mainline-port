@@ -38,7 +38,6 @@ while IFS='|' read -r a b; do
   if cmp -s "$TOP/$a" "$RX/$b"; then echo "$a: up to date"
   elif [ $CHECK = 1 ]; then echo "$a differs"; bad=1
   else cp "$TOP/$a" "$RX/$b"; echo "$a: copied"; fi
-done <<< "tools/bt/xr829_bt_up.c|devices/A133/packages/xr829-bt/sources/xr829_bt_up.c
-tools/wifi/patch-xr829-mfp-ba.py|devices/A133/packages/a133-firmware/sources/patch-xr829-mfp-ba.py
+done <<< "tools/wifi/patch-xr829-mfp-ba.py|devices/A133/packages/a133-firmware/sources/patch-xr829-mfp-ba.py
 tools/wifi/patch-xr829-mfp-ba.S|devices/A133/packages/a133-firmware/sources/patch-xr829-mfp-ba.S"
 exit $bad

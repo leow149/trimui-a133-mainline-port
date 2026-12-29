@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: leow149 <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 15:00:16 +0100
+Subject: [PATCH] sunxi: trimui-smartpro: Set the Bluetooth address
+
+The XR829 has no Bluetooth address of its own, so pass one on to the driver.
+---
+ configs/trimui-smartpro_defconfig | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/configs/trimui-smartpro_defconfig b/configs/trimui-smartpro_defconfig
+index 00a5f27d46d0..78b4ee8f876f 100644
+--- a/configs/trimui-smartpro_defconfig
++++ b/configs/trimui-smartpro_defconfig
+@@ -20,19 +20,19 @@ CONFIG_DRAM_SUNXI_TPR12=0x14141312
+ CONFIG_DRAM_SUNXI_TPR13=0x7521
+ CONFIG_DRAM_SUNXI_TPR14=0x2023211f
+ CONFIG_MACH_SUN50I_A133=y
+-# CONFIG_OF_UPSTREAM is not set
+ CONFIG_SUNXI_DRAM_A133_LPDDR4=y
+ CONFIG_MMC_SUNXI_SLOT_EXTRA=2
+ CONFIG_R_I2C_ENABLE=y
++CONFIG_BLUETOOTH_DT_DEVICE_FIXUP="xradio,xr829-bt"
+ # CONFIG_SYS_MALLOC_CLEAR_ON_INIT is not set
+ CONFIG_SPL_I2C=y
++# CONFIG_OF_UPSTREAM is not set
+ CONFIG_SPL_SYS_I2C_LEGACY=y
+ CONFIG_SYS_I2C_MVTWSI=y
+ CONFIG_SYS_I2C_SLAVE=0x7f
+ CONFIG_SYS_I2C_SPEED=400000
+ CONFIG_SUPPORT_EMMC_BOOT=y
+ CONFIG_AXP717_POWER=y
+-CONFIG_AXP_I2C_ADDRESS=0x34
+ CONFIG_AXP_DCDC2_VOLT=900
+ CONFIG_AXP_DCDC3_VOLT=1100
+ CONFIG_USB_EHCI_HCD=y
