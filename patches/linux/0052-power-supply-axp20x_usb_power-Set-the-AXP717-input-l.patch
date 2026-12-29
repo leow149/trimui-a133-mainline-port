@@ -25,23 +25,34 @@ current the input power at the meter rises from 5.9 W to 8.0 W.
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
- drivers/power/supply/axp20x_usb_power.c | 72 ++++++++++++++++++++++++-
- 1 file changed, 70 insertions(+), 2 deletions(-)
+ drivers/power/supply/axp20x_usb_power.c | 78 ++++++++++++++++++++++++-
+ 1 file changed, 76 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/power/supply/axp20x_usb_power.c b/drivers/power/supply/axp20x_usb_power.c
-index 53e3e05c2c8c..66778b245d67 100644
+index 53e3e05c2c8c..edd47c3c0e0e 100644
 --- a/drivers/power/supply/axp20x_usb_power.c
 +++ b/drivers/power/supply/axp20x_usb_power.c
-@@ -93,6 +93,8 @@ struct axp20x_usb_power {
+@@ -69,6 +69,7 @@ struct axp_data {
+ 	struct reg_field		vbus_mon_bit;
+ 	struct reg_field		usb_bc_en_bit;
+ 	struct reg_field		usb_bc_det_fld;
++	bool				has_bc_limit;
+ 	struct reg_field		vbus_disable_bit;
+ 	bool				vbus_needs_polling: 1;
+ 	void (*axp20x_read_vbus)(struct work_struct *work);
+@@ -92,7 +93,11 @@ struct axp20x_usb_power {
+ 	struct iio_channel *vbus_i;
  	struct delayed_work vbus_detect;
  	int max_input_cur;
++	/* Set the input limit from the BC1.2 result, up to max_input_cur */
++	bool bc_limit;
  	unsigned int old_status;
 +	unsigned long bc_due;
 +	bool bc_pending;
  	unsigned int online;
  	unsigned int num_irqs;
  	unsigned int irqs[] __counted_by(num_irqs);
-@@ -154,6 +156,44 @@ static void axp20x_usb_power_poll_vbus(struct work_struct *work)
+@@ -154,6 +159,47 @@ static void axp20x_usb_power_poll_vbus(struct work_struct *work)
  		mod_delayed_work(system_power_efficient_wq, &power->vbus_detect, DEBOUNCE_TIME);
  }
  
@@ -78,26 +89,28 @@ index 53e3e05c2c8c..66778b245d67 100644
 +	}
 +	limit = min(limit, power->max_input_cur);
 +
-+	if (!axp717_usb_power_set_input_current_limit(power, limit))
-+		dev_info(power->dev, "BC1.2 result %u: input current limit %d uA\n",
-+			 bc, limit);
++	if (axp717_usb_power_set_input_current_limit(power, limit))
++		return;
++
++	dev_info(power->dev, "BC1.2 result %u: input current limit %d uA\n",
++		 bc, limit);
++	power_supply_changed(power->supply);
 +}
 +
  static void axp717_usb_power_poll_vbus(struct work_struct *work)
  {
  	struct axp20x_usb_power *power =
-@@ -166,10 +206,29 @@ static void axp717_usb_power_poll_vbus(struct work_struct *work)
+@@ -166,10 +212,28 @@ static void axp717_usb_power_poll_vbus(struct work_struct *work)
  		return;
  
  	val &= AXP717_PWR_STATUS_VBUS_GOOD;
 -	if (val != power->old_status)
 +	if (val != power->old_status) {
  		power_supply_changed(power->supply);
-+		power->bc_pending = val && power->max_input_cur &&
-+				    power->usb_bc_det_fld;
++		power->bc_pending = val && power->bc_limit;
 +		power->bc_due = jiffies + AXP717_BC_SETTLE_TIME;
 +		/* The next supply may be a PC, until it's known to be more. */
-+		if (!val && power->max_input_cur && power->usb_bc_det_fld)
++		if (!val && power->bc_limit)
 +			axp717_usb_power_set_input_current_limit(power,
 +					min(500000, power->max_input_cur));
 +	}
@@ -117,12 +130,20 @@ index 53e3e05c2c8c..66778b245d67 100644
  }
  
  static int axp20x_get_usb_type(struct axp20x_usb_power *power,
-@@ -875,6 +934,13 @@ static int axp20x_usb_power_resume(struct device *dev)
+@@ -822,6 +886,7 @@ static const struct axp_data axp717_data = {
+ 	.curr_lim_fld   = REG_FIELD(AXP717_INPUT_CUR_LIMIT_CTRL, 0, 5),
+ 	.usb_bc_en_bit  = REG_FIELD(AXP717_MODULE_EN_CONTROL_1, 4, 4),
+ 	.usb_bc_det_fld = REG_FIELD(AXP717_BC_DETECT, 5, 7),
++	.has_bc_limit	= true,
+ 	.vbus_mon_bit   = REG_FIELD(AXP717_ADC_CH_EN_CONTROL, 2, 2),
+ 	.vbus_needs_polling = false,
+ 	.axp20x_read_vbus = &axp717_usb_power_poll_vbus,
+@@ -875,6 +940,13 @@ static int axp20x_usb_power_resume(struct device *dev)
  	while (i < power->num_irqs)
  		enable_irq(power->irqs[i++]);
  
 +	/* The supply may have been swapped: look at it as if it were new. */
-+	if (power->max_input_cur && power->usb_bc_det_fld) {
++	if (power->bc_limit) {
 +		axp717_usb_power_set_input_current_limit(power,
 +					min(500000, power->max_input_cur));
 +		power->old_status = 0;
@@ -131,14 +152,14 @@ index 53e3e05c2c8c..66778b245d67 100644
  	mod_delayed_work(system_power_efficient_wq, &power->vbus_detect, DEBOUNCE_TIME);
  
  	return 0;
-@@ -1033,7 +1099,9 @@ static int axp20x_usb_power_probe(struct platform_device *pdev)
+@@ -1033,7 +1105,9 @@ static int axp20x_usb_power_probe(struct platform_device *pdev)
  			return ret;
  	}
  
 -	if (axp20x_usb_vbus_needs_polling(power))
 +	/* Also run once at probe to pick up a supply that is already present. */
 +	if (axp20x_usb_vbus_needs_polling(power) ||
-+	    (power->max_input_cur && power->usb_bc_det_fld))
++	    power->bc_limit)
  		queue_delayed_work(system_power_efficient_wq, &power->vbus_detect, 0);
  
  	return 0;

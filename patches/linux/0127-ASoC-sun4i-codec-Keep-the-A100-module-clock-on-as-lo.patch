@@ -12,7 +12,7 @@ lose their clock.
  1 file changed, 20 insertions(+), 1 deletion(-)
 
 diff --git a/sound/soc/sunxi/sun4i-codec.c b/sound/soc/sunxi/sun4i-codec.c
-index e68b84915d95..ddc1feaa77e7 100644
+index fcf2d25fd115..97dcd70c6391 100644
 --- a/sound/soc/sunxi/sun4i-codec.c
 +++ b/sound/soc/sunxi/sun4i-codec.c
 @@ -2174,11 +2174,30 @@ static const struct snd_kcontrol_new sun50i_a100_codec_codec_controls[] = {

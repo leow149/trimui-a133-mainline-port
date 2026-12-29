@@ -31,9 +31,8 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  drivers/usb/musb/Kconfig     |  12 ++
  drivers/usb/musb/musb_core.h |   1 +
  drivers/usb/musb/musb_dma.h  |   7 +-
- drivers/usb/musb/musb_host.c |   7 +-
- drivers/usb/musb/sunxi.c     | 307 ++++++++++++++++++++++++++++++++++-
- 5 files changed, 331 insertions(+), 3 deletions(-)
+ drivers/usb/musb/sunxi.c     | 290 ++++++++++++++++++++++++++++++++++-
+ 4 files changed, 308 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/usb/musb/Kconfig b/drivers/usb/musb/Kconfig
 index 1b0d27d8e02f..ab9d6982bee7 100644
@@ -89,27 +88,8 @@ index c3abe0aa6780..4bddd84d4ffc 100644
  
  #ifdef CONFIG_USB_TI_CPPI41_DMA
  #define musb_dma_cppi41(musb)		(musb->ops->quirks & MUSB_DMA_CPPI41)
-diff --git a/drivers/usb/musb/musb_host.c b/drivers/usb/musb/musb_host.c
-index aaa6ae66ddf1..54f7253c60b5 100644
---- a/drivers/usb/musb/musb_host.c
-+++ b/drivers/usb/musb/musb_host.c
-@@ -1861,8 +1861,13 @@ void musb_host_rx(struct musb *musb, u8 epnum)
- 	 * while processing this irq for earlier completions.
- 	 */
- 
--	/* FIXME this is _way_ too much in-line logic for Mentor DMA */
-+	/*
-+	 * Clean up a pending request-packet bit unless a DMA engine handles
-+	 * this endpoint. The sunxi glue only uses DMA for some endpoints (TX),
-+	 * so the cleanup stays for its PIO endpoints.
-+	 */
- 	if (!musb_dma_inventra(musb) && !musb_dma_ux500(musb) &&
-+	    !(musb_dma_sunxi(musb) && dma) &&
- 	    (rx_csr & MUSB_RXCSR_H_REQPKT)) {
- 		/* REVISIT this happened for a while on some short reads...
- 		 * the cleanup still needs investigation... looks bad...
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index cc620356bfb9..1c5d27abc616 100644
+index cc620356bfb9..d81e0691dbfd 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
 @@ -9,6 +9,7 @@
@@ -137,7 +117,7 @@ index cc620356bfb9..1c5d27abc616 100644
  
  /* flags */
  #define SUNXI_MUSB_FL_ENABLED			0
-@@ -316,6 +320,303 @@ static void sunxi_musb_disable(struct musb *musb)
+@@ -316,6 +320,286 @@ static void sunxi_musb_disable(struct musb *musb)
  	clear_bit(SUNXI_MUSB_FL_ENABLED, &glue->flags);
  }
  
@@ -156,7 +136,6 @@ index cc620356bfb9..1c5d27abc616 100644
 +	dma_cookie_t cookie;
 +	u32 len;
 +	u16 packet_sz;
-+	bool is_tx;
 +	bool allocated;
 +};
 +
@@ -164,7 +143,6 @@ index cc620356bfb9..1c5d27abc616 100644
 +	struct dma_controller controller;
 +	struct musb *musb;
 +	dma_addr_t phys_base;
-+	struct sunxi_musb_dma_channel rx[SUNXI_MUSB_DMA_EPS];
 +	struct sunxi_musb_dma_channel tx[SUNXI_MUSB_DMA_EPS];
 +};
 +
@@ -195,8 +173,7 @@ index cc620356bfb9..1c5d27abc616 100644
 +	 * transfer) is still in the FIFO and has to be sent by hand, as
 +	 * musbhsdma does.
 +	 */
-+	if (ch->is_tx && (!ch->channel.desired_mode ||
-+			  (ch->len % ch->packet_sz))) {
++	if (!ch->channel.desired_mode || (ch->len % ch->packet_sz)) {
 +		void __iomem *epio = musb->endpoints[ch->hw_ep->epnum].regs;
 +		u16 csr;
 +
@@ -213,7 +190,7 @@ index cc620356bfb9..1c5d27abc616 100644
 +		musb_writew(epio, MUSB_TXCSR, csr);
 +	}
 +
-+	musb_dma_completion(musb, ch->hw_ep->epnum, ch->is_tx);
++	musb_dma_completion(musb, ch->hw_ep->epnum, true);
 +	spin_unlock_irqrestore(&musb->lock, flags);
 +}
 +
@@ -226,10 +203,11 @@ index cc620356bfb9..1c5d27abc616 100644
 +	struct sunxi_musb_dma_channel *ch;
 +	u8 n = hw_ep->epnum - 1;
 +
-+	if (n >= SUNXI_MUSB_DMA_EPS)
++	/* TX only, see sunxi_musb_dma_is_compatible() */
++	if (!is_tx || n >= SUNXI_MUSB_DMA_EPS)
 +		return NULL;
 +
-+	ch = is_tx ? &dma->tx[n] : &dma->rx[n];
++	ch = &dma->tx[n];
 +	if (!ch->chan || ch->allocated)
 +		return NULL;
 +
@@ -264,11 +242,10 @@ index cc620356bfb9..1c5d27abc616 100644
 +		return false;
 +
 +	/* The FIFO is moved in 32-bit words. */
-+	if (!len || (len & 0x3))
++	if (!len || ((len | dma_addr | packet_sz) & 0x3))
 +		return false;
 +
-+	conf.direction = ch->is_tx ? DMA_MEM_TO_DEV : DMA_DEV_TO_MEM;
-+	conf.src_addr = fifo;
++	conf.direction = DMA_MEM_TO_DEV;
 +	conf.dst_addr = fifo;
 +	conf.src_addr_width = DMA_SLAVE_BUSWIDTH_4_BYTES;
 +	conf.dst_addr_width = DMA_SLAVE_BUSWIDTH_4_BYTES;
@@ -305,22 +282,19 @@ index cc620356bfb9..1c5d27abc616 100644
 +	void __iomem *epio = musb->endpoints[ch->hw_ep->epnum].regs;
 +	u16 csr;
 +
-+	if (channel->status != MUSB_DMA_STATUS_BUSY)
++	/* The host code marks a busy channel as aborted before it calls this. */
++	if (channel->status == MUSB_DMA_STATUS_FREE ||
++	    channel->status == MUSB_DMA_STATUS_UNKNOWN)
 +		return 0;
 +
 +	/* Called with musb->lock held, like the completion callback. */
 +	musb_ep_select(musb->mregs, ch->hw_ep->epnum);
-+	if (ch->is_tx) {
-+		csr = musb_readw(epio, MUSB_TXCSR);
-+		csr &= ~(MUSB_TXCSR_AUTOSET | MUSB_TXCSR_DMAENAB |
-+			 MUSB_TXCSR_DMAMODE);
-+		musb_writew(epio, MUSB_TXCSR, csr);
-+	} else {
-+		csr = musb_readw(epio, MUSB_RXCSR);
-+		csr &= ~(MUSB_RXCSR_AUTOCLEAR | MUSB_RXCSR_DMAENAB |
-+			 MUSB_RXCSR_DMAMODE);
-+		musb_writew(epio, MUSB_RXCSR, csr);
-+	}
++	csr = musb_readw(epio, MUSB_TXCSR);
++	/* DMAENAB must be cleared before DMAMODE */
++	csr &= ~(MUSB_TXCSR_AUTOSET | MUSB_TXCSR_DMAENAB);
++	musb_writew(epio, MUSB_TXCSR, csr);
++	csr &= ~MUSB_TXCSR_DMAMODE;
++	musb_writew(epio, MUSB_TXCSR, csr);
 +
 +	/*
 +	 * Atomic context: no terminate_sync() here. A callback still in
@@ -342,9 +316,7 @@ index cc620356bfb9..1c5d27abc616 100644
 +static int sunxi_musb_dma_is_compatible(struct dma_channel *channel,
 +					u16 maxpacket, void *buf, u32 length)
 +{
-+	struct sunxi_musb_dma_channel *ch = channel->private_data;
-+
-+	return ch->is_tx && !(maxpacket & 0x3) && !((unsigned long)buf & 0x3) &&
++	return !(maxpacket & 0x3) && !((unsigned long)buf & 0x3) &&
 +	       !(length & 0x3) && length >= 512;
 +}
 +
@@ -353,10 +325,6 @@ index cc620356bfb9..1c5d27abc616 100644
 +	int i;
 +
 +	for (i = 0; i < SUNXI_MUSB_DMA_EPS; i++) {
-+		if (dma->rx[i].chan) {
-+			dmaengine_terminate_sync(dma->rx[i].chan);
-+			dma_release_channel(dma->rx[i].chan);
-+		}
 +		if (dma->tx[i].chan) {
 +			dmaengine_terminate_sync(dma->tx[i].chan);
 +			dma_release_channel(dma->tx[i].chan);
@@ -371,7 +339,7 @@ index cc620356bfb9..1c5d27abc616 100644
 +	struct sunxi_musb_dma *dma;
 +	struct resource *res;
 +	char name[8];
-+	int i, dir;
++	int i;
 +
 +	/* Without DMA channels in the device tree, stay with PIO. */
 +	if (!of_property_present(musb->controller->of_node, "dmas"))
@@ -389,29 +357,24 @@ index cc620356bfb9..1c5d27abc616 100644
 +	dma->phys_base = res->start;
 +
 +	for (i = 0; i < SUNXI_MUSB_DMA_EPS; i++) {
-+		for (dir = 0; dir < 2; dir++) {
-+			struct sunxi_musb_dma_channel *ch =
-+				dir ? &dma->tx[i] : &dma->rx[i];
-+			struct dma_chan *chan;
++		struct sunxi_musb_dma_channel *ch = &dma->tx[i];
++		struct dma_chan *chan;
 +
-+			snprintf(name, sizeof(name), "ep%d%s", i + 1,
-+				 dir ? "tx" : "rx");
-+			chan = dma_request_chan(musb->controller, name);
-+			if (IS_ERR(chan)) {
-+				if (PTR_ERR(chan) == -EPROBE_DEFER) {
-+					sunxi_musb_dma_release_chans(dma);
-+					kfree(dma);
-+					return ERR_PTR(-EPROBE_DEFER);
-+				}
-+				continue;
++		snprintf(name, sizeof(name), "ep%dtx", i + 1);
++		chan = dma_request_chan(musb->controller, name);
++		if (IS_ERR(chan)) {
++			if (PTR_ERR(chan) == -EPROBE_DEFER) {
++				sunxi_musb_dma_release_chans(dma);
++				kfree(dma);
++				return ERR_PTR(-EPROBE_DEFER);
 +			}
-+
-+			ch->chan = chan;
-+			ch->is_tx = dir;
-+			ch->channel.private_data = ch;
-+			ch->channel.status = MUSB_DMA_STATUS_FREE;
-+			ch->channel.max_len = SZ_16M;
++			continue;
 +		}
++
++		ch->chan = chan;
++		ch->channel.private_data = ch;
++		ch->channel.status = MUSB_DMA_STATUS_FREE;
++		ch->channel.max_len = SZ_16M;
 +	}
 +
 +	dma->controller.channel_alloc = sunxi_musb_dma_channel_alloc;
@@ -441,7 +404,7 @@ index cc620356bfb9..1c5d27abc616 100644
  static struct dma_controller *
  sunxi_musb_dma_controller_create(struct musb *musb, void __iomem *base)
  {
-@@ -325,6 +626,7 @@ sunxi_musb_dma_controller_create(struct musb *musb, void __iomem *base)
+@@ -325,6 +609,7 @@ sunxi_musb_dma_controller_create(struct musb *musb, void __iomem *base)
  static void sunxi_musb_dma_controller_destroy(struct dma_controller *c)
  {
  }
@@ -449,7 +412,7 @@ index cc620356bfb9..1c5d27abc616 100644
  
  static int sunxi_musb_set_mode(struct musb *musb, u8 mode)
  {
-@@ -604,8 +906,11 @@ static void sunxi_musb_writew(void __iomem *addr, unsigned offset, u16 data)
+@@ -604,8 +889,11 @@ static void sunxi_musb_writew(void __iomem *addr, unsigned offset, u16 data)
  		(int)(addr - sunxi_musb->mregs));
  }
  

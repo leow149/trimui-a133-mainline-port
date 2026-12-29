@@ -10,11 +10,11 @@ sinks it accepts besides the codec pins.
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
- .../sound/allwinner,sun4i-a10-codec.yaml      | 26 +++++++++++++++++++
- 1 file changed, 26 insertions(+)
+ .../sound/allwinner,sun4i-a10-codec.yaml      | 30 +++++++++++++++++++
+ 1 file changed, 30 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml b/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml
-index b4eca702febc..a00ea30ea949 100644
+index b4eca702febc..347a81efe1f7 100644
 --- a/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml
 +++ b/Documentation/devicetree/bindings/sound/allwinner,sun4i-a10-codec.yaml
 @@ -22,6 +22,7 @@ properties:
@@ -25,7 +25,7 @@ index b4eca702febc..a00ea30ea949 100644
        - allwinner,sun50i-h616-codec
        - allwinner,suniv-f1c100s-codec
  
-@@ -260,6 +261,31 @@ allOf:
+@@ -260,6 +261,35 @@ allOf:
                - Line Out
                - Speaker
  
@@ -36,6 +36,9 @@ index b4eca702febc..a00ea30ea949 100644
 +            - allwinner,sun50i-a100-codec
 +
 +    then:
++      required:
++        - resets
++
 +      properties:
 +        allwinner,audio-routing:
 +          items:
@@ -43,6 +46,7 @@ index b4eca702febc..a00ea30ea949 100644
 +              - HP
 +              - Headphone
 +              - LINEOUT
++              - Line Out
 +              - Speaker
 +
 +  - if:

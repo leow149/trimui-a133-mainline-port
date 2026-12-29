@@ -36,7 +36,7 @@ Suspend (s2idle) re-tested 2026-11-07 with the GPU, video engine and WiFi active
 
 ```
 patches/
-  linux/         Kernel series (146 patches) and defconfig
+  linux/         Kernel series (151 patches) and defconfig
   u-boot/        Board support, DRAM arbiter priorities, PMIC recovery, memory and idle states from TF-A, Bluetooth address (7 patches)
   tf-a/          Watchdog fix for system reset, restart through the PMIC, CPU idle, deep sleep (4 patches)
 scp/             Firmware of the AR100 coprocessor for deep sleep

@@ -10,11 +10,11 @@ probably too late for the init sequence if it wasn't always on.
 With both supplies known, turn them off in system suspend and reset the
 panel once after they are back.
 ---
- .../gpu/drm/panel/panel-orisetech-otm1289a.c  | 104 ++++++++++++------
- 1 file changed, 73 insertions(+), 31 deletions(-)
+ .../gpu/drm/panel/panel-orisetech-otm1289a.c  | 99 +++++++++++++------
+ 1 file changed, 68 insertions(+), 31 deletions(-)
 
 diff --git a/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c b/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c
-index 1bf774b3a90a..693a4ebd2ebb 100644
+index 1bf774b3a90a..ef2759fb8de5 100644
 --- a/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c
 +++ b/drivers/gpu/drm/panel/panel-orisetech-otm1289a.c
 @@ -41,9 +41,10 @@ struct otm1289a {
@@ -125,7 +125,7 @@ index 1bf774b3a90a..693a4ebd2ebb 100644
  }
  
  static const struct of_device_id orisetech_otm1289a_of_match[] = {
-@@ -458,16 +461,55 @@ static const struct of_device_id orisetech_otm1289a_of_match[] = {
+@@ -458,16 +461,50 @@ static const struct of_device_id orisetech_otm1289a_of_match[] = {
  };
  MODULE_DEVICE_TABLE(of, orisetech_otm1289a_of_match);
  
@@ -138,19 +138,14 @@ index 1bf774b3a90a..693a4ebd2ebb 100644
 +static int otm1289a_suspend_late(struct device *dev)
 +{
 +	struct otm1289a *ctx = dev_get_drvdata(dev);
-+	int ret;
 +
 +	if (!ctx->powered)
 +		return 0;
 +
 +	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-+
-+	ret = regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
-+	if (ret)
-+		return ret;
 +	ctx->needs_reset = true;
 +
-+	return 0;
++	return regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
 +}
 +
 +static int otm1289a_resume_early(struct device *dev)

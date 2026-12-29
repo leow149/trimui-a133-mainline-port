@@ -14,7 +14,7 @@ cw2015_battery does.
  1 file changed, 23 insertions(+)
 
 diff --git a/drivers/power/supply/axp20x_battery.c b/drivers/power/supply/axp20x_battery.c
-index a592f62190c5..4b3f98a4a8ed 100644
+index a592f62190c5..e440fac93ed8 100644
 --- a/drivers/power/supply/axp20x_battery.c
 +++ b/drivers/power/supply/axp20x_battery.c
 @@ -431,6 +431,7 @@ static int axp717_battery_get_prop(struct power_supply *psy,
@@ -46,7 +46,7 @@ index a592f62190c5..4b3f98a4a8ed 100644
 +		if (ret)
 +			return ret;
 +
-+		val->intval = val->intval / 100 * capacity.intval;
++		val->intval = mult_frac(val->intval, capacity.intval, 100);
 +		return 0;
 +
  	case POWER_SUPPLY_PROP_CAPACITY:

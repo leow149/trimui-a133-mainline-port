@@ -26,7 +26,7 @@ frames, so that a late confirmation can't match one of them.
  8 files changed, 93 insertions(+), 47 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
-index 5fb9f5b1950a..4d5d89abeb77 100644
+index 5cf8caaa457b..7f6c892a3704 100644
 --- a/drivers/net/wireless/xradio/bh.c
 +++ b/drivers/net/wireless/xradio/bh.c
 @@ -562,6 +562,8 @@ static int xradio_bh_deliver(struct xradio_common *hw_priv, int id,
@@ -304,10 +304,10 @@ index 18676100c88b..4a0f93b8cd3d 100644
  			ret = wait_event_timeout(
  				hw_priv->tx_queue_stats.wait_link_id_empty,
 diff --git a/drivers/net/wireless/xradio/tx.c b/drivers/net/wireless/xradio/tx.c
-index eac41e3db02e..ea886162d09b 100644
+index 1a540e647e17..f4bbaaeff750 100644
 --- a/drivers/net/wireless/xradio/tx.c
 +++ b/drivers/net/wireless/xradio/tx.c
-@@ -1105,14 +1105,18 @@ void xradio_tx(struct ieee80211_hw *dev, struct ieee80211_tx_control *control, s
+@@ -1110,14 +1110,18 @@ void xradio_tx(struct ieee80211_hw *dev, struct ieee80211_tx_control *control, s
  	spin_lock_bh(&priv->ps_state_lock);
  	{
  		tid_update = xradio_tx_h_pm_state(priv, &t);

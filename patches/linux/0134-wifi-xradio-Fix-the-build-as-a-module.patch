@@ -10,7 +10,7 @@ thread when the driver is built in.
  1 file changed, 14 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
-index adfb29db0e5d..f0bab421a3db 100644
+index 6fa656966611..93d833409356 100644
 --- a/drivers/net/wireless/xradio/bh.c
 +++ b/drivers/net/wireless/xradio/bh.c
 @@ -56,6 +56,12 @@ static bool xradio_bh_rt = true;

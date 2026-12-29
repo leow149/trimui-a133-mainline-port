@@ -16,10 +16,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 36 insertions(+)
 
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index 1c5d27abc616..a3ef3b3945ad 100644
+index d81e0691dbfd..e30a1dcc8e75 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
-@@ -979,6 +979,34 @@ static const struct musb_hdrc_config sunxi_musb_hdrc_config_4eps = {
+@@ -962,6 +962,34 @@ static const struct musb_hdrc_config sunxi_musb_hdrc_config_4eps = {
  	.ram_bits	= SUNXI_MUSB_RAM_BITS,
  };
  
@@ -54,7 +54,7 @@ index 1c5d27abc616..a3ef3b3945ad 100644
  static void sunxi_musb_unregister_usb_phy(void *data)
  {
  	usb_phy_generic_unregister(data);
-@@ -1148,6 +1176,12 @@ static const struct sunxi_musb_cfg sun8i_h3_musb_cfg = {
+@@ -1131,6 +1159,12 @@ static const struct sunxi_musb_cfg sun8i_h3_musb_cfg = {
  	.no_configdata = true,
  };
  
@@ -67,7 +67,7 @@ index 1c5d27abc616..a3ef3b3945ad 100644
  static const struct sunxi_musb_cfg suniv_f1c100s_musb_cfg = {
  	.hdrc_config = &sunxi_musb_hdrc_config_5eps,
  	.has_sram = true,
-@@ -1164,6 +1198,8 @@ static const struct of_device_id sunxi_musb_match[] = {
+@@ -1147,6 +1181,8 @@ static const struct of_device_id sunxi_musb_match[] = {
  	  .data = &sun8i_a33_musb_cfg, },
  	{ .compatible = "allwinner,sun8i-h3-musb",
  	  .data = &sun8i_h3_musb_cfg, },

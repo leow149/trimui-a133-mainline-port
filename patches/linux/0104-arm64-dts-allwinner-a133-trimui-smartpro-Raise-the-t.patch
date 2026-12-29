@@ -8,15 +8,25 @@ The A133 datasheet recommends a junction temperature of up to 110 degrees, with
 an absolute maximum of 125. Start throttling at 90 instead of 80 degrees, which
 leaves room for the sensor accuracy of 3 to 5 degrees and for overshoot. Keep
 the critical trip points at 110 degrees, as in the stock firmware.
+
+The cooling states now count the operating points of the A133P.
 ---
- .../dts/allwinner/sun50i-a133-trimui-smartpro.dts     | 11 ++++++++---
- 1 file changed, 8 insertions(+), 3 deletions(-)
+ .../allwinner/sun50i-a133-trimui-smartpro.dts | 42 +++++++++++--------
+ 1 file changed, 24 insertions(+), 18 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index 826d5d5745fc..ae52e75007b0 100644
+index 826d5d5745fc..a2df77ed9b08 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-@@ -145,13 +145,13 @@ thermal-zones {
+@@ -139,19 +139,20 @@ rfkill-bt {
+ 	 * heating (CPU 88 C, GPU 86 C after 5 min, still rising). Add trips
+ 	 * that force deeper CPU throttling, and give the GPU zone trips too;
+ 	 * the GPU has no cooling device, but CPU and GPU share the die.
+-	 * cpufreq cooling states: 0..6 = 1464/1320/1200/1080/816/600/408 MHz.
++	 * cpufreq cooling states of the A133P:
++	 * 0..7 = 1800/1608/1416/1200/1008/816/600/408 MHz.
+ 	 */
+ 	thermal-zones {
  		cpu-thermal {
  			trips {
  				cpu_hot: cpu-hot {
@@ -32,7 +42,42 @@ index 826d5d5745fc..ae52e75007b0 100644
  					hysteresis = <2000>;
  					type = "passive";
  				};
-@@ -187,7 +187,7 @@ gpu-thermal {
+@@ -159,24 +160,24 @@ cpu_very_hot: cpu-very-hot {
+ 
+ 			cooling-maps {
+ 				map0 {
+-					cooling-device = <&cpu0 THERMAL_NO_LIMIT 2>,
+-							 <&cpu1 THERMAL_NO_LIMIT 2>,
+-							 <&cpu2 THERMAL_NO_LIMIT 2>,
+-							 <&cpu3 THERMAL_NO_LIMIT 2>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT 3>,
++							 <&cpu1 THERMAL_NO_LIMIT 3>,
++							 <&cpu2 THERMAL_NO_LIMIT 3>,
++							 <&cpu3 THERMAL_NO_LIMIT 3>;
+ 				};
+ 
+ 				map1 {
+ 					trip = <&cpu_hot>;
+-					cooling-device = <&cpu0 3 4>, <&cpu1 3 4>,
+-							 <&cpu2 3 4>, <&cpu3 3 4>;
++					cooling-device = <&cpu0 4 5>, <&cpu1 4 5>,
++							 <&cpu2 4 5>, <&cpu3 4 5>;
+ 				};
+ 
+ 				map2 {
+ 					trip = <&cpu_very_hot>;
+-					cooling-device = <&cpu0 5 THERMAL_NO_LIMIT>,
+-							 <&cpu1 5 THERMAL_NO_LIMIT>,
+-							 <&cpu2 5 THERMAL_NO_LIMIT>,
+-							 <&cpu3 5 THERMAL_NO_LIMIT>;
++					cooling-device = <&cpu0 6 THERMAL_NO_LIMIT>,
++							 <&cpu1 6 THERMAL_NO_LIMIT>,
++							 <&cpu2 6 THERMAL_NO_LIMIT>,
++							 <&cpu3 6 THERMAL_NO_LIMIT>;
+ 				};
+ 			};
+ 		};
+@@ -187,7 +188,7 @@ gpu-thermal {
  
  			trips {
  				gpu_hot: gpu-hot {
@@ -41,7 +86,22 @@ index 826d5d5745fc..ae52e75007b0 100644
  					hysteresis = <2000>;
  					type = "passive";
  				};
-@@ -223,6 +223,11 @@ &codec {
+@@ -202,10 +203,10 @@ gpu-crit {
+ 			cooling-maps {
+ 				map0 {
+ 					trip = <&gpu_hot>;
+-					cooling-device = <&cpu0 3 THERMAL_NO_LIMIT>,
+-							 <&cpu1 3 THERMAL_NO_LIMIT>,
+-							 <&cpu2 3 THERMAL_NO_LIMIT>,
+-							 <&cpu3 3 THERMAL_NO_LIMIT>;
++					cooling-device = <&cpu0 4 THERMAL_NO_LIMIT>,
++							 <&cpu1 4 THERMAL_NO_LIMIT>,
++							 <&cpu2 4 THERMAL_NO_LIMIT>,
++							 <&cpu3 4 THERMAL_NO_LIMIT>;
+ 				};
+ 			};
+ 		};
+@@ -223,6 +224,11 @@ &codec {
  	status = "okay";
  };
  

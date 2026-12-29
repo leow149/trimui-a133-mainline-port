@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 17:05:54 +0100
+Subject: [PATCH] dt-bindings: opp: allwinner,sun50i-h6: Add the A133P variant
+ cell
+
+The A133P is a faster variant of the A133, with its own operating points. The
+speed grade in the efuses doesn't tell the two apart, but the first 16 bits of
+the SID do. Allow a second nvmem cell for them on the A100/A133. With two
+cells, their names are required.
+---
+ .../allwinner,sun50i-h6-operating-points.yaml | 20 ++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/opp/allwinner,sun50i-h6-operating-points.yaml b/Documentation/devicetree/bindings/opp/allwinner,sun50i-h6-operating-points.yaml
+index 75ab552f6ecd..3470cfa7042c 100644
+--- a/Documentation/devicetree/bindings/opp/allwinner,sun50i-h6-operating-points.yaml
++++ b/Documentation/devicetree/bindings/opp/allwinner,sun50i-h6-operating-points.yaml
+@@ -27,13 +27,21 @@ properties:
+       - allwinner,sun50i-h616-operating-points
+ 
+   nvmem-cells:
++    minItems: 1
++    maxItems: 2
+     description: |
+       A phandle pointing to a nvmem-cells node representing the efuse
+       register that has information about the speedbin that is used
+       to select the right frequency/voltage value pair. Please refer
+       to the nvmem-cells bindings in
+       Documentation/devicetree/bindings/nvmem/nvmem.yaml and also the
+-      examples below.
++      examples below. An optional second cell on the A100/A133 tells the
++      faster A133P variant apart, which has its own operating points.
++
++  nvmem-cell-names:
++    items:
++      - const: speed
++      - const: variant
+ 
+   opp-shared: true
+ 
+@@ -63,6 +71,16 @@ patternProperties:
+ 
+     unevaluatedProperties: false
+ 
++if:
++  properties:
++    nvmem-cells:
++      minItems: 2
++  required:
++    - nvmem-cells
++then:
++  required:
++    - nvmem-cell-names
++
+ additionalProperties: false
+ 
+ examples:

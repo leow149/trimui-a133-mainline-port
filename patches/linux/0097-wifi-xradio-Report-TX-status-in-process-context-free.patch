@@ -24,10 +24,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 23 insertions(+), 10 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/tx.c b/drivers/net/wireless/xradio/tx.c
-index cd08084e328e..e02ba6eff6cf 100644
+index dbbc0c376bca..e4f180c6eb90 100644
 --- a/drivers/net/wireless/xradio/tx.c
 +++ b/drivers/net/wireless/xradio/tx.c
-@@ -927,6 +927,10 @@ xradio_tx_h_skb_pad(struct xradio_common *priv, struct xradio_txinfo *t,
+@@ -932,6 +932,10 @@ xradio_tx_h_skb_pad(struct xradio_common *priv, struct xradio_txinfo *t,
  	return 0;
  }
  
@@ -38,7 +38,7 @@ index cd08084e328e..e02ba6eff6cf 100644
  void xradio_tx(struct ieee80211_hw *dev, struct ieee80211_tx_control *control, struct sk_buff *skb)
  {
  	struct xradio_common *hw_priv = dev->priv;
-@@ -1124,7 +1128,9 @@ void xradio_tx(struct ieee80211_hw *dev, struct ieee80211_tx_control *control, s
+@@ -1129,7 +1133,9 @@ void xradio_tx(struct ieee80211_hw *dev, struct ieee80211_tx_control *control, s
  drop:
  	/* t.hdr, not frame: the head may have been reallocated. */
  	dev_dbg(hw_priv->pdev, "dropped tx at line %d, fctl=0x%04x.\n", ret, t.hdr->frame_control);
@@ -49,7 +49,7 @@ index cd08084e328e..e02ba6eff6cf 100644
  	return;
  }
  
-@@ -1422,25 +1428,32 @@ static void xradio_notify_buffered_tx(struct xradio_vif *priv,
+@@ -1427,25 +1433,32 @@ static void xradio_notify_buffered_tx(struct xradio_vif *priv,
  #endif /* CONFIG_XRADIO_USE_EXTENSIONS */
  }
  

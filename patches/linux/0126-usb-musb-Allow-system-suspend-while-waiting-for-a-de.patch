@@ -13,10 +13,10 @@ connected.
  1 file changed, 7 insertions(+)
 
 diff --git a/drivers/usb/musb/musb_host.c b/drivers/usb/musb/musb_host.c
-index 54f7253c60b5..856728dafa4b 100644
+index aaa6ae66ddf1..a8ed2fa7b504 100644
 --- a/drivers/usb/musb/musb_host.c
 +++ b/drivers/usb/musb/musb_host.c
-@@ -2536,6 +2536,13 @@ static int musb_bus_suspend(struct usb_hcd *hcd)
+@@ -2531,6 +2531,13 @@ static int musb_bus_suspend(struct usb_hcd *hcd)
  		devctl = musb_readb(musb->mregs, MUSB_DEVCTL);
  		if ((devctl & MUSB_DEVCTL_VBUS) == MUSB_DEVCTL_VBUS)
  			musb_set_state(musb, OTG_STATE_A_WAIT_BCON);

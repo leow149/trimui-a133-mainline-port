@@ -15,10 +15,10 @@ one it could change the frequency about 900 times per second.
  1 file changed, 38 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index 58e9d576473d..dab18c263a81 100644
+index beac6ab8ceb1..8f89c15072e5 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-@@ -232,6 +232,44 @@ &cpu0 {
+@@ -233,6 +233,44 @@ &cpu0 {
  	cpu-supply = <&reg_vdd_cpu>;
  };
  

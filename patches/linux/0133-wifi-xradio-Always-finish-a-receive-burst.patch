@@ -11,7 +11,7 @@ was gone.
  1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
-index 4d5d89abeb77..adfb29db0e5d 100644
+index 7f6c892a3704..6fa656966611 100644
 --- a/drivers/net/wireless/xradio/bh.c
 +++ b/drivers/net/wireless/xradio/bh.c
 @@ -914,7 +914,8 @@ static int xradio_bh_exchange(struct xradio_common *hw_priv) {

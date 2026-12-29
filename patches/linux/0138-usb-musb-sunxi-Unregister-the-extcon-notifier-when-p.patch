@@ -20,7 +20,7 @@ before the work that it schedules is cancelled.
  1 file changed, 9 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index d717ff86923d..93788e1240aa 100644
+index 5ed17798281a..7fd0eaf106e8 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
 @@ -252,14 +252,14 @@ static int sunxi_musb_init(struct musb *musb)

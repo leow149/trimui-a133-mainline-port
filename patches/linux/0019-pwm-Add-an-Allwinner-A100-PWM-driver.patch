@@ -69,7 +69,7 @@ index 5630a521a7cf..0222ad7dc4e8 100644
  obj-$(CONFIG_PWM_TH1520)	+= pwm_th1520.o
 diff --git a/drivers/pwm/pwm-sun50i-a100.c b/drivers/pwm/pwm-sun50i-a100.c
 new file mode 100644
-index 000000000000..0c0fc6f316b6
+index 000000000000..e6d75f9c88c9
 --- /dev/null
 +++ b/drivers/pwm/pwm-sun50i-a100.c
 @@ -0,0 +1,331 @@
@@ -295,7 +295,7 @@ index 000000000000..0c0fc6f316b6
 +	state->enabled = per & pcgr & A100_PWM_PER_EN(ch);
 +	if (!rate) {
 +		/* Clocked from APB1 (not set up by this driver) */
-+		state->enabled = false;
++		*state = (struct pwm_state){ };
 +		return 0;
 +	}
 +

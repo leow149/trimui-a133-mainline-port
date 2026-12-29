@@ -27,7 +27,7 @@ index b7e38ce87bed..870f53dae4a9 100644
  
  #ifdef AP_AGGREGATE_FW_FIX
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
-index b9b1d7cd2d60..2651c693c3cb 100644
+index 1cff78c35028..49452998ac5b 100644
 --- a/drivers/net/wireless/xradio/bh.c
 +++ b/drivers/net/wireless/xradio/bh.c
 @@ -38,6 +38,20 @@ static bool xradio_use_rx_thread;

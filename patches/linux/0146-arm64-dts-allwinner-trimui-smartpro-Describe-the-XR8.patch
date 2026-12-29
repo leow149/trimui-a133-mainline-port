@@ -11,7 +11,7 @@ instead of exposing its reset line as an rfkill switch.
  1 file changed, 13 insertions(+), 13 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index dab18c263a81..f8a23558e95d 100644
+index 8f89c15072e5..13c9e6b61f30 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 @@ -125,14 +125,6 @@ reg_vcc5v: regulator-vcc5v {
@@ -29,7 +29,7 @@ index dab18c263a81..f8a23558e95d 100644
  	/*
  	 * Passively cooled handheld: under combined CPU+GPU load the single
  	 * 80 C passive trip let step_wise settle at 1.2 GHz while the die kept
-@@ -774,16 +766,24 @@ &uart0 {
+@@ -775,16 +767,24 @@ &uart0 {
  };
  
  /*

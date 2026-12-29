@@ -25,7 +25,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 37 insertions(+), 20 deletions(-)
 
 diff --git a/drivers/usb/musb/sunxi.c b/drivers/usb/musb/sunxi.c
-index a3ef3b3945ad..d717ff86923d 100644
+index e30a1dcc8e75..5ed17798281a 100644
 --- a/drivers/usb/musb/sunxi.c
 +++ b/drivers/usb/musb/sunxi.c
 @@ -76,6 +76,7 @@ struct sunxi_musb_cfg {
@@ -36,7 +36,7 @@ index a3ef3b3945ad..d717ff86923d 100644
  };
  
  /* Our read/write methods need access and do not get passed in a musb ref :| */
-@@ -909,26 +910,40 @@ static void sunxi_musb_writew(void __iomem *addr, unsigned offset, u16 data)
+@@ -892,26 +893,40 @@ static void sunxi_musb_writew(void __iomem *addr, unsigned offset, u16 data)
  #define SUNXI_MUSB_DMA_QUIRK \
  	(IS_ENABLED(CONFIG_USB_SUNXI_DMA) ? MUSB_DMA_SUNXI : 0)
  
@@ -95,7 +95,7 @@ index a3ef3b3945ad..d717ff86923d 100644
  };
  
  #define SUNXI_MUSB_RAM_BITS	11
-@@ -1054,12 +1069,13 @@ static int sunxi_musb_probe(struct platform_device *pdev)
+@@ -1037,12 +1052,13 @@ static int sunxi_musb_probe(struct platform_device *pdev)
  		dev_err(&pdev->dev, "Invalid or missing 'dr_mode' property\n");
  		return -EINVAL;
  	}
@@ -111,7 +111,7 @@ index a3ef3b3945ad..d717ff86923d 100644
  	pdata.config = cfg->hdrc_config;
  
  	glue->dev = &pdev->dev;
-@@ -1180,6 +1196,7 @@ static const struct sunxi_musb_cfg sun50i_a100_musb_cfg = {
+@@ -1163,6 +1179,7 @@ static const struct sunxi_musb_cfg sun50i_a100_musb_cfg = {
  	.hdrc_config = &sunxi_musb_hdrc_config_a100,
  	.has_reset = true,
  	.no_configdata = true,

@@ -25,7 +25,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 42 insertions(+)
 
 diff --git a/drivers/watchdog/sunxi_wdt.c b/drivers/watchdog/sunxi_wdt.c
-index a6500ebf24ba..e63c88bea844 100644
+index a6500ebf24ba..074a44d82af9 100644
 --- a/drivers/watchdog/sunxi_wdt.c
 +++ b/drivers/watchdog/sunxi_wdt.c
 @@ -55,6 +55,7 @@ struct sunxi_wdt_dev {
@@ -44,14 +44,21 @@ index a6500ebf24ba..e63c88bea844 100644
  
  	if (sunxi_wdt_is_running(&sunxi_wdt->wdt_dev)) {
  		running_timeout = sunxi_wdt_get_timeout(&sunxi_wdt->wdt_dev);
-@@ -343,10 +345,50 @@ static int sunxi_wdt_probe(struct platform_device *pdev)
+@@ -333,6 +335,7 @@ static int sunxi_wdt_probe(struct platform_device *pdev)
+ 	}
+ 
+ 	watchdog_stop_on_reboot(&sunxi_wdt->wdt_dev);
++	watchdog_stop_ping_on_suspend(&sunxi_wdt->wdt_dev);
+ 	err = devm_watchdog_register_device(dev, &sunxi_wdt->wdt_dev);
+ 	if (unlikely(err))
+ 		return err;
+@@ -343,10 +346,49 @@ static int sunxi_wdt_probe(struct platform_device *pdev)
  	return 0;
  }
  
 +/*
-+ * The watchdog keeps counting during system sleep while whoever pings it
-+ * (a userspace daemon, or the watchdog core's worker when it runs without an
-+ * open file, WDOG_HW_RUNNING) is frozen, so stop it across suspend and re-arm
++ * The watchdog keeps counting during system sleep, when neither a userspace
++ * daemon nor the watchdog core pings it, so stop it across suspend and re-arm
 + * it (with a fresh timeout) on resume.
 + */
 +static int sunxi_wdt_suspend(struct device *dev)

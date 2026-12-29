@@ -15,10 +15,10 @@ Use 200 kHz, like the vendor device tree.
  1 file changed, 1 insertion(+)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index d4e6ebb6fabd..58e9d576473d 100644
+index 3eb4a04014aa..beac6ab8ceb1 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-@@ -558,6 +558,7 @@ &pwm {
+@@ -559,6 +559,7 @@ &pwm {
  };
  
  &r_i2c0 {

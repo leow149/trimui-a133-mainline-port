@@ -11,14 +11,14 @@ giving the colour of each channel.
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
- .../leds/allwinner,sun50i-a100-ledc.yaml      | 24 +++++++++++++++++++
- 1 file changed, 24 insertions(+)
+ .../leds/allwinner,sun50i-a100-ledc.yaml      | 29 +++++++++++++++++++
+ 1 file changed, 29 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml b/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml
-index 0b73fe5b662f..c53991838ba8 100644
+index 0b73fe5b662f..06c82168400d 100644
 --- a/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml
 +++ b/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml
-@@ -97,6 +97,30 @@ patternProperties:
+@@ -97,6 +97,35 @@ patternProperties:
          maximum: 1023
          description: Index of the LED in the series (must be contiguous)
  
@@ -35,12 +35,17 @@ index 0b73fe5b662f..c53991838ba8 100644
 +        unevaluatedProperties: false
 +        description:
 +          Optional, for a chain that mixes LED types with different channel
-+          orders. Gives the colour of channel N (in the order of
-+          allwinner,pixel-format) of this LED. Without these subnodes the
-+          channels are red, green and blue in that order.
++          orders. Gives the colour of the LED on channel N, which is the one
++          that allwinner,pixel-format calls red (0), green (1) or blue (2).
++          Without these subnodes the channels have those colours.
 +        properties:
 +          reg:
 +            maximum: 2
++
++          color:
++            description: One channel is one single-colour LED.
++            not:
++              enum: [8, 9] # LED_COLOR_ID_MULTI, LED_COLOR_ID_RGB
 +
 +        required:
 +          - reg

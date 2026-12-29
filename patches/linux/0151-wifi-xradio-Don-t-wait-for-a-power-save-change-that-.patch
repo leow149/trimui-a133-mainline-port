@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 17:36:05 +0100
+Subject: [PATCH] wifi: xradio: Don't wait for a power save change that a reset
+ cancels
+
+A power save change holds wsm_oper_lock until the firmware reports with
+an indication that it is done. When leaving a network, mac80211 changes
+the power save mode, and the driver resets the interface right after it.
+If the reset comes before the indication, the firmware never sends it,
+and the next power save change, scan or join waits forever with the
+wiphy lock held. Everything that needs RTNL hangs then, too.
+
+Release the lock when the firmware confirms the reset. Confirms and
+indications are handled in order by one thread, so an indication cannot
+end a later change.
+---
+ drivers/net/wireless/xradio/main.c   |  1 +
+ drivers/net/wireless/xradio/wsm.c    | 25 ++++++++++++++++++++-----
+ drivers/net/wireless/xradio/xradio.h |  2 ++
+ 3 files changed, 23 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/main.c b/drivers/net/wireless/xradio/main.c
+index af274beb3261..4c131155b87d 100644
+--- a/drivers/net/wireless/xradio/main.c
++++ b/drivers/net/wireless/xradio/main.c
+@@ -353,6 +353,7 @@ static struct ieee80211_hw *xradio_init_common(size_t hw_priv_data_len)
+ 	mutex_init(&hw_priv->tx_skb_lock);
+ 	mutex_init(&hw_priv->conf_mutex);
+ 	sema_init(&hw_priv->wsm_oper_lock, 1);
++	hw_priv->wsm_pm_if_id = -1;
+ 	atomic_set(&hw_priv->tx_lock, 0);
+ 	sema_init(&hw_priv->tx_lock_sem, 1);
+ 
+diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
+index 93a9a16fa73a..1307cc68cc3a 100644
+--- a/drivers/net/wireless/xradio/wsm.c
++++ b/drivers/net/wireless/xradio/wsm.c
+@@ -110,6 +110,13 @@ static inline void wsm_oper_unlock(struct xradio_common *hw_priv)
+ 	up(&hw_priv->wsm_oper_lock);
+ }
+ 
++/* Ends the power save change of an interface, if there is one in progress */
++static void wsm_set_pm_done(struct xradio_common *hw_priv, int if_id)
++{
++	if (cmpxchg(&hw_priv->wsm_pm_if_id, if_id, -1) == if_id)
++		wsm_oper_unlock(hw_priv);
++}
++
+ /* ******************************************************************** */
+ /* WSM API implementation						*/
+ 
+@@ -986,11 +993,12 @@ int wsm_set_pm(struct xradio_common *hw_priv, const struct wsm_set_pm *arg,
+ 	WSM_PUT8(buf, arg->apPsmChangePeriod);
+ 	WSM_PUT8(buf, arg->minAutoPsPollPeriod);
+ 
++	WRITE_ONCE(hw_priv->wsm_pm_if_id, if_id);
+ 	ret = wsm_cmd_send(hw_priv, buf, NULL, 0x0010, WSM_CMD_TIMEOUT, if_id);
+ 
+ 	wsm_cmd_unlock(hw_priv);
+ 	if (ret)
+-		wsm_oper_unlock(hw_priv);
++		wsm_set_pm_done(hw_priv, if_id);
+ 
+ 	return ret;
+ 
+@@ -1776,10 +1784,10 @@ static int wsm_channel_switch_indication(struct xradio_common *hw_priv,
+ 	return -EINVAL;
+ }
+ 
+-static int wsm_set_pm_indication(struct xradio_common *hw_priv,
+-					struct wsm_buf *buf)
++static int wsm_set_pm_indication(struct xradio_common *hw_priv, int if_id,
++				 struct wsm_buf *buf)
+ {
+-	wsm_oper_unlock(hw_priv);
++	wsm_set_pm_done(hw_priv, if_id);
+ 	return 0;
+ }
+ 
+@@ -2432,6 +2440,12 @@ int wsm_handle_rx(struct xradio_common *hw_priv, int id,
+ 					"wsm_generic_confirm "
+ 					"failed for request 0x%.4X.\n",
+ 					id & ~0x0400);
++			/*
++			 * A reset cancels a power save change: its indication
++			 * does not come any more.
++			 */
++			if (id == 0x040A && !ret)
++				wsm_set_pm_done(hw_priv, interface_link_id);
+ 			break;
+ 		default:
+ 			BUG_ON(1);
+@@ -2467,7 +2481,8 @@ int wsm_handle_rx(struct xradio_common *hw_priv, int id,
+ 			ret = wsm_channel_switch_indication(hw_priv, &wsm_buf);
+ 			break;
+ 		case 0x0809:
+-			ret = wsm_set_pm_indication(hw_priv, &wsm_buf);
++			ret = wsm_set_pm_indication(hw_priv, interface_link_id,
++						    &wsm_buf);
+ 			break;
+ 		case 0x0806:
+ #ifdef ROAM_OFFLOAD
+diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
+index 8e4b09b738e1..221cf5d65e28 100644
+--- a/drivers/net/wireless/xradio/xradio.h
++++ b/drivers/net/wireless/xradio/xradio.h
+@@ -312,6 +312,8 @@ struct xradio_common {
+ 	 * released by the indication that ends the operation.
+ 	 */
+ 	struct semaphore		wsm_oper_lock;
++	/* Interface whose power save change holds wsm_oper_lock, or -1 */
++	int				wsm_pm_if_id;
+ 	struct delayed_work		rem_chan_timeout;
+ 	atomic_t			remain_on_channel;
+ 	int				roc_if_id;

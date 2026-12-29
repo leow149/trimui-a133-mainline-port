@@ -4,8 +4,8 @@ Date: Fri, 25 Dec 2026 19:34:46 +0100
 Subject: [PATCH] media: cedrus: Add the A100 variant without 10-bit H.265
 
 The manual lists H.265 Main profile only, and 10-bit streams decode with an
-error that builds up over the picture. With the H6 fallback, the driver
-accepted them anyway. Reject them, so that userspace decodes in software.
+error that builds up over the picture. The variant of the H6
+would accept them anyway. Reject them, so that userspace decodes in software.
 ---
  drivers/staging/media/sunxi/cedrus/cedrus.c | 14 ++++++++++++++
  1 file changed, 14 insertions(+)

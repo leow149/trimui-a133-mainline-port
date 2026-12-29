@@ -31,10 +31,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 32 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/tx.c b/drivers/net/wireless/xradio/tx.c
-index fa740cb9450a..90578e00a31a 100644
+index a533c9521e53..47ec878b9967 100644
 --- a/drivers/net/wireless/xradio/tx.c
 +++ b/drivers/net/wireless/xradio/tx.c
-@@ -882,18 +882,41 @@ xradio_tx_h_ht40(struct xradio_common *hw_priv, struct xradio_txinfo *t,
+@@ -887,18 +887,41 @@ xradio_tx_h_ht40(struct xradio_common *hw_priv, struct xradio_txinfo *t,
  		ht->TxRateEntry = entries[0];
  }
  
@@ -82,7 +82,7 @@ index fa740cb9450a..90578e00a31a 100644
  	return 0;
  }
  
-@@ -1054,7 +1077,7 @@ void xradio_tx(struct ieee80211_hw *dev, struct ieee80211_tx_control *control, s
+@@ -1059,7 +1082,7 @@ void xradio_tx(struct ieee80211_hw *dev, struct ieee80211_tx_control *control, s
  		goto drop;
  	}
  
@@ -91,7 +91,7 @@ index fa740cb9450a..90578e00a31a 100644
  	if (ret) {
  		ret = __LINE__;
  		goto drop;
-@@ -1092,7 +1115,8 @@ void xradio_tx(struct ieee80211_hw *dev, struct ieee80211_tx_control *control, s
+@@ -1097,7 +1120,8 @@ void xradio_tx(struct ieee80211_hw *dev, struct ieee80211_tx_control *control, s
  	return;
  
  drop:

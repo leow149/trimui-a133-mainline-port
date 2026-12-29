@@ -22,8 +22,8 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
  drivers/input/joystick/Kconfig               |  11 +
  drivers/input/joystick/Makefile              |   1 +
- drivers/input/joystick/trimui-smartpro-pad.c | 353 +++++++++++++++++++
- 3 files changed, 365 insertions(+)
+ drivers/input/joystick/trimui-smartpro-pad.c | 356 +++++++++++++++++++
+ 3 files changed, 368 insertions(+)
  create mode 100644 drivers/input/joystick/trimui-smartpro-pad.c
 
 diff --git a/drivers/input/joystick/Kconfig b/drivers/input/joystick/Kconfig
@@ -60,10 +60,10 @@ index 9976f596a920..53952b31e6bd 100644
  obj-$(CONFIG_JOYSTICK_WARRIOR)		+= warrior.o
 diff --git a/drivers/input/joystick/trimui-smartpro-pad.c b/drivers/input/joystick/trimui-smartpro-pad.c
 new file mode 100644
-index 000000000000..8db6e038e322
+index 000000000000..8d94cd02f5f6
 --- /dev/null
 +++ b/drivers/input/joystick/trimui-smartpro-pad.c
-@@ -0,0 +1,353 @@
+@@ -0,0 +1,356 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * TrimUI Smart Pro gamepad
@@ -336,6 +336,9 @@ index 000000000000..8db6e038e322
 +	put_device(rdev);
 +	if (!link)
 +		return dev_err_probe(dev, -EINVAL, "cannot link right pad\n");
++	if (!right)
++		return dev_err_probe(dev, -EPROBE_DEFER,
++				     "right pad was unbound\n");
 +
 +	input = devm_input_allocate_device(dev);
 +	if (!input)

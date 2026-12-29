@@ -11,7 +11,7 @@ order at shutdown.
  1 file changed, 21 insertions(+), 7 deletions(-)
 
 diff --git a/sound/soc/sunxi/sun4i-codec.c b/sound/soc/sunxi/sun4i-codec.c
-index 00750430765c..e68b84915d95 100644
+index 92c233636f9c..fcf2d25fd115 100644
 --- a/sound/soc/sunxi/sun4i-codec.c
 +++ b/sound/soc/sunxi/sun4i-codec.c
 @@ -1786,16 +1786,20 @@ static int sun4i_codec_spk_event(struct snd_soc_dapm_widget *w,
@@ -42,7 +42,7 @@ index 00750430765c..e68b84915d95 100644
  	}
  
  	return 0;
-@@ -2689,6 +2693,15 @@ static void sun4i_codec_remove(struct platform_device *pdev)
+@@ -2690,6 +2694,15 @@ static void sun4i_codec_remove(struct platform_device *pdev)
  	snd_soc_unregister_card(card);
  }
  
@@ -58,7 +58,7 @@ index 00750430765c..e68b84915d95 100644
  static struct platform_driver sun4i_codec_driver = {
  	.driver = {
  		.name = "sun4i-codec",
-@@ -2697,6 +2710,7 @@ static struct platform_driver sun4i_codec_driver = {
+@@ -2698,6 +2711,7 @@ static struct platform_driver sun4i_codec_driver = {
  	},
  	.probe = sun4i_codec_probe,
  	.remove = sun4i_codec_remove,

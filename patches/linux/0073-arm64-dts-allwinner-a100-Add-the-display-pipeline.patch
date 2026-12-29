@@ -18,7 +18,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 161 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
-index 76ad1e86ac6e..fe14840bf9de 100644
+index d8e05ae74416..ed8d7391a296 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 @@ -7,8 +7,11 @@
@@ -47,7 +47,7 @@ index 76ad1e86ac6e..fe14840bf9de 100644
  	dcxo24M: dcxo24M-clk {
  		compatible = "fixed-clock";
  		clock-frequency = <24000000>;
-@@ -678,6 +688,157 @@ ohci1: usb@5200400 {
+@@ -677,6 +687,157 @@ ohci1: usb@5200400 {
  			status = "disabled";
  		};
  

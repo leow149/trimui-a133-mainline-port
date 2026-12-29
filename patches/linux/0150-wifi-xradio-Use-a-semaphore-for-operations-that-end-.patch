@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 17:35:54 +0100
+Subject: [PATCH] wifi: xradio: Use a semaphore for operations that end with an
+ indication
+
+wsm_oper_lock is taken by the task that starts a scan or a power save
+change, and released by the thread that receives the indication of the
+firmware. Only the owner of a mutex may unlock it, so use a semaphore,
+as the scan code does.
+---
+ drivers/net/wireless/xradio/main.c   | 3 +--
+ drivers/net/wireless/xradio/pm.c     | 8 ++++----
+ drivers/net/wireless/xradio/wsm.c    | 4 ++--
+ drivers/net/wireless/xradio/xradio.h | 6 +++++-
+ 4 files changed, 12 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/main.c b/drivers/net/wireless/xradio/main.c
+index dcab237eca76..af274beb3261 100644
+--- a/drivers/net/wireless/xradio/main.c
++++ b/drivers/net/wireless/xradio/main.c
+@@ -352,7 +352,7 @@ static struct ieee80211_hw *xradio_init_common(size_t hw_priv_data_len)
+ 	mutex_init(&hw_priv->wsm_cmd_mux);
+ 	mutex_init(&hw_priv->tx_skb_lock);
+ 	mutex_init(&hw_priv->conf_mutex);
+-	mutex_init(&hw_priv->wsm_oper_lock);
++	sema_init(&hw_priv->wsm_oper_lock, 1);
+ 	atomic_set(&hw_priv->tx_lock, 0);
+ 	sema_init(&hw_priv->tx_lock_sem, 1);
+ 
+@@ -448,7 +448,6 @@ static void xradio_free_common(struct ieee80211_hw *dev)
+ 
+ 	cancel_work_sync(&hw_priv->query_work);
+ 	del_timer_sync(&hw_priv->ba_timer);
+-	mutex_destroy(&hw_priv->wsm_oper_lock);
+ 	mutex_destroy(&hw_priv->conf_mutex);
+ 	mutex_destroy(&hw_priv->wsm_cmd_mux);
+ 	wsm_buf_deinit(&hw_priv->wsm_cmd_buf);
+diff --git a/drivers/net/wireless/xradio/pm.c b/drivers/net/wireless/xradio/pm.c
+index 0f4f573a8acd..de994c1018c3 100644
+--- a/drivers/net/wireless/xradio/pm.c
++++ b/drivers/net/wireless/xradio/pm.c
+@@ -423,7 +423,7 @@ int xradio_wow_suspend(struct ieee80211_hw *hw, struct cfg80211_wowlan *wowlan)
+ 	}
+ 
+ 	/* Make sure there is no wsm_oper_lock in progress. */
+-	if (!mutex_trylock(&hw_priv->wsm_oper_lock)) {
++	if (down_trylock(&hw_priv->wsm_oper_lock)) {
+ 		pm_printk(XRADIO_DBG_WARN, "Don't suspend "
+ 			   "because of wsm_oper_lock.\n");
+ 		mutex_unlock(&hw_priv->conf_mutex);
+@@ -511,7 +511,7 @@ int xradio_wow_suspend(struct ieee80211_hw *hw, struct cfg80211_wowlan *wowlan)
+ 	up(&hw_priv->scan.lock);
+ revert1:
+ 	mutex_unlock(&hw_priv->conf_mutex);
+-	mutex_unlock(&hw_priv->wsm_oper_lock);
++	up(&hw_priv->wsm_oper_lock);
+ 	return -EBUSY;
+ }
+ 
+@@ -683,7 +683,7 @@ int xradio_wow_resume(struct ieee80211_hw *hw)
+ 
+ 	/* Unlock configuration mutex */
+ 	mutex_unlock(&hw_priv->conf_mutex);
+-	mutex_unlock(&hw_priv->wsm_oper_lock);
++	up(&hw_priv->wsm_oper_lock);
+ 
+ 	return ret;
+ }
+@@ -797,7 +797,7 @@ static int xradio_poweroff_resume(struct xradio_common *hw_priv)
+ 	wsm_unlock_tx(hw_priv);
+ 	up(&hw_priv->scan.lock);
+ 	mutex_unlock(&hw_priv->conf_mutex);
+-	mutex_unlock(&hw_priv->wsm_oper_lock);
++	up(&hw_priv->wsm_oper_lock);
+ 	//if (schedule_work(&hw_priv->hw_restart_work) <= 0)
+ 	//	pm_printk(XRADIO_DBG_ERROR, "%s restart_work failed!\n", __func__);
+ 	return 0;
+diff --git a/drivers/net/wireless/xradio/wsm.c b/drivers/net/wireless/xradio/wsm.c
+index 00589c507671..93a9a16fa73a 100644
+--- a/drivers/net/wireless/xradio/wsm.c
++++ b/drivers/net/wireless/xradio/wsm.c
+@@ -102,12 +102,12 @@ static inline void wsm_cmd_unlock(struct xradio_common *hw_priv)
+ 
+ static inline void wsm_oper_lock(struct xradio_common *hw_priv)
+ {
+-	mutex_lock(&hw_priv->wsm_oper_lock);
++	down(&hw_priv->wsm_oper_lock);
+ }
+ 
+ static inline void wsm_oper_unlock(struct xradio_common *hw_priv)
+ {
+-	mutex_unlock(&hw_priv->wsm_oper_lock);
++	up(&hw_priv->wsm_oper_lock);
+ }
+ 
+ /* ******************************************************************** */
+diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
+index dcb8b677b506..8e4b09b738e1 100644
+--- a/drivers/net/wireless/xradio/xradio.h
++++ b/drivers/net/wireless/xradio/xradio.h
+@@ -307,7 +307,11 @@ struct xradio_common {
+ 	struct ieee80211_iface_limit		if_limits3[2];
+ 	struct ieee80211_iface_combination	if_combs[3];
+ 
+-	struct mutex			wsm_oper_lock;
++	/*
++	 * Held for a whole scan or power save change: taken by the caller,
++	 * released by the indication that ends the operation.
++	 */
++	struct semaphore		wsm_oper_lock;
+ 	struct delayed_work		rem_chan_timeout;
+ 	atomic_t			remain_on_channel;
+ 	int				roc_if_id;

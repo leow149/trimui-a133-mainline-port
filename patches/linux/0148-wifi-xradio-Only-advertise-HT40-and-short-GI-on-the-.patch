@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 17:05:39 +0100
+Subject: [PATCH] wifi: xradio: Only advertise HT40 and short GI on the XR829
+
+The firmware of the XR819 has no way to set the channel width or the guard
+interval. Give each device its own copy of the band, and remove these
+capabilities there.
+---
+ drivers/net/wireless/xradio/main.c   | 9 ++++++++-
+ drivers/net/wireless/xradio/xradio.h | 1 +
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/xradio/main.c b/drivers/net/wireless/xradio/main.c
+index 3c9a6657ceb3..352aa77ff8f2 100644
+--- a/drivers/net/wireless/xradio/main.c
++++ b/drivers/net/wireless/xradio/main.c
+@@ -318,7 +318,8 @@ static struct ieee80211_hw *xradio_init_common(size_t hw_priv_data_len)
+ 	hw->extra_tx_headroom = WSM_TX_EXTRA_HEADROOM +
+ 	                        8  /* TKIP IV */      +
+ 	                        12 /* TKIP ICV and MIC */;
+-	hw->wiphy->bands[NL80211_BAND_2GHZ] = &xradio_band_2ghz;
++	hw_priv->band_2ghz = xradio_band_2ghz;
++	hw->wiphy->bands[NL80211_BAND_2GHZ] = &hw_priv->band_2ghz;
+ 	hw->queues         = AC_QUEUE_NUM;
+ 	hw->max_rates      = MAX_RATES_STAGE;
+ 	hw->max_rate_tries = MAX_RATES_RETRY;
+@@ -485,6 +486,12 @@ static int xradio_register_common(struct ieee80211_hw *dev)
+ 	hw_priv->driver_ready = 1;
+ 	wake_up(&hw_priv->wsm_startup_done);
+ 
++	/* Only the HT40 API can set the channel width and guard interval. */
++	if (!xradio_ht40_api(hw_priv))
++		hw_priv->band_2ghz.ht_cap.cap &=
++			~(IEEE80211_HT_CAP_SUP_WIDTH_20_40 |
++			  IEEE80211_HT_CAP_SGI_20 | IEEE80211_HT_CAP_SGI_40);
++
+ 	SET_IEEE80211_DEV(dev, hw_priv->pdev);
+ 	err = ieee80211_register_hw(dev);
+ 	if (err) {
+diff --git a/drivers/net/wireless/xradio/xradio.h b/drivers/net/wireless/xradio/xradio.h
+index 9786dab5dec7..dcb8b677b506 100644
+--- a/drivers/net/wireless/xradio/xradio.h
++++ b/drivers/net/wireless/xradio/xradio.h
+@@ -191,6 +191,7 @@ struct xradio_common {
+ 	const struct firmware		*sdd;
+ 	struct ieee80211_rate		*rates;
+ 	struct ieee80211_rate		*mcs_rates;
++	struct ieee80211_supported_band	band_2ghz;
+ 	u8 mac_addr[ETH_ALEN];
+ 	/*TODO:COMBO: To be made per VIFF after mac80211 support */
+ 	struct ieee80211_channel	*channel;

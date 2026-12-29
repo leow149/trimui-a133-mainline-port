@@ -21,7 +21,7 @@ in the chip and the bus thread finds it at its next poll.
  5 files changed, 15 insertions(+), 95 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
-index 2fa7d0e2c390..5fb9f5b1950a 100644
+index b6e7e3647be5..5cf8caaa457b 100644
 --- a/drivers/net/wireless/xradio/bh.c
 +++ b/drivers/net/wireless/xradio/bh.c
 @@ -309,64 +309,6 @@ int wsm_release_buffer_to_fw(struct xradio_vif *priv, int count)

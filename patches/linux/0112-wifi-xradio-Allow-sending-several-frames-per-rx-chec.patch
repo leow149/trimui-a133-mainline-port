@@ -8,7 +8,7 @@ Subject: [PATCH] wifi: xradio: Allow sending several frames per rx check
  1 file changed, 13 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
-index d50c44393cca..83d6f7ae3f44 100644
+index 277341a65003..17d89d2a890b 100644
 --- a/drivers/net/wireless/xradio/bh.c
 +++ b/drivers/net/wireless/xradio/bh.c
 @@ -696,10 +696,15 @@ static int xradio_bh_tx(struct xradio_common *hw_priv){

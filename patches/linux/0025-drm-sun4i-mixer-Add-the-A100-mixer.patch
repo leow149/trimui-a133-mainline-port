@@ -13,14 +13,14 @@ left out until something drives and tests it.
 Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
- drivers/gpu/drm/sun4i/sun8i_mixer.c | 23 +++++++++++++++++++++++
- 1 file changed, 23 insertions(+)
+ drivers/gpu/drm/sun4i/sun8i_mixer.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
 
 diff --git a/drivers/gpu/drm/sun4i/sun8i_mixer.c b/drivers/gpu/drm/sun4i/sun8i_mixer.c
-index dbde80b32080..02fe963f5537 100644
+index dbde80b32080..bc1ce6645e5b 100644
 --- a/drivers/gpu/drm/sun4i/sun8i_mixer.c
 +++ b/drivers/gpu/drm/sun4i/sun8i_mixer.c
-@@ -853,6 +853,25 @@ static const struct sun8i_mixer_cfg sun50i_a64_mixer1_cfg = {
+@@ -853,6 +853,24 @@ static const struct sun8i_mixer_cfg sun50i_a64_mixer1_cfg = {
  	.vi_num		= 1,
  };
  
@@ -35,7 +35,6 @@ index dbde80b32080..02fe963f5537 100644
 +		.vi_scaler_num	= 2,
 +		.scaler_mask	= 0xf,
 +		.scanline_yuv	= 2560,
-+		.de2_fcc_alpha	= 1,
 +	},
 +	.de_type	= SUN8I_MIXER_DE2,
 +	.mod_rate	= 300000000,
@@ -46,7 +45,7 @@ index dbde80b32080..02fe963f5537 100644
  static const struct sun8i_mixer_cfg sun50i_h6_mixer0_cfg = {
  	.lay_cfg = {
  		.de_type	= SUN8I_MIXER_DE3,
-@@ -920,6 +939,10 @@ static const struct of_device_id sun8i_mixer_of_table[] = {
+@@ -920,6 +938,10 @@ static const struct of_device_id sun8i_mixer_of_table[] = {
  		.compatible = "allwinner,sun50i-a64-de2-mixer-1",
  		.data = &sun50i_a64_mixer1_cfg,
  	},

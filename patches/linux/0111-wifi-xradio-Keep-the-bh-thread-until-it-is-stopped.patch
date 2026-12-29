@@ -6,14 +6,32 @@ Subject: [PATCH] wifi: xradio: Keep the bh thread until it is stopped
 The bh thread returned on its own after a fatal error, and unbinding the
 driver then called kthread_stop() on a freed task (NULL dereference).
 ---
- drivers/net/wireless/xradio/bh.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
+ drivers/net/wireless/xradio/bh.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
-index 01d97facc779..d50c44393cca 100644
+index 01d97facc779..277341a65003 100644
 --- a/drivers/net/wireless/xradio/bh.c
 +++ b/drivers/net/wireless/xradio/bh.c
-@@ -831,5 +831,13 @@ static int xradio_bh(void *arg)
+@@ -812,13 +812,16 @@ static int xradio_bh(void *arg)
+ 				continue;
+ 			wake_up(&hw_priv->bh_evt_wq);
+ 			status = wait_event_interruptible(hw_priv->bh_wq,
+-					XRADIO_BH_RESUME == atomic_read(&hw_priv->bh_suspend));
++					XRADIO_BH_RESUME == atomic_read(&hw_priv->bh_suspend) ||
++					kthread_should_stop());
+ 
+ 			if (status < 0) {
+ 				dev_err(hw_priv->pdev, "Failed to wait for resume: %ld.\n",
+ 						status);
+ 				break;
+ 			}
++			if (kthread_should_stop())
++				break;
+ 			dev_dbg(hw_priv->pdev, "Host resume.\n");
+ 			atomic_cmpxchg(&hw_priv->bh_suspend, XRADIO_BH_RESUME,
+ 				       XRADIO_BH_RESUMED);
+@@ -831,5 +834,13 @@ static int xradio_bh(void *arg)
  	hw_priv->bh_error = 1;
  	wake_up(&hw_priv->bh_evt_wq);
  

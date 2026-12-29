@@ -1,0 +1,198 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 17:05:39 +0100
+Subject: [PATCH] wifi: xradio: Don't use frames that a flush can free
+
+The probe and join work use the queued frame while a flush can free it at any
+time. Work on a copy, and only finish the queued frame if it still exists.
+---
+ drivers/net/wireless/xradio/queue.c | 38 +++++++++++++++++++++++++++++
+ drivers/net/wireless/xradio/queue.h |  4 +++
+ drivers/net/wireless/xradio/scan.c  | 22 ++++++++---------
+ drivers/net/wireless/xradio/sta.c   | 15 +++++++-----
+ 4 files changed, 62 insertions(+), 17 deletions(-)
+
+diff --git a/drivers/net/wireless/xradio/queue.c b/drivers/net/wireless/xradio/queue.c
+index 83c83d501b84..9f0b096d38c7 100644
+--- a/drivers/net/wireless/xradio/queue.c
++++ b/drivers/net/wireless/xradio/queue.c
+@@ -693,6 +693,44 @@ int xradio_queue_get_skb(struct xradio_queue *queue, u32 packetID,
+ 	return ret;
+ }
+ 
++/*
++ * Copy a frame that is waiting for its TX confirm, for work items that need it
++ * for longer: a flush can free the frame itself at any time. Returns NULL if
++ * that has already happened.
++ */
++struct sk_buff *xradio_queue_copy_skb(struct xradio_queue *queue, u32 packetID,
++				      struct xradio_txpriv *txpriv)
++{
++	struct xradio_common *hw_priv = queue->stats->hw_priv;
++	const struct xradio_txpriv *priv;
++	struct sk_buff *skb, *copy = NULL;
++
++	mutex_lock(&hw_priv->tx_skb_lock);
++	if (!xradio_queue_get_skb(queue, packetID, &skb, &priv)) {
++		*txpriv = *priv;
++		copy = skb_copy(skb, GFP_KERNEL);
++	}
++	mutex_unlock(&hw_priv->tx_skb_lock);
++
++	return copy;
++}
++
++/* Finish a frame that was not handed to the firmware, unless it was flushed. */
++void xradio_queue_drop(struct xradio_common *hw_priv, struct xradio_queue *queue,
++		       u32 packetID, bool acked)
++{
++	const struct xradio_txpriv *priv;
++	struct sk_buff *skb;
++
++	mutex_lock(&hw_priv->tx_skb_lock);
++	if (!xradio_queue_get_skb(queue, packetID, &skb, &priv)) {
++		if (acked)
++			IEEE80211_SKB_CB(skb)->flags |= IEEE80211_TX_STAT_ACK;
++		xradio_queue_remove(queue, packetID);
++	}
++	mutex_unlock(&hw_priv->tx_skb_lock);
++}
++
+ void xradio_queue_lock(struct xradio_queue *queue)
+ {
+ 	spin_lock_bh(&queue->lock);
+diff --git a/drivers/net/wireless/xradio/queue.h b/drivers/net/wireless/xradio/queue.h
+index 2106cde158fc..2e0fda314b38 100644
+--- a/drivers/net/wireless/xradio/queue.h
++++ b/drivers/net/wireless/xradio/queue.h
+@@ -105,6 +105,10 @@ int xradio_queue_remove(struct xradio_queue *queue,
+ int xradio_queue_get_skb(struct xradio_queue *queue, u32 packetID,
+                          struct sk_buff **skb,
+                          const struct xradio_txpriv **txpriv);
++struct sk_buff *xradio_queue_copy_skb(struct xradio_queue *queue, u32 packetID,
++				      struct xradio_txpriv *txpriv);
++void xradio_queue_drop(struct xradio_common *hw_priv, struct xradio_queue *queue,
++		       u32 packetID, bool acked);
+ void xradio_queue_lock(struct xradio_queue *queue);
+ void xradio_queue_unlock(struct xradio_queue *queue);
+ bool xradio_queue_get_xmit_timestamp(struct xradio_queue *queue,
+diff --git a/drivers/net/wireless/xradio/scan.c b/drivers/net/wireless/xradio/scan.c
+index fdb23d4f5d2c..3cbebd1f4013 100644
+--- a/drivers/net/wireless/xradio/scan.c
++++ b/drivers/net/wireless/xradio/scan.c
+@@ -766,7 +766,7 @@ void xradio_probe_work(struct work_struct *work)
+ 	struct xradio_vif *priv;
+ 	u8 queueId = xradio_queue_get_queue_id(hw_priv->pending_frame_id);
+ 	struct xradio_queue *queue = &hw_priv->tx_queue[queueId];
+-	const struct xradio_txpriv *txpriv;
++	struct xradio_txpriv txpriv;
+ 	struct wsm_tx *wsm;
+ 	struct wsm_template_frame frame = {
+ 		.frame_type = WSM_FRAME_TYPE_PROBE_REQUEST,
+@@ -804,17 +804,21 @@ void xradio_probe_work(struct work_struct *work)
+ 		return;
+ 	}
+ 
+-	if (xradio_queue_get_skb(queue,	hw_priv->pending_frame_id, &frame.skb, &txpriv)) {
++	frame.skb = xradio_queue_copy_skb(queue, hw_priv->pending_frame_id, &txpriv);
++	if (!frame.skb) {
++		/* Gone already, or no memory: then it isn't sent. */
++		xradio_queue_drop(hw_priv, queue, hw_priv->pending_frame_id, false);
+ 		up(&hw_priv->scan.lock);
+ 		mutex_unlock(&hw_priv->conf_mutex);
+ 		wsm_unlock_tx(hw_priv);
+-		scan_printk(XRADIO_DBG_ERROR, "%s:xradio_queue_get_skb error!\n", __func__);
++		scan_printk(XRADIO_DBG_ERROR, "%s: no frame!\n", __func__);
+ 		return;
+ 	}
+-	priv = __xrwl_hwpriv_to_vifpriv(hw_priv, txpriv->if_id);
++	priv = __xrwl_hwpriv_to_vifpriv(hw_priv, txpriv.if_id);
+ 	if (!priv) {
+ 		up(&hw_priv->scan.lock);
+ 		mutex_unlock(&hw_priv->conf_mutex);
++		dev_kfree_skb(frame.skb);
+ 		scan_printk(XRADIO_DBG_ERROR, "%s:priv error!\n", __func__);
+ 		return;
+ 	}
+@@ -848,7 +852,7 @@ void xradio_probe_work(struct work_struct *work)
+ 	//}
+ 
+ 	ch[0].number = hw_priv->channel->hw_value;
+-	skb_pull(frame.skb, txpriv->offset);
++	skb_pull(frame.skb, txpriv.offset);
+ 	ies = &frame.skb->data[sizeof(struct ieee80211_hdr_3addr)];
+ 	ies_len = frame.skb->len - sizeof(struct ieee80211_hdr_3addr);
+ 
+@@ -890,12 +894,8 @@ void xradio_probe_work(struct work_struct *work)
+ 	}
+ 	mutex_unlock(&hw_priv->conf_mutex);
+ 
+-	skb_push(frame.skb, txpriv->offset);
+-	if (!ret)
+-		IEEE80211_SKB_CB(frame.skb)->flags |= IEEE80211_TX_STAT_ACK;
+-
+-	/* Fails if the frame was flushed meanwhile. */
+-	xradio_queue_remove(queue, hw_priv->pending_frame_id);
++	dev_kfree_skb(frame.skb);
++	xradio_queue_drop(hw_priv, queue, hw_priv->pending_frame_id, !ret);
+ 
+ 	if (ret) {
+ 		hw_priv->scan.direct_probe = 0;
+diff --git a/drivers/net/wireless/xradio/sta.c b/drivers/net/wireless/xradio/sta.c
+index 4a0f93b8cd3d..0f786f968e42 100644
+--- a/drivers/net/wireless/xradio/sta.c
++++ b/drivers/net/wireless/xradio/sta.c
+@@ -1379,7 +1379,7 @@ void xradio_join_work(struct work_struct *work)
+ 	struct xradio_common *hw_priv = xrwl_vifpriv_to_hwpriv(priv);
+ 	u8 queueId = xradio_queue_get_queue_id(hw_priv->pending_frame_id);
+ 	struct xradio_queue *queue = &hw_priv->tx_queue[queueId];
+-	const struct xradio_txpriv *txpriv = NULL;
++	struct xradio_txpriv txpriv;
+ 	struct sk_buff *skb = NULL;
+ 	const struct wsm_tx *wsm;
+ 	const struct ieee80211_hdr *frame;
+@@ -1396,13 +1396,14 @@ void xradio_join_work(struct work_struct *work)
+ 
+ 
+ 	BUG_ON(queueId >= 4);
+-	if (xradio_queue_get_skb(queue,	hw_priv->pending_frame_id,
+-			&skb, &txpriv)) {
++	skb = xradio_queue_copy_skb(queue, hw_priv->pending_frame_id, &txpriv);
++	if (!skb) {
++		xradio_queue_drop(hw_priv, queue, hw_priv->pending_frame_id, false);
+ 		wsm_unlock_tx(hw_priv);
+ 		return;
+ 	}
+ 	wsm = (struct wsm_tx *)&skb->data[0];
+-	frame = (struct ieee80211_hdr *)&skb->data[txpriv->offset];
++	frame = (struct ieee80211_hdr *)&skb->data[txpriv.offset];
+ 	bssid = &frame->addr1[0]; /* AP SSID in a 802.11 frame */
+ 
+ 	BUG_ON(!wsm);
+@@ -1420,7 +1421,8 @@ void xradio_join_work(struct work_struct *work)
+ 	bss = cfg80211_get_bss(hw_priv->hw->wiphy, hw_priv->channel,
+ 			bssid, NULL, 0, IEEE80211_BSS_TYPE_ANY, IEEE80211_PRIVACY_ANY);
+ 	if (!bss) {
+-		xradio_queue_remove(queue, hw_priv->pending_frame_id);
++		dev_kfree_skb(skb);
++		xradio_queue_drop(hw_priv, queue, hw_priv->pending_frame_id, false);
+ 		wsm_unlock_tx(hw_priv);
+ 		return;
+ 	}
+@@ -1539,7 +1541,7 @@ void xradio_join_work(struct work_struct *work)
+ 		if (wsm_join(hw_priv, &join, priv->if_id)) {
+ 			memset(&priv->join_bssid[0],
+ 				0, sizeof(priv->join_bssid));
+-			xradio_queue_remove(queue, hw_priv->pending_frame_id);
++			xradio_queue_drop(hw_priv, queue, hw_priv->pending_frame_id, false);
+ 			cancel_delayed_work_sync(&priv->join_timeout);
+ 		} else {
+ 			/* Upload keys */
+@@ -1558,6 +1560,7 @@ void xradio_join_work(struct work_struct *work)
+ 	}
+ 	mutex_unlock(&hw_priv->conf_mutex);
+ 	cfg80211_put_bss(hw_priv->hw->wiphy,bss);
++	dev_kfree_skb(skb);
+ 	wsm_unlock_tx(hw_priv);
+ }
+ 

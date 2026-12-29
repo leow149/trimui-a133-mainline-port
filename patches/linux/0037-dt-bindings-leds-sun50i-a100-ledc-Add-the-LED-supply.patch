@@ -14,7 +14,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 3 insertions(+)
 
 diff --git a/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml b/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml
-index c53991838ba8..8d68805b01bf 100644
+index 06c82168400d..d3b19ff6bb1e 100644
 --- a/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml
 +++ b/Documentation/devicetree/bindings/leds/allwinner,sun50i-a100-ledc.yaml
 @@ -56,6 +56,9 @@ properties:

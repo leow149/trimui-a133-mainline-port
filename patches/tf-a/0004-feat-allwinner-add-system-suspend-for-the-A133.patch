@@ -19,20 +19,20 @@ wakes the system at the start of one, which adds half a second per suspend
 on average. So measure the time with the R_TIMER, which runs from the same
 32768 Hz crystal, and use the RTC for its overflows.
 ---
- plat/allwinner/common/allwinner-common.mk     |   6 +
+ plat/allwinner/common/allwinner-common.mk     |  11 +
  plat/allwinner/common/include/sunxi_private.h |  15 +-
  plat/allwinner/common/sunxi_native_pm.c       |  59 +++-
  plat/allwinner/common/sunxi_pm.c              |  15 +-
  plat/allwinner/sun50i_a133/platform.mk        |  11 +
- plat/allwinner/sun50i_a133/sunxi_suspend.c    | 252 ++++++++++++++++++
- 6 files changed, 348 insertions(+), 10 deletions(-)
+ plat/allwinner/sun50i_a133/sunxi_suspend.c    | 257 ++++++++++++++++++
+ 6 files changed, 358 insertions(+), 10 deletions(-)
  create mode 100644 plat/allwinner/sun50i_a133/sunxi_suspend.c
 
 diff --git a/plat/allwinner/common/allwinner-common.mk b/plat/allwinner/common/allwinner-common.mk
-index 816eb512d5d2..6573633188f0 100644
+index 816eb512d5d2..265c42ad2313 100644
 --- a/plat/allwinner/common/allwinner-common.mk
 +++ b/plat/allwinner/common/allwinner-common.mk
-@@ -43,6 +43,12 @@ SUNXI_NATIVE_CPU_IDLE	?=	0
+@@ -43,6 +43,17 @@ SUNXI_NATIVE_CPU_IDLE	?=	0
  
  $(call assert_boolean,SUNXI_NATIVE_CPU_IDLE)
  $(eval $(call add_define,SUNXI_NATIVE_CPU_IDLE))
@@ -42,6 +42,11 @@ index 816eb512d5d2..6573633188f0 100644
 +
 +$(call assert_boolean,SUNXI_NATIVE_SYS_SUSPEND)
 +$(eval $(call add_define,SUNXI_NATIVE_SYS_SUSPEND))
++
++ifeq (${SUNXI_NATIVE_SYS_SUSPEND}-${SUNXI_NATIVE_CPU_IDLE},1-0)
++        $(error "SUNXI_NATIVE_SYS_SUSPEND needs SUNXI_NATIVE_CPU_IDLE")
++endif
++
  $(call assert_boolean,SUNXI_PSCI_USE_NATIVE)
  $(call assert_boolean,SUNXI_PSCI_USE_SCPI)
  $(eval $(call add_define,SUNXI_PSCI_USE_NATIVE))
@@ -239,10 +244,10 @@ index f2cf0f229f9f..554ad85e25e2 100644
 +endif
 diff --git a/plat/allwinner/sun50i_a133/sunxi_suspend.c b/plat/allwinner/sun50i_a133/sunxi_suspend.c
 new file mode 100644
-index 000000000000..02979536ec6a
+index 000000000000..663b1b54bbc1
 --- /dev/null
 +++ b/plat/allwinner/sun50i_a133/sunxi_suspend.c
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,257 @@
 +/*
 + * Copyright (c) 2026, ARM Limited and Contributors. All rights reserved.
 + *
@@ -427,6 +432,11 @@ index 000000000000..02979536ec6a
 +{
 +	/* The firmware only knows the later chip revisions. */
 +	if (!sunxi_cpu_idle_supported()) {
++		return false;
++	}
++
++	/* It always starts CPU0 again, which the OS may have turned off. */
++	if (plat_my_core_pos() != 0U) {
 +		return false;
 +	}
 +

@@ -5,7 +5,7 @@ Subject: [PATCH] Input: trimui-smartpro-pad: Power the MCUs down in system
  sleep
 
 Drop the vcc-pad reference in suspend; it goes off once the LED controller
-drops its reference as well. On resume, power up and wait for the MCUs.
+drops its reference as well. On resume, power the MCUs up again.
 The UART is not set up again: the serial core restores its settings, and
 the A100 UART takes them even while the unpowered MCU holds RX low. None
 of the wake keys go through the MCUs.
@@ -24,7 +24,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 69 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/input/joystick/trimui-smartpro-pad.c b/drivers/input/joystick/trimui-smartpro-pad.c
-index 8db6e038e322..5938a7d13752 100644
+index 8d94cd02f5f6..48090c918ef1 100644
 --- a/drivers/input/joystick/trimui-smartpro-pad.c
 +++ b/drivers/input/joystick/trimui-smartpro-pad.c
 @@ -87,7 +87,9 @@ struct tsp_pad_axis_cal {
@@ -37,7 +37,7 @@ index 8db6e038e322..5938a7d13752 100644
  	spinlock_t lock;		/* protects input and owner */
  	struct input_dev *input;
  	/* The left half, which owns input; both halves report under its lock. */
-@@ -294,6 +296,21 @@ static int tsp_pad_setup_input(struct tsp_pad_half *half)
+@@ -297,6 +299,21 @@ static int tsp_pad_setup_input(struct tsp_pad_half *half)
  	return devm_add_action_or_reset(dev, tsp_pad_detach, right);
  }
  
@@ -59,7 +59,7 @@ index 8db6e038e322..5938a7d13752 100644
  static int tsp_pad_probe(struct serdev_device *serdev)
  {
  	struct device *dev = &serdev->dev;
-@@ -319,20 +336,67 @@ static int tsp_pad_probe(struct serdev_device *serdev)
+@@ -322,20 +339,67 @@ static int tsp_pad_probe(struct serdev_device *serdev)
  			return ret;
  	}
  
@@ -131,7 +131,7 @@ index 8db6e038e322..5938a7d13752 100644
  static const struct of_device_id tsp_pad_of_match[] = {
  	{ .compatible = "trimui,smart-pro-pad-left", .data = &tsp_pad_left },
  	{ .compatible = "trimui,smart-pro-pad-right", .data = &tsp_pad_right },
-@@ -344,6 +408,7 @@ static struct serdev_device_driver tsp_pad_driver = {
+@@ -347,6 +411,7 @@ static struct serdev_device_driver tsp_pad_driver = {
  	.driver = {
  		.name = "trimui-smartpro-pad",
  		.of_match_table = tsp_pad_of_match,

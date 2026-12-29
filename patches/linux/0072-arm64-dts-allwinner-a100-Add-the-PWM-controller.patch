@@ -12,10 +12,10 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 16 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
-index 483105b760c9..76ad1e86ac6e 100644
+index 095891dd6e73..d8e05ae74416 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a100.dtsi
-@@ -237,6 +237,16 @@ watchdog@30090a0 {
+@@ -236,6 +236,16 @@ watchdog@30090a0 {
  			clocks = <&dcxo24M>;
  		};
  
@@ -32,7 +32,7 @@ index 483105b760c9..76ad1e86ac6e 100644
  		pio: pinctrl@300b000 {
  			compatible = "allwinner,sun50i-a100-pinctrl";
  			reg = <0x0300b000 0x400>;
-@@ -285,6 +295,12 @@ mmc2_pins: mmc2-pins {
+@@ -284,6 +294,12 @@ mmc2_pins: mmc2-pins {
  				bias-pull-up;
  			};
  

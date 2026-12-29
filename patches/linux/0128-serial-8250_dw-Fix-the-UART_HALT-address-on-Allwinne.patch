@@ -21,11 +21,11 @@ Use the accessors that take byte offsets. With the register working:
 - Reset the UART when it is opened, unless it is the console, to get rid of
   a DLAB left set earlier.
 ---
- drivers/tty/serial/8250/8250_dw.c | 130 +++++++++++++++++++++---------
- 1 file changed, 93 insertions(+), 37 deletions(-)
+ drivers/tty/serial/8250/8250_dw.c | 131 ++++++++++++++++++++++--------
+ 1 file changed, 97 insertions(+), 34 deletions(-)
 
 diff --git a/drivers/tty/serial/8250/8250_dw.c b/drivers/tty/serial/8250/8250_dw.c
-index a244ce3b4d4f..de022e9edc55 100644
+index a244ce3b4d4f..781a92add988 100644
 --- a/drivers/tty/serial/8250/8250_dw.c
 +++ b/drivers/tty/serial/8250/8250_dw.c
 @@ -114,6 +114,8 @@ static inline u32 dw8250_modify_msr(struct uart_port *p, unsigned int offset, u3
@@ -50,18 +50,16 @@ index a244ce3b4d4f..de022e9edc55 100644
  }
  
  /* Upper bound of the atomic wait in dw8250_chcfg_update() */
-@@ -137,9 +139,8 @@ static void dw8250_chcfg_begin(struct uart_port *p)
+@@ -137,7 +139,7 @@ static void dw8250_chcfg_begin(struct uart_port *p)
   * the old or the new setting, whichever is slower, at least 1 ms and at most
   * 20 ms: the wait spins with the port lock held. At very low rates the
   * update may then still be pending; it completes when the line goes idle.
 - * Returns false if the update is still pending.
++ * Return: true if the update is complete.
   */
--static bool dw8250_chcfg_update(struct uart_port *p)
-+static void dw8250_chcfg_update(struct uart_port *p)
+ static bool dw8250_chcfg_update(struct uart_port *p)
  {
- 	struct dw8250_data *d = to_dw8250_data(p->private_data);
- 	u64 frame_ns = max_t(u64, d->chcfg_frame_ns, p->frame_time);
-@@ -147,49 +148,84 @@ static bool dw8250_chcfg_update(struct uart_port *p)
+@@ -147,10 +149,9 @@ static bool dw8250_chcfg_update(struct uart_port *p)
  				 USEC_PER_MSEC, SUNXI_UART_CHCFG_MAX_WAIT_US);
  	u32 val;
  
@@ -75,12 +73,7 @@ index a244ce3b4d4f..de022e9edc55 100644
  				     !(val & SUNXI_UART_HALT_CHANGE_UPDATE),
  				     1, timeout_us, false, p, SUNXI_UART_HALT)) {
  		dev_warn_ratelimited(p->dev, "line settings update timed out\n");
--		return false;
-+		return;
- 	}
- 
- 	d->chcfg_frame_ns = p->frame_time;
--	return true;
+@@ -162,34 +163,76 @@ static bool dw8250_chcfg_update(struct uart_port *p)
  }
  
  /*
@@ -92,7 +85,8 @@ index a244ce3b4d4f..de022e9edc55 100644
   */
 -static void dw8250_chcfg_end(struct uart_port *p, bool updated)
 +static void dw8250_chcfg_end(struct uart_port *p)
-+{
+ {
+-	u32 clear = updated ? SUNXI_UART_HALT_CFG : SUNXI_UART_HALT_TX;
 +	dw8250_writel_ext(p, SUNXI_UART_HALT, SUNXI_UART_HALT_CHCFG_AT_BUSY);
 +}
 +
@@ -101,16 +95,15 @@ index a244ce3b4d4f..de022e9edc55 100644
 +	return (dw8250_readl_ext(p, SUNXI_UART_DBG_DLH) & 0xff) << 8 |
 +	       (dw8250_readl_ext(p, SUNXI_UART_DBG_DLL) & 0xff);
 +}
-+
-+/* Bypasses serial_out(), which reads LCR back and skips or repeats writes. */
-+static void dw8250_chcfg_write_lcr(struct uart_port *p, u32 value)
- {
--	u32 clear = updated ? SUNXI_UART_HALT_CFG : SUNXI_UART_HALT_TX;
-+	dw8250_writel_ext(p, UART_LCR << p->regshift, value);
-+}
  
 -	serial_port_out(p, SUNXI_UART_HALT,
 -			serial_port_in(p, SUNXI_UART_HALT) & ~clear);
++/* Bypasses serial_out(), which reads LCR back and skips or repeats writes. */
++static void dw8250_chcfg_write_lcr(struct uart_port *p, u32 value)
++{
++	dw8250_writel_ext(p, UART_LCR << p->regshift, value);
++}
++
 +static void dw8250_chcfg_set_lcr(struct uart_port *p, u32 value)
 +{
 +	dw8250_chcfg_begin(p);
@@ -127,13 +120,14 @@ index a244ce3b4d4f..de022e9edc55 100644
 + *
 + * If DLAB stayed set, RBR would read as DLL and a receive interrupt could
 + * never be cleared. Hence keep the interrupts off meanwhile, and only leave
-+ * them on if the write to IER did not end up in DLH.
++ * them on if DLAB was cleared and the write to IER did not end up in DLH.
   */
  static void dw8250_chcfg_set_divisor(struct uart_port *p, unsigned int quot)
  {
 -	struct dw8250_data *d = to_dw8250_data(p->private_data);
  	struct uart_8250_port *up = up_to_u8250p(p);
 +	int tries = 3;
++	bool done;
 +	u32 dl;
  
 -	d->in_idle = 1;		/* no LCR read-back check in serial_out() */
@@ -152,8 +146,12 @@ index a244ce3b4d4f..de022e9edc55 100644
 +		serial_dl_write(up, quot);
 +		dw8250_chcfg_update(p);
 +		dw8250_chcfg_write_lcr(p, up->lcr);
-+		dw8250_chcfg_update(p);
++		done = dw8250_chcfg_update(p);
 +		dw8250_chcfg_end(p);
++
++		dl = dw8250_chcfg_get_divisor(p);
++		if (!done || dl != quot)
++			continue;
 +
 +		serial_port_out(p, UART_IER, up->ier);
 +		dl = dw8250_chcfg_get_divisor(p);
@@ -167,7 +165,7 @@ index a244ce3b4d4f..de022e9edc55 100644
  }
  
  static void dw8250_idle_exit(struct uart_port *p)
-@@ -200,12 +236,6 @@ static void dw8250_idle_exit(struct uart_port *p)
+@@ -200,12 +243,6 @@ static void dw8250_idle_exit(struct uart_port *p)
  	if (d->uart_16550_compatible)
  		return;
  
@@ -180,7 +178,7 @@ index a244ce3b4d4f..de022e9edc55 100644
  	if (up->capabilities & UART_CAP_FIFO)
  		serial_port_out(p, UART_FCR, up->fcr);
  	serial_port_out(p, UART_MCR, up->mcr);
-@@ -240,11 +270,6 @@ static int dw8250_idle_enter(struct uart_port *p)
+@@ -240,11 +277,6 @@ static int dw8250_idle_enter(struct uart_port *p)
  
  	d->in_idle = 1;
  
@@ -192,7 +190,7 @@ index a244ce3b4d4f..de022e9edc55 100644
  	/* Prevent triggering interrupt from RBR filling */
  	serial_port_out(p, UART_IER, 0);
  
-@@ -359,6 +384,7 @@ static void dw8250_check_lcr(struct uart_port *p, unsigned int offset, u32 value
+@@ -359,6 +391,7 @@ static void dw8250_check_lcr(struct uart_port *p, unsigned int offset, u32 value
  /*
   * With BUSY, LCR writes can be very expensive (IRQ + complex retry logic).
   * If the write does not change the value of the LCR register, skip it entirely.
@@ -200,7 +198,7 @@ index a244ce3b4d4f..de022e9edc55 100644
   */
  static bool dw8250_can_skip_reg_write(struct uart_port *p, unsigned int offset, u32 value)
  {
-@@ -369,7 +395,15 @@ static bool dw8250_can_skip_reg_write(struct uart_port *p, unsigned int offset,
+@@ -369,7 +402,15 @@ static bool dw8250_can_skip_reg_write(struct uart_port *p, unsigned int offset,
  		return false;
  
  	lcr = serial_port_in(p, offset);
@@ -217,7 +215,7 @@ index a244ce3b4d4f..de022e9edc55 100644
  }
  
  /* Returns once the transmitter is empty or we run out of retries */
-@@ -730,6 +764,25 @@ static void dw8250_reset_control_assert(void *data)
+@@ -730,6 +771,25 @@ static void dw8250_reset_control_assert(void *data)
  	reset_control_assert(data);
  }
  
@@ -243,7 +241,7 @@ index a244ce3b4d4f..de022e9edc55 100644
  static void dw8250_shutdown(struct uart_port *port)
  {
  	struct dw8250_data *d = to_dw8250_data(port->private_data);
-@@ -871,6 +924,9 @@ static int dw8250_probe(struct platform_device *pdev)
+@@ -871,6 +931,9 @@ static int dw8250_probe(struct platform_device *pdev)
  		p->shutdown = dw8250_shutdown;
  	}
  

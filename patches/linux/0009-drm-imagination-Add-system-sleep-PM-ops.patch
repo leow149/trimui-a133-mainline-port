@@ -27,11 +27,11 @@ Assisted-by: Claude Opus 5.5
 Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
  drivers/gpu/drm/imagination/pvr_drv.c   |  6 +++
- drivers/gpu/drm/imagination/pvr_power.c | 62 +++++++++++++++++++++++++
+ drivers/gpu/drm/imagination/pvr_power.c | 67 +++++++++++++++++++++++++
  drivers/gpu/drm/imagination/pvr_power.h |  2 +
- drivers/gpu/drm/imagination/pvr_queue.c | 44 ++++++++++++++++++
+ drivers/gpu/drm/imagination/pvr_queue.c | 44 ++++++++++++++++
  drivers/gpu/drm/imagination/pvr_queue.h |  2 +
- 5 files changed, 116 insertions(+)
+ 5 files changed, 121 insertions(+)
 
 diff --git a/drivers/gpu/drm/imagination/pvr_drv.c b/drivers/gpu/drm/imagination/pvr_drv.c
 index 5c965ef0274f..e0a61b115f80 100644
@@ -51,7 +51,7 @@ index 5c965ef0274f..e0a61b115f80 100644
  };
  
 diff --git a/drivers/gpu/drm/imagination/pvr_power.c b/drivers/gpu/drm/imagination/pvr_power.c
-index c7c160913d7c..5957a33efaf6 100644
+index c7c160913d7c..c5b2cc09019e 100644
 --- a/drivers/gpu/drm/imagination/pvr_power.c
 +++ b/drivers/gpu/drm/imagination/pvr_power.c
 @@ -14,6 +14,7 @@
@@ -62,7 +62,7 @@ index c7c160913d7c..5957a33efaf6 100644
  #include <linux/mutex.h>
  #include <linux/of.h>
  #include <linux/platform_device.h>
-@@ -438,6 +439,67 @@ pvr_power_device_idle(struct device *dev)
+@@ -438,6 +439,72 @@ pvr_power_device_idle(struct device *dev)
  	return pvr_power_is_idle(pvr_dev) ? 0 : -EBUSY;
  }
  
@@ -91,9 +91,14 @@ index c7c160913d7c..5957a33efaf6 100644
 +	if (READ_ONCE(pvr_dev->lost))
 +		return 0;
 +
-+	err = read_poll_timeout(pvr_queue_device_drained, drained, drained,
++	err = read_poll_timeout(pvr_queue_device_drained, drained,
++				drained || READ_ONCE(pvr_dev->lost),
 +				USEC_PER_MSEC, PVR_SUSPEND_DRAIN_TIMEOUT_US,
 +				false, pvr_dev);
++	/* The jobs of a lost device never finish. */
++	if (READ_ONCE(pvr_dev->lost))
++		return 0;
++
 +	if (err) {
 +		dev_warn(dev, "Jobs are still running, not suspending\n");
 +		return -EBUSY;

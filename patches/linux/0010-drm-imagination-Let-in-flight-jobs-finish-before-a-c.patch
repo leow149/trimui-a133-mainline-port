@@ -55,9 +55,9 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
 ---
  drivers/gpu/drm/imagination/pvr_context.c |   7 ++
  drivers/gpu/drm/imagination/pvr_job.c     |  11 +++
- drivers/gpu/drm/imagination/pvr_vm.c      | 107 ++++++++++++++++++++++
+ drivers/gpu/drm/imagination/pvr_vm.c      | 110 ++++++++++++++++++++++
  drivers/gpu/drm/imagination/pvr_vm.h      |   7 ++
- 4 files changed, 132 insertions(+)
+ 4 files changed, 135 insertions(+)
 
 diff --git a/drivers/gpu/drm/imagination/pvr_context.c b/drivers/gpu/drm/imagination/pvr_context.c
 index 406e0758e860..0264c65343dd 100644
@@ -114,7 +114,7 @@ index b8a58d817009..58989dc29b39 100644
  		enum dma_resv_usage usage = job->type == DRM_PVR_JOB_TYPE_GEOMETRY ?
  					    DMA_RESV_USAGE_WRITE : DMA_RESV_USAGE_READ;
 diff --git a/drivers/gpu/drm/imagination/pvr_vm.c b/drivers/gpu/drm/imagination/pvr_vm.c
-index cbdd15ed74fd..adae0dfad76b 100644
+index cbdd15ed74fd..713fd37d85b3 100644
 --- a/drivers/gpu/drm/imagination/pvr_vm.c
 +++ b/drivers/gpu/drm/imagination/pvr_vm.c
 @@ -17,6 +17,8 @@
@@ -126,7 +126,7 @@ index cbdd15ed74fd..adae0dfad76b 100644
  #include <linux/err.h>
  #include <linux/errno.h>
  #include <linux/gfp_types.h>
-@@ -877,16 +879,121 @@ pvr_vm_unmap(struct pvr_vm_context *vm_ctx, u64 device_addr, u64 size)
+@@ -877,16 +879,124 @@ pvr_vm_unmap(struct pvr_vm_context *vm_ctx, u64 device_addr, u64 size)
  	return err;
  }
  
@@ -228,17 +228,20 @@ index cbdd15ed74fd..adae0dfad76b 100644
 + *
 + * The wait is uninterruptible on purpose: the typical caller is the release
 + * of the file of a process killed by a signal, where an interruptible wait
-+ * would return at once. Running jobs normally finish within a frame; a hung
-+ * one is ended by the scheduler's timeout handler, which bounds the wait.
++ * would return at once. Running jobs normally finish within a frame. The
++ * timeout is for those that never do; there is no point in waiting if the
++ * device is lost.
   */
  void
  pvr_vm_unmap_all(struct pvr_vm_context *vm_ctx)
  {
-+	long ret;
++	long ret = msecs_to_jiffies(PVR_VM_JOB_WAIT_TIMEOUT_MS);
++
++	if (READ_ONCE(vm_ctx->pvr_dev->lost))
++		ret = 0;
 +
 +	ret = dma_resv_wait_timeout(drm_gpuvm_resv(&vm_ctx->gpuvm_mgr),
-+				    DMA_RESV_USAGE_BOOKKEEP, false,
-+				    msecs_to_jiffies(PVR_VM_JOB_WAIT_TIMEOUT_MS));
++				    DMA_RESV_USAGE_BOOKKEEP, false, ret);
 +	if (!ret)
 +		drm_warn(from_pvr_device(vm_ctx->pvr_dev),
 +			 "Unmapping a VM with jobs still running\n");

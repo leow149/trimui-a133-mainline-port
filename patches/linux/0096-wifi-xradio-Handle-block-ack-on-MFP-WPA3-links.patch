@@ -112,10 +112,10 @@ index 2292c5aa52ed..aab275fc123b 100644
  		/* Just return OK to mac80211 */
  		ret = 0;
 diff --git a/drivers/net/wireless/xradio/tx.c b/drivers/net/wireless/xradio/tx.c
-index 90578e00a31a..cd08084e328e 100644
+index 47ec878b9967..dbbc0c376bca 100644
 --- a/drivers/net/wireless/xradio/tx.c
 +++ b/drivers/net/wireless/xradio/tx.c
-@@ -659,16 +659,23 @@ xradio_tx_h_align(struct xradio_vif *priv, struct xradio_txinfo *t,
+@@ -664,16 +664,23 @@ xradio_tx_h_align(struct xradio_vif *priv, struct xradio_txinfo *t,
  	return 0;
  }
  

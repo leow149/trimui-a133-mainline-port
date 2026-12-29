@@ -18,7 +18,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 13 insertions(+)
 
 diff --git a/drivers/input/joystick/trimui-smartpro-pad.c b/drivers/input/joystick/trimui-smartpro-pad.c
-index 5938a7d13752..63c587f8ce39 100644
+index 48090c918ef1..4700e93aede9 100644
 --- a/drivers/input/joystick/trimui-smartpro-pad.c
 +++ b/drivers/input/joystick/trimui-smartpro-pad.c
 @@ -55,6 +55,11 @@
@@ -33,7 +33,7 @@ index 5938a7d13752..63c587f8ce39 100644
  struct tsp_pad_side {
  	unsigned short keys[8];		/* by bit in the button byte, 0 = unused */
  	unsigned int abs_x;
-@@ -279,7 +284,15 @@ static int tsp_pad_setup_input(struct tsp_pad_half *half)
+@@ -282,7 +287,15 @@ static int tsp_pad_setup_input(struct tsp_pad_half *half)
  
  	input->name = "TrimUI Smart Pro Gamepad";
  	input->phys = "trimui-smartpro-pad/input0";

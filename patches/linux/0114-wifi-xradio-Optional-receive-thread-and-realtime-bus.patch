@@ -9,7 +9,7 @@ Subject: [PATCH] wifi: xradio: Optional receive thread and realtime bus thread
  2 files changed, 118 insertions(+), 14 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
-index 0743bd469584..b9b1d7cd2d60 100644
+index 325d3fe84fb2..1cff78c35028 100644
 --- a/drivers/net/wireless/xradio/bh.c
 +++ b/drivers/net/wireless/xradio/bh.c
 @@ -32,6 +32,15 @@ typedef int (*xradio_wsm_handler)(struct xradio_common *hw_priv, u8 *data, size_

@@ -13,7 +13,7 @@ bit 2 of the multi-TX confirm MIB. Off by default (multi_rx).
  4 files changed, 65 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/net/wireless/xradio/bh.c b/drivers/net/wireless/xradio/bh.c
-index 83d6f7ae3f44..0743bd469584 100644
+index 17d89d2a890b..325d3fe84fb2 100644
 --- a/drivers/net/wireless/xradio/bh.c
 +++ b/drivers/net/wireless/xradio/bh.c
 @@ -481,6 +481,53 @@ static int xradio_bh_rx_availlen(struct xradio_common *hw_priv){
