@@ -69,3 +69,10 @@ Conker ondemand 47.2 / 1751; schedutil 47.7, 47.8 / 1800; clamped 46.1 / 1795. M
   Then 408 -> 2088 MHz takes 0.4-0.9 ms.
 - Conker fps (stutters/min): ondemand 1.8 GHz 47.2, 46.9 (12.9, 12.9); schedutil 1.8 GHz 47.7, 47.8 (8.0, 8.0), clamped 46.1 (12.9);
   boost at 1.25 V 47.1, 48.1, 48.2 (12.0, 8.0, 6.0), 84-87 C, throttled. NFS: full speed everywhere, 67 C against 76 C.
+
+## Final slider version, one-time start (30 Dec 2026, `stockv.dts`)
+
+Slider -> `scaling_max_freq` (1.8 / 2.088 GHz) and `kernel.sched_util_clamp_min` (0 / 1024); games are started with `uclampset -m 1024`.
+- NFS 59.2 fps (81 C, throttled), slider moving 59.2; Conker 47.5 (90 C, throttled), slider moving 46.5. 91 of 92 samples matched the slider,
+  the other one was taken during a change. 6 of 6 sleeps from full load (98 C with 4 busy cores), no kernel errors.
+- Conker on average: ondemand 47.1, schedutil 1.8 GHz 47.8, boost 47.7 (4 runs): the governor helps, the higher clock does not show.
