@@ -83,3 +83,18 @@ the whole memory; not examined.
 
 1032 and 1056 MHz weren't started, 960 MHz wasn't tested. Afterwards: original bootloader back, forced file system check clean, `memchk`
 at 792 MHz clean, `dpkg --verify` shows no changed program files.
+
+## The limit under heat (30 December 2026)
+
+`hot.sh`: `memchk` with 450 MB and the GPU load at the same time, CPU governor performance (the CPU throttles to about 1.2 GHz).
+
+| DRAM clock | 70 s, normal | 90 s, hot | 10 min, hot |
+|---|---|---|---|
+| 984 MHz | 1136 wrong of 16.6e9 words | - | - |
+| 960 MHz | 0 | 22 of 17.5e9 (90 C; lines 9: 3, 10: 12, 13: 7) | - |
+| 948 MHz | - | 0 (92 C) | 2 of 108.8e9 (95 C; line 10) |
+| 936 MHz | 0 | - | 0 of 103.2e9 (96 C) |
+
+So 936 MHz is the highest clock without an error, 948 MHz the lowest with one (972 MHz not started). One handheld, room temperature, stock voltages. Data lines
+9, 10 and 13 are all in byte lane 1: its delays limit the clock first. A 70 s test isn't enough, 960 MHz passed it.
+The original bootloader is back on the Debian card, forced file system check clean.
