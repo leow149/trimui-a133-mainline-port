@@ -33,3 +33,20 @@ OpenGL ES, 720x1280, ms per frame (median). Zink's own overhead is part of our n
 Blending is just as slow through Vulkan alone (`vkpass src=linear blend=1`): 2.65 ms for one opaque layer, 46.7 ms for 8
 blended ones. So it's the driver or its shader compiler, not Zink. Cause unknown. That the vendor driver really draws
 all 8 layers wasn't checked (the picture was not read back).
+
+## OpenGL ES repeated with the driver of image 20261230 (30 December 2026)
+
+Same `glcmp`, GPU at 696 MHz (stock 702), two runs each, ms per frame (median). Needs `PVR_I_WANT_A_BROKEN_VULKAN_DRIVER=1`,
+otherwise it silently runs on the CPU (softpipe).
+
+| | Stock | Ours, 27 Dec | Ours, 30 Dec |
+|---|---|---|---|
+| clear + flat | 1.8 | 2.8 | 1.9 |
+| textured | 2.7 | 4.7 | 2.9 |
+| 2 layers, blended | 2.7 | 13.0 | 3.1 |
+| 8 layers, blended | 4.6 | 54.6 | 5.8 |
+| 640x480 scaled up | 2.1 | 4.9 | 2.4 |
+| heavy shader (48 loop rounds) | 21.5 | 208 | 30.8 |
+| 60000 triangles | 5.5 | 7.4 | 6.8 |
+| upload 640x480 + draw | 5.7 | 7.3 | 5.2 |
+| draw + read back | 10.7 | not finished | 10.0 |
