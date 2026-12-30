@@ -76,3 +76,5 @@ Slider -> `scaling_max_freq` (1.8 / 2.088 GHz) and `kernel.sched_util_clamp_min`
 - NFS 59.2 fps (81 C, throttled), slider moving 59.2; Conker 47.5 (90 C, throttled), slider moving 46.5. 91 of 92 samples matched the slider,
   the other one was taken during a change. 6 of 6 sleeps from full load (98 C with 4 busy cores), no kernel errors.
 - Conker on average: ondemand 47.1, schedutil 1.8 GHz 47.8, boost 47.7 (4 runs): the governor helps, the higher clock does not show.
+
+Installed with image 20261230 (kernel 214a856d). After a full restart with the slider on the right the boost is on; NFS started from the image has the clamp.
