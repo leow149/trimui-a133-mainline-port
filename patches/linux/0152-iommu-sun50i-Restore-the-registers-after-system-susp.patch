@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Tue, 29 Dec 2026 20:51:32 +0100
+Subject: [PATCH] iommu/sun50i: Restore the registers after system suspend
+
+On the A133, some IOMMU registers are cleared in system suspend, among
+them the interrupt enable and the domain permissions. The driver only
+writes them when a domain is attached, so they stay cleared after resume.
+
+A page fault then raises no interrupt, and the master that caused it is
+stuck. If that is the display engine, the screen freezes until the next
+suspend.
+
+Write the registers again in resume, before the masters are resumed.
+---
+ drivers/iommu/sun50i-iommu.c | 70 +++++++++++++++++++++++++-----------
+ 1 file changed, 49 insertions(+), 21 deletions(-)
+
+diff --git a/drivers/iommu/sun50i-iommu.c b/drivers/iommu/sun50i-iommu.c
+index 5342f3b5c5be..35290a0a1be3 100644
+--- a/drivers/iommu/sun50i-iommu.c
++++ b/drivers/iommu/sun50i-iommu.c
+@@ -427,26 +427,12 @@ static void sun50i_iommu_iotlb_sync(struct iommu_domain *domain,
+ 	sun50i_iommu_flush_iotlb_all(domain);
+ }
+ 
+-static int sun50i_iommu_enable(struct sun50i_iommu *iommu)
++static int sun50i_iommu_setup(struct sun50i_iommu *iommu)
+ {
+-	struct sun50i_iommu_domain *sun50i_domain;
+-	unsigned long flags;
++	struct sun50i_iommu_domain *sun50i_domain = to_sun50i_domain(iommu->domain);
+ 	int ret;
+ 
+-	if (!iommu->domain)
+-		return 0;
+-
+-	sun50i_domain = to_sun50i_domain(iommu->domain);
+-
+-	ret = reset_control_deassert(iommu->reset);
+-	if (ret)
+-		return ret;
+-
+-	ret = clk_prepare_enable(iommu->clk);
+-	if (ret)
+-		goto err_reset_assert;
+-
+-	spin_lock_irqsave(&iommu->iommu_lock, flags);
++	assert_spin_locked(&iommu->iommu_lock);
+ 
+ 	iommu_write(iommu, IOMMU_TTB_REG, sun50i_domain->dt_dma);
+ 	iommu_write(iommu, IOMMU_TLB_PREFETCH_REG,
+@@ -489,15 +475,37 @@ static int sun50i_iommu_enable(struct sun50i_iommu *iommu)
+ 		    IOMMU_DM_AUT_CTRL_RD_UNAVAIL(SUN50I_IOMMU_ACI_WR, 5));
+ 
+ 	ret = sun50i_iommu_flush_all_tlb(iommu);
+-	if (ret) {
+-		spin_unlock_irqrestore(&iommu->iommu_lock, flags);
+-		goto err_clk_disable;
+-	}
++	if (ret)
++		return ret;
+ 
+ 	iommu_write(iommu, IOMMU_AUTO_GATING_REG, IOMMU_AUTO_GATING_ENABLE);
+ 	iommu_write(iommu, IOMMU_ENABLE_REG, IOMMU_ENABLE_ENABLE);
+ 
++	return 0;
++}
++
++static int sun50i_iommu_enable(struct sun50i_iommu *iommu)
++{
++	unsigned long flags;
++	int ret;
++
++	if (!iommu->domain)
++		return 0;
++
++	ret = reset_control_deassert(iommu->reset);
++	if (ret)
++		return ret;
++
++	ret = clk_prepare_enable(iommu->clk);
++	if (ret)
++		goto err_reset_assert;
++
++	spin_lock_irqsave(&iommu->iommu_lock, flags);
++
++	ret = sun50i_iommu_setup(iommu);
+ 	spin_unlock_irqrestore(&iommu->iommu_lock, flags);
++	if (ret)
++		goto err_clk_disable;
+ 
+ 	return 0;
+ 
+@@ -1095,10 +1103,30 @@ static const struct of_device_id sun50i_iommu_dt[] = {
+ };
+ MODULE_DEVICE_TABLE(of, sun50i_iommu_dt);
+ 
++/* The registers may be lost in system suspend, write them again */
++static int sun50i_iommu_resume_noirq(struct device *dev)
++{
++	struct sun50i_iommu *iommu = dev_get_drvdata(dev);
++	unsigned long flags;
++	int ret = 0;
++
++	spin_lock_irqsave(&iommu->iommu_lock, flags);
++	if (iommu->domain && iommu->domain != &sun50i_iommu_identity_domain)
++		ret = sun50i_iommu_setup(iommu);
++	spin_unlock_irqrestore(&iommu->iommu_lock, flags);
++
++	return ret;
++}
++
++static const struct dev_pm_ops sun50i_iommu_pm_ops = {
++	NOIRQ_SYSTEM_SLEEP_PM_OPS(NULL, sun50i_iommu_resume_noirq)
++};
++
+ static struct platform_driver sun50i_iommu_driver = {
+ 	.driver		= {
+ 		.name			= "sun50i-iommu",
+ 		.of_match_table 	= sun50i_iommu_dt,
++		.pm			= pm_sleep_ptr(&sun50i_iommu_pm_ops),
+ 		.suppress_bind_attrs	= true,
+ 	}
+ };
