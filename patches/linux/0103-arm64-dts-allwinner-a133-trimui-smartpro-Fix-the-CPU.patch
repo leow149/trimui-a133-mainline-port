@@ -11,11 +11,11 @@ TCS4838 does. So far it stayed at its default of 1 V at all frequencies.
 Describe it, and keep DCDC1 at a fixed voltage, as the stock firmware does. The
 stock firmware uses 940 mV.
 ---
- .../allwinner/sun50i-a133-trimui-smartpro.dts | 21 +++++++++++++++----
- 1 file changed, 17 insertions(+), 4 deletions(-)
+ .../allwinner/sun50i-a133-trimui-smartpro.dts | 22 +++++++++++++++----
+ 1 file changed, 18 insertions(+), 4 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index 74df8861ce67..826d5d5745fc 100644
+index 74df8861ce67..aa7bd5ebcd50 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 @@ -224,7 +224,7 @@ &codec {
@@ -43,7 +43,7 @@ index 74df8861ce67..826d5d5745fc 100644
  			};
  			reg_dcdc2: dcdc2 {
  				regulator-always-on;
-@@ -682,6 +683,18 @@ reg_cpusldo: cpusldo {
+@@ -682,6 +683,19 @@ reg_cpusldo: cpusldo {
  			};
  		};
  	};
@@ -58,6 +58,7 @@ index 74df8861ce67..826d5d5745fc 100644
 +		regulator-min-microvolt = <900000>;
 +		regulator-max-microvolt = <1187500>;
 +		regulator-name = "vdd-cpu";
++		regulator-settling-time-up-us = <20>;
 +	};
  };
  

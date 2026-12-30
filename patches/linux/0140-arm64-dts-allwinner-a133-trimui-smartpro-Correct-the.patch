@@ -15,7 +15,7 @@ one it could change the frequency about 900 times per second.
  1 file changed, 38 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index beac6ab8ceb1..8f89c15072e5 100644
+index 5f064de45f49..1f1de05922b5 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 @@ -233,6 +233,44 @@ &cpu0 {

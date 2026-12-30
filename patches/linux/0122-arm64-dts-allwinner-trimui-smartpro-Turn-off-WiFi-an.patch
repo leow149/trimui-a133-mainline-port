@@ -9,7 +9,7 @@ Subject: [PATCH] arm64: dts: allwinner: trimui-smartpro: Turn off WiFi and
  1 file changed, 4 insertions(+), 5 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index 209316759c20..3eb4a04014aa 100644
+index d1bd471198b4..d7a1a36e55c5 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 @@ -251,6 +251,7 @@ panel@0 {

@@ -15,7 +15,7 @@ The cooling states now count the operating points of the A133P.
  1 file changed, 24 insertions(+), 18 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index 826d5d5745fc..a2df77ed9b08 100644
+index aa7bd5ebcd50..128f21691988 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 @@ -139,19 +139,20 @@ rfkill-bt {

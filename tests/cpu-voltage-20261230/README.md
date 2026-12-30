@@ -36,3 +36,12 @@ port, charge current 0, backlight off, mean of two passes with 12 s per point. I
 - Games (2 runs each, fps): conker 46.8/47.0 -> 48.1/47.4, schedutil 47.3/48.4; nfs 58.6/59.2 -> 59.2/59.2; mph 59.2 in all.
   Gran Turismo didn't start (zip file).
 - The first 4-core runs in `stab.out` overlap (script error), the clean repeat is in `slp.txt`.
+
+## Boost on the slider (`slider.dts`, this unit only)
+
+- At least 0.85 V up to 1200 MHz, limits + 50 mV above that, 1992 and 2088 MHz as `turbo-mode` points, boost only below 80 C.
+- Slider right = boost (`input_sense`, `DEVICE_BOOST_SWITCH`). Needs "cpufreq: fix policy max not returning to non-boost freq
+  on boost disable" (v7, on linux-pm), otherwise the limit stays at 2088 MHz.
+- Tested: 4 moves, moved while asleep, start of the service with the slider on, 4 sleeps from full load.
+- Sources of the voltages: Allwinner's BSP has the c0 table up to 1.8 GHz; the 2 GHz point (1.25 V) is only in TrimUI's.
+  MinUI-Zero measured a Brick with limits within 12.5 mV of these, and warns about light loads at 816 MHz and below.

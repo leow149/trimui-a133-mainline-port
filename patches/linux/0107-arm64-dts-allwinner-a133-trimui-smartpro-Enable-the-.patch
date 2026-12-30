@@ -29,7 +29,7 @@ index 932ee07e2f91..4c4c68184c3a 100644
  				pins = "PF0", "PF1", "PF2", "PF3",
  				       "PF4", "PF5";
 diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
-index a2df77ed9b08..2e6a45315fe9 100644
+index 128f21691988..0224d1caace7 100644
 --- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 +++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
 @@ -501,7 +501,17 @@ button-879 {
