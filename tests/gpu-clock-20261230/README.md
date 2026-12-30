@@ -60,3 +60,11 @@ Their heavy scenes gain 9-12 %, the ones above 300 fps hardly anything (overhead
 Open: compute reaches a fifth of the pixel shader's rate for the same arithmetic.
 
 `gvtest`: a clock change requested too early cancels the GPU's pending runtime suspend; `setclk.sh` waits for it.
+
+### Why glmark2 gains so little
+
+Frame times at three clocks split into a part that follows the clock and a fixed one: glmark2 `texture`, `effect2d`: 7 % follow the clock,
+2.5-2.7 ms are fixed; `terrain` 78 %, vkmark `effect2d` 91-93 %. `glpass.c` (one trivial draw per pass, 696 MHz): about 0.4 ms per pass
+whatever its size, plus 1.3 ms per million pixels, i.e. about 3.1 GB/s for writing the finished RGBA8 picture to RAM. CPU part 0.04 ms.
+Stock needs the same for a 720x1280 clear (1.8 ms, ours 1.9 ms). Not explained yet: about 1 ms of glmark2's fixed part; perhaps the
+depth buffer is written to RAM as well (unchecked).
