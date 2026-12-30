@@ -45,3 +45,16 @@ port, charge current 0, backlight off, mean of two passes with 12 s per point. I
 - Tested: 4 moves, moved while asleep, start of the service with the slider on, 4 sleeps from full load.
 - Sources of the voltages: Allwinner's BSP has the c0 table up to 1.8 GHz; the 2 GHz point (1.25 V) is only in TrimUI's.
   MinUI-Zero measured a Brick with limits within 12.5 mV of these, and warns about light loads at 816 MHz and below.
+
+## Faster clock changes (30 Dec 2026, stock voltages, 1.8 GHz)
+
+`burst.c`: median time for 5 / 20 ms of work after a rest. ondemand 300 Hz 12.4 / 27.7, ondemand 1000 Hz 8.2 / 23.8,
+schedutil 16.3 / 35.8, schedutil + uclamp.min=max 5.6 / 20.7, performance 5.0 / 20.0. One switch takes 0.2-0.5 ms.
+
+Games, fps / mean MHz: NFS ondemand 59.0, 59.2 / 1470, 1481; schedutil 59.2 (3 runs) / 1698-1732; clamped 59.2 / 1765.
+Conker ondemand 47.2 / 1751; schedutil 47.7, 47.8 / 1800; clamped 46.1 / 1795. Menu at rest: 880, 790, clamped 1370 MHz.
+
+- Games live in `games.slice`; the clamp must be set on the slice AND the group inside it. Runs `nfs-uc` before 18:20 and
+  `conker-uc` before 18:26 were NOT clamped (wrong group).
+- UCLAMP_TASK changes struct layouts: all modules have to be rebuilt with the kernel.
+- Power not measured.
