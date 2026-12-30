@@ -68,3 +68,7 @@ DDR sensor 78 / 80 / 81 C. At 936 MHz another 30 s of `memchk` in `measure.sh`, 
 
 The limit still wasn't reached. The mode registers the driver sets (MR2 0x1b, MR1 0x34) stand for read latency 20 and nWR 20, which
 LPDDR4 allows up to 1066 MHz as far as I remember the standard (to be checked). Above that the latencies have to change.
+
+Memory chip, read off the package: Samsung K4F8E3S4HB-MHCJ (SEC 834, probably week 34 of 2018). 8 Gbit, 32 bit, LPDDR4. A Samsung sheet
+for the 16 Gbit part with the same ending (K4F6E3D4HB-MHCJ) gives 3733 Mbit/s and -40 to 105 C, automotive. So 936 MHz (1872 Mbit/s)
+is half of what the chip is made for; the limit will be the A133's controller, its PHY or the board.

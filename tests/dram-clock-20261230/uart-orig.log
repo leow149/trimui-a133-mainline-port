@@ -539,3 +539,4 @@ permitted by applicable law.
 [   23.241638] audit: type=1400 audit(1798668008.576:161): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=962 comm="fusermount3" capability=7  capname="setuid"
 [   23.938385] audit: type=1400 audit(1798668009.280:162): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1009 comm="fusermount3" capability=1  capname="dac_override"
 [   23.957611] audit: type=1400 audit(1798668009.284:163): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1011 comm="fusermount3" capability=7  capname="setuid"
+[   35.816336] xradio_wlan mmc1:0001:1: missed interrupt
