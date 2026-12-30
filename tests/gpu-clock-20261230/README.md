@@ -68,3 +68,22 @@ Frame times at three clocks split into a part that follows the clock and a fixed
 whatever its size, plus 1.3 ms per million pixels, i.e. about 3.1 GB/s for writing the finished RGBA8 picture to RAM. CPU part 0.04 ms.
 Stock needs the same for a 720x1280 clear (1.8 ms, ours 1.9 ms). Not explained yet: about 1 ms of glmark2's fixed part; perhaps the
 depth buffer is written to RAM as well (unchecked).
+
+## Internal bus (MBUS) and memory rates
+
+`gvtest` with an `mbus` control, `mb.sh`: only the MBUS clock changes (GPU 696 MHz 0.90 V, CPU 1.8 GHz, LPDDR4 792 MHz, i.e. 6.3 GB/s
+in theory). Each clock twice, 528 MHz four times; no errors and no new kernel messages. Register read back by the clock driver.
+
+| | 396 | 528 (stock and ours) | 600 MHz |
+|---|---|---|---|
+| GPU picture write, MB/s | 2955 | 2976 | 2970 |
+| compute copy, MB/s | 1353 | 1359 | 1361 |
+| texture from RAM, Mtexel/s | 1229 | 1237 | 1242 |
+| CPU write, 4 threads, MB/s | 4264 | 4193 | 4197 |
+| CPU read, 4 threads, MB/s | 4746 | 4700 | 4744 |
+
+MBUS isn't the limit for CPU or GPU. The display, video and DMA masters weren't measured. No reason to change it.
+
+GPU picture write against the GPU clock (`glpass`, 2048x2048): 5.88 ms at 504, 5.64 at 696, 5.61 at 792 MHz, so it doesn't depend on
+the GPU clock either. The GPU writes 3.0 GB/s, the CPU 4.2. Open: is it the DRAM or the GPU's own port? A lower DRAM clock
+would tell (rates follow it or not) with less risk than a higher one.

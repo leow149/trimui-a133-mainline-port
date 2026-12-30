@@ -1,0 +1,19 @@
+## 528 MHz temp 73508 new kernel messages 0
+MESA: warning: ../src/imagination/vulkan/pvr_arch_border.c:244: FINISHME: Devices without tpu_border_colour_enhanced require entries for compressed formats to be stored in the table pre-compressed.
+fill, blended            1037.70 Mpixel/s (48.50 ms, n 17)
+texture, cached          1594.83 Mtexel/s (15.78 ms, n 51)
+texture, 1:2 from RAM    1232.97 Mtexel/s (10.21 ms, n 78)
+texture, random RAM        44.82 Mtexel/s (46.79 ms, n 18)
+pixel shader float         15.08 GFLOP/s  (71.21 ms, n 12)
+triangles                  10.02 Mtri/s   (23.94 ms, n 33)
+compute float               2.80 GFLOP/s  (47.99 ms, n 17)
+compute integer             1.91 GIOP/s   (52.80 ms, n 16)
+compute copy             1357.06 MB/s     (49.45 ms, n 17)
+cpu write, 1 thr         4170.48 MB/s     (counted once)
+cpu write, 4 thr         4173.22 MB/s     (counted once)
+cpu read, 1 thr          3100.84 MB/s     (counted once)
+cpu read, 4 thr          4829.56 MB/s     (counted once)
+cpu copy, 1 thr          1270.13 MB/s     (counted once)
+cpu copy, 4 thr          1921.80 MB/s     (counted once)
+gpu picture write        2973.10 MB/s     (tile write)
+# load: OK err 0 wrong 0 of 40, worst 60 ms | shader 32.49 blend8 5.

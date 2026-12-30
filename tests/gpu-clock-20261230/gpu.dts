@@ -875,7 +875,8 @@
 		compatible = "test,gpu-volt";
 		gpu = <&gpu>;
 		gpu-supply = <&reg_dcdc2>;
-		clocks = <&ccu CLK_GPU>;
+		clocks = <&ccu CLK_GPU>, <&ccu CLK_MBUS>;
+		clock-names = "gpu", "mbus";
 	};
 };
 
