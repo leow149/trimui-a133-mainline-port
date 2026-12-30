@@ -1,0 +1,4 @@
+# prep.sh: start the clamping kernel once with slider2.dtb and load its overlay module
+H=root@169.254.170.2; I=/home/user/claude/rocknix_a133_port/images/kernel-20261230-uclamp; sh once2.sh $I/Image ${1:-slider2.dtb}; sleep 4
+ssh $H 'mkdir -p /tmp/mods && tar -C /tmp/mods -xzf - && for m in /usr/lib/kernel-overlays/base/lib/modules/7.4.0 /usr/lib/modules/7.4.0; do [ -d $m ] && mount --bind /tmp/mods $m; done; modprobe overlay; for m in /usr/lib/kernel-overlays/base/lib/modules/7.4.0 /usr/lib/modules/7.4.0; do umount $m 2>/dev/null; done; rm -rf /tmp/mods; systemctl start tmp-assets.mount tmp-cores.mount tmp-database.mount tmp-joypads.mount tmp-overlays.mount tmp-shaders.mount; cat /sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq' < $I/modules.tgz
+scp -q clampw.sh $CLAUDE_JOB_DIR/tmp/tl $CLAUDE_JOB_DIR/tmp/burst3 $H:/tmp/

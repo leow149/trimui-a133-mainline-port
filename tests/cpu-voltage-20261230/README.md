@@ -58,3 +58,14 @@ Conker ondemand 47.2 / 1751; schedutil 47.7, 47.8 / 1800; clamped 46.1 / 1795. M
   `conker-uc` before 18:26 were NOT clamped (wrong group).
 - UCLAMP_TASK changes struct layouts: all modules have to be rebuilt with the kernel.
 - Power not measured.
+
+## Boost in games: the 50 mV curve is NOT safe (30 Dec 2026)
+
+- `slider2.dts` (limits + 50 mV, 2088 MHz at 1.2125 V), schedutil, game clamped to max: Conker froze after about 2 min. Core 3 stopped,
+  RCU stall, no answer to IPIs, only the power button helped. NFS ran twice.
+- `stockv.dts` (vendor voltages, 1992 and 2088 MHz at 1.25 V), the rest unchanged: 3 of 3 Conker runs fine. So most likely the voltage;
+  the limits above come from a pure CPU load and are too optimistic for games. The low curve froze only once, not repeated.
+- `turbo-mode` OPPs are useless with schedutil + clamp: 100 % is the highest non-turbo clock. Use normal OPPs and `scaling_max_freq`.
+  Then 408 -> 2088 MHz takes 0.4-0.9 ms.
+- Conker fps (stutters/min): ondemand 1.8 GHz 47.2, 46.9 (12.9, 12.9); schedutil 1.8 GHz 47.7, 47.8 (8.0, 8.0), clamped 46.1 (12.9);
+  boost at 1.25 V 47.1, 48.1, 48.2 (12.0, 8.0, 6.0), 84-87 C, throttled. NFS: full speed everywhere, 67 C against 76 C.
