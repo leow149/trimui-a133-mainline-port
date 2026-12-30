@@ -72,3 +72,14 @@ LPDDR4 allows up to 1066 MHz as far as I remember the standard (to be checked). 
 Memory chip, read off the package: Samsung K4F8E3S4HB-MHCJ (SEC 834, probably week 34 of 2018). 8 Gbit, 32 bit, LPDDR4. A Samsung sheet
 for the 16 Gbit part with the same ending (K4F6E3D4HB-MHCJ) gives 3733 Mbit/s and -40 to 105 C, automotive. So 936 MHz (1872 Mbit/s)
 is half of what the chip is made for; the limit will be the A133's controller, its PHY or the board.
+
+## 984 MHz: the first errors (30 December 2026)
+
+It starts and detects 1 GiB, but `memchk` (550 MB, 70 s) finds 1,136 wrong words in 16.6 billion read (132.5 GB), i.e. 1 in 14.6 million,
+about 16 a second. For comparison 936 MHz: 0 in 22.0 billion. The GPU pictures were all right, so that check alone wouldn't have noticed.
+The 12 printed errors (3 per thread, the rest are only counted) are single bits, all in the upper half of the 64-bit word:
+5x data line 9 (1 -> 0) and 7x data line 10 (0 -> 1). Both are in the same byte lane, so it may be its timing rather than
+the whole memory; not examined.
+
+1032 and 1056 MHz weren't started, 960 MHz wasn't tested. Afterwards: original bootloader back, forced file system check clean, `memchk`
+at 792 MHz clean, `dpkg --verify` shows no changed program files.

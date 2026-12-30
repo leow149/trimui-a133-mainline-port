@@ -1,39 +1,38 @@
-
 [?2004l[?2004h[?2004l
 [?2004h[?2004l
-]3008;end=08919ff37c174c14ba7627c094c4acdb\[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8[  171.851473] audit: type=1400 audit(1798667971.974:162): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1894 comm="fusermount3" capability=1  capname="dac_override"
-[  171.853559] audit: type=1400 audit(1798667971.978:163): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1894 comm="fusermount3" capability=7  capname="setuid"
-[  171.856484] audit: type=1400 audit(1798667971.982:164): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1895 comm="fusermount3" capability=7  capname="setuid"
-[  172.511128] audit: type=1400 audit(1798667972.634:165): apparmor="ALLOWED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="fusermount3" name="/" pid=1913 comm="fusermount3" flags="rw, rprivate"
-[  172.513698] audit: type=1400 audit(1798667972.634:166): apparmor="ALLOWED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="fusermount3" name="/" pid=1913 comm="fusermount3" srcname="/run/user/1000/" flags="rw, rbind"
-[  174.860540] wlan0: deauthenticating from 02:54:53:50:00:01 by local choice (Reason: 3=DEAUTH_LEAVING)
-[  174.864837] ieee80211 phy0: no station to remove
-[  174.892038] ieee80211 phy0: !!! vif_id=0
-[  176.207022] zram0: detected capacity change from 1996800 to 0
-[  176.275145] systemd-shutdown[1]: Using hardware watchdog /dev/watchdog0: 'sunxi-wdt', version 0.
-[  176.276264] systemd-shutdown[1]: Failed to set watchdog hardware timeout to 10min: Invalid argument
-[  176.295893] systemd-shutdown[1]: Syncing filesystems and block devices.
-[  177.210668] systemd-shutdown[1]: Sending SIGTERM to remaining processes...
-[  177.222662] systemd-journald[203]: Received SIGTERM from PID 1 (systemd-shutdow).
-[  177.288446] systemd-shutdown[1]: Sending SIGKILL to remaining processes...
-[  177.299266] systemd-shutdown[1]: Unmounting file systems.
-[  177.305508] (sd-umount)[1994]: Unmounting '/run/credentials/systemd-journald.service'.
-[  177.315743] (sd-remount)[1995]: Remounting '/' read-only with options ''.
-[  177.353260] EXT4-fs (mmcblk0p2): re-mounted 895a1d78-b942-45b0-9d70-79cc0ff60b31 ro.
-[  177.362873] systemd-shutdown[1]: All filesystems unmounted.
-[  177.363920] systemd-shutdown[1]: Deactivating swaps.
-[  177.364950] systemd-shutdown[1]: All swaps deactivated.
-[  177.365885] systemd-shutdown[1]: Detaching loop devices.
-[  177.372085] systemd-shutdown[1]: All loop devices detached.
-[  177.373064] systemd-shutdown[1]: Stopping MD devices.
-[  177.374278] systemd-shutdown[1]: All MD devices stopped.
-[  177.375163] systemd-shutdown[1]: Detaching DM devices.
-[  177.376261] systemd-shutdown[1]: All DM devices detached.
-[  177.377107] systemd-shutdown[1]: All filesystems, swaps, loop devices, MD devices and DM devices detached.
-[  177.379629] systemd-shutdown[1]: Syncing filesystems and block devices.
-[  177.381537] systemd-shutdown[1]: Rebooting.
-[  177.596055] kvm: exiting hardware virtualization
-[  177.601691] reboot: Restarting system
+[?2004h]3008;end=13736887550b4cf3b8d839d1d8afb87e\[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8[  116.097540] audit: type=1400 audit(1798668611.358:162): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1494 comm="fusermount3" capability=1  capname="dac_override"
+[  116.099549] audit: type=1400 audit(1798668611.358:163): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1494 comm="fusermount3" capability=7  capname="setuid"
+[  116.101842] audit: type=1400 audit(1798668611.362:164): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1495 comm="fusermount3" capability=7  capname="setuid"
+[  116.190914] audit: type=1400 audit(1798668611.450:165): apparmor="ALLOWED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="fusermount3" name="/" pid=1496 comm="fusermount3" flags="rw, rprivate"
+[  116.193265] audit: type=1400 audit(1798668611.454:166): apparmor="ALLOWED" operation="mount" class="mount" info="failed mntpnt match" error=-13 profile="fusermount3" name="/" pid=1496 comm="fusermount3" srcname="/run/user/1000/" flags="rw, rbind"
+[  116.762949] wlan0: deauthenticating from 02:54:53:50:00:01 by local choice (Reason: 3=DEAUTH_LEAVING)
+[  116.776302] ieee80211 phy0: no station to remove
+[  116.792337] ieee80211 phy0: !!! vif_id=0
+[  118.111329] zram0: detected capacity change from 1996800 to 0
+[  118.191548] systemd-shutdown[1]: Using hardware watchdog /dev/watchdog0: 'sunxi-wdt', version 0.
+[  118.192721] systemd-shutdown[1]: Failed to set watchdog hardware timeout to 10min: Invalid argument
+[  118.230748] systemd-shutdown[1]: Syncing filesystems and block devices.
+[  119.257099] systemd-shutdown[1]: Sending SIGTERM to remaining processes...
+[  119.270467] systemd-journald[201]: Received SIGTERM from PID 1 (systemd-shutdow).
+[  119.356982] systemd-shutdown[1]: Sending SIGKILL to remaining processes...
+[  119.367955] systemd-shutdown[1]: Unmounting file systems.
+[  119.373905] (sd-umount)[1588]: Unmounting '/run/credentials/systemd-journald.service'.
+[  119.384113] (sd-remount)[1589]: Remounting '/' read-only with options ''.
+[  119.420184] EXT4-fs (mmcblk0p2): re-mounted 895a1d78-b942-45b0-9d70-79cc0ff60b31 ro.
+[  119.426976] systemd-shutdown[1]: All filesystems unmounted.
+[  119.427990] systemd-shutdown[1]: Deactivating swaps.
+[  119.429004] systemd-shutdown[1]: All swaps deactivated.
+[  119.429944] systemd-shutdown[1]: Detaching loop devices.
+[  119.436049] systemd-shutdown[1]: All loop devices detached.
+[  119.437048] systemd-shutdown[1]: Stopping MD devices.
+[  119.438265] systemd-shutdown[1]: All MD devices stopped.
+[  119.439163] systemd-shutdown[1]: Detaching DM devices.
+[  119.440267] systemd-shutdown[1]: All DM devices detached.
+[  119.441132] systemd-shutdown[1]: All filesystems, swaps, loop devices, MD devices and DM devices detached.
+[  119.443667] systemd-shutdown[1]: Syncing filesystems and block devices.
+[  119.445407] systemd-shutdown[1]: Rebooting.
+[  119.656490] kvm: exiting hardware virtualization
+[  119.662057] reboot: Restarting system
 
 U-Boot SPL 2026.10 (Dec 29 2026 - 16:56:14 +0000)
 DRAM: 1024 MiB
@@ -136,388 +135,394 @@ Starting kernel ...
 [    0.000000] arch_timer: cp15 timer running at 24.00MHz (phys).
 [    0.000000] clocksource: arch_sys_counter: mask: 0xffffffffffffff max_cycles: 0x588fe9dc0, max_idle_ns: 440795202592 ns
 [    0.000000] sched_clock: 56 bits at 24MHz, resolution 41ns, wraps every 4398046511097ns
-[    0.001209] Console: colour dummy device 80x25
-[    0.001223] printk: legacy console [tty0] enabled
-[    0.001786] Calibrating delay loop (skipped), value calculated using timer frequency.. 48.00 BogoMIPS (lpj=96000)
-[    0.001815] pid_max: default: 32768 minimum: 301
-[    0.002123] landlock: Up and running.
-[    0.002138] Yama: becoming mindful.
-[    0.002396] AppArmor: AppArmor initialized
-[    0.002546] VFS: Disk quotas dquot_6.6.0
-[    0.002566] VFS: Dquot-cache hash table entries: 512 (4096 bytes)
-[    0.002628] Mount-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
-[    0.002656] Mountpoint-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
-[    0.003019] VFS: Finished mounting rootfs on nullfs
-[    0.005537] rcu: Hierarchical SRCU implementation.
-[    0.005570] rcu: 	Max phase no-delay instances is 1000.
-[    0.005860] Timer migration: 1 hierarchy levels; 8 children per group; 1 crossnode level
-[    0.006700] EFI services will not be available.
-[    0.006997] smp: Bringing up secondary CPUs ...
-[    0.007795] CPU1: Booted secondary processor 0x0000000001 [0x410fd034]
+[    0.001198] Console: colour dummy device 80x25
+[    0.001213] printk: legacy console [tty0] enabled
+[    0.001776] Calibrating delay loop (skipped), value calculated using timer frequency.. 48.00 BogoMIPS (lpj=96000)
+[    0.001807] pid_max: default: 32768 minimum: 301
+[    0.002114] landlock: Up and running.
+[    0.002129] Yama: becoming mindful.
+[    0.002388] AppArmor: AppArmor initialized
+[    0.002538] VFS: Disk quotas dquot_6.6.0
+[    0.002558] VFS: Dquot-cache hash table entries: 512 (4096 bytes)
+[    0.002619] Mount-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.002648] Mountpoint-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.003013] VFS: Finished mounting rootfs on nullfs
+[    0.005544] rcu: Hierarchical SRCU implementation.
+[    0.005575] rcu: 	Max phase no-delay instances is 1000.
+[    0.005867] Timer migration: 1 hierarchy levels; 8 children per group; 1 crossnode level
+[    0.006706] EFI services will not be available.
+[    0.007005] smp: Bringing up secondary CPUs ...
+[    0.007800] CPU1: Booted secondary processor 0x0000000001 [0x410fd034]
 [    0.008680] CPU2: Booted secondary processor 0x0000000002 [0x410fd034]
-[    0.009417] CPU3: Booted secondary processor 0x0000000003 [0x410fd034]
-[    0.009527] smp: Brought up 1 node, 4 CPUs
-[    0.009583] SMP: Total of 4 processors activated.
-[    0.009596] CPU: All CPU(s) started at EL2
-[    0.009636] CPU features: detected: 32-bit EL0 Support
-[    0.009649] CPU features: detected: 32-bit EL1 Support
-[    0.009665] CPU features: detected: CRC32 instructions
-[    0.009687] CPU features: detected: PMUv3
-[    0.009742] alternatives: applying system-wide alternatives
-[    0.011920] Memory: 910672K/1048576K available (17024K kernel code, 1934K rwdata, 7180K rodata, 1984K init, 876K bss, 69008K reserved, 65536K cma-reserved)
-[    0.012798] devtmpfs: initialized
-[    0.019705] posixtimers hash table entries: 2048 (order: 3, 32768 bytes, linear)
-[    0.019843] futex hash table entries: 1024 (65536 bytes on 1 NUMA nodes, total 64 KiB, linear).
-[    0.021057] 25440 pages in range for non-PLT usage
-[    0.021082] 516960 pages in range for PLT usage
-[    0.022563] DMI: not present or invalid.
-[    0.025168] NET: Registered PF_NETLINK/PF_ROUTE protocol family
-[    0.026147] DMA: preallocated 128 KiB GFP_KERNEL|GFP_DMA pool for atomic allocations
-[    0.026229] audit: initializing netlink subsys (disabled)
-[    0.026454] audit: type=2000 audit(0.024:1): state=initialized audit_enabled=0 res=1
-[    0.027561] thermal_sys: Registered thermal governor 'step_wise'
-[    0.027569] thermal_sys: Registered thermal governor 'power_allocator'
-[    0.027638] cpuidle: using governor menu
-[    0.027862] hw-breakpoint: found 6 breakpoint and 4 watchpoint registers.
-[    0.028001] ASID allocator initialised with 65536 entries
-[    0.028535] Serial: AMBA PL011 UART driver
-[    0.033618] /soc/clock@7010000: Fixed dependency cycle(s) with /soc/clock@3001000
-[    0.033656] /soc/rtc@7000000: Fixed dependency cycle(s) with /soc/clock@7010000
-[    0.033683] /soc/clock@3001000: Fixed dependency cycle(s) with /soc/rtc@7000000
-[    0.033719] /soc/interrupt-controller@3021000: Fixed dependency cycle(s) with /soc/interrupt-controller@3021000
-[    0.034243] /soc/dpss-top@6510000: Fixed dependency cycle(s) with /soc/bus@6000000/mixer@100000
-[    0.034278] /soc/bus@6000000/mixer@100000: Fixed dependency cycle(s) with /soc/dpss-top@6510000
-[    0.034320] /soc/lcd-controller@6511000: Fixed dependency cycle(s) with /soc/dsi@6504000
-[    0.034365] /soc/dsi@6504000: Fixed dependency cycle(s) with /soc/lcd-controller@6511000
-[    0.034404] /soc/dpss-top@6510000: Fixed dependency cycle(s) with /soc/lcd-controller@6511000
-[    0.034442] /soc/dsi@6504000: Fixed dependency cycle(s) with /soc/dpss-top@6510000
-[    0.034519] /soc/lcd-controller@6511000: Fixed dependency cycle(s) with /soc/dpss-top@6510000
-[    0.034626] /soc/clock@7010000: Fixed dependency cycle(s) with /soc/rtc@7000000
-[    0.047079] HugeTLB: registered 1.00 GiB page size, pre-allocated 0 pages
-[    0.047120] HugeTLB: 0 KiB vmemmap can be freed for a 1.00 GiB page
-[    0.047137] HugeTLB: registered 32.0 MiB page size, pre-allocated 0 pages
-[    0.047152] HugeTLB: 0 KiB vmemmap can be freed for a 32.0 MiB page
-[    0.047168] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
-[    0.047182] HugeTLB: 0 KiB vmemmap can be freed for a 2.00 MiB page
-[    0.047198] HugeTLB: registered 64.0 KiB page size, pre-allocated 0 pages
-[    0.047212] HugeTLB: 0 KiB vmemmap can be freed for a 64.0 KiB page
-[    0.050552] iommu: Default domain type: Translated
-[    0.050592] iommu: DMA domain TLB invalidation policy: strict mode
-[    0.051407] SCSI subsystem initialized
-[    0.051902] usbcore: registered new interface driver usbfs
-[    0.051961] usbcore: registered new interface driver hub
-[    0.052020] usbcore: registered new device driver usb
-[    0.052771] pps_core: LinuxPPS API ver. 1 registered
-[    0.052788] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
-[    0.052818] PTP clock support registered
-[    0.052911] EDAC MC: Ver: 3.0.0
-[    0.053949] scmi_core: SCMI protocol bus registered
-[    0.054463] FPGA manager framework
-[    0.055694] vgaarb: loaded
-[    0.056124] clocksource: Switched to clocksource arch_sys_counter
-[    0.064344] netfs: FS-Cache loaded
-[    0.064949] AppArmor: AppArmor Filesystem Enabled
-[    0.065331] NET: Registered PF_INET protocol family
-[    0.065490] IP idents hash table entries: 16384 (order: 5, 131072 bytes, linear)
-[    0.066766] tcp_listen_portaddr_hash hash table entries: 512 (order: 1, 8192 bytes, linear)
-[    0.066812] TCP established hash table entries: 8192 (order: 4, 65536 bytes, linear)
-[    0.066898] TCP bind hash table entries: 8192 (order: 6, 262144 bytes, linear)
-[    0.067166] TCP: Hash tables configured (established 8192 bind 8192)
-[    0.067377] MPTCP token hash table entries: 1024 (order: 3, 24576 bytes, linear)
-[    0.067451] UDP hash table entries: 512 (order: 3, 32768 bytes, linear)
-[    0.067641] NET: Registered PF_UNIX/PF_LOCAL protocol family
-[    0.068452] RPC: Registered named UNIX socket transport module.
-[    0.068477] RPC: Registered udp transport module.
-[    0.068490] RPC: Registered tcp transport module.
-[    0.068503] RPC: Registered tcp-with-tls transport module.
-[    0.068515] RPC: Registered tcp NFSv4.1 backchannel transport module.
-[    0.068535] NET: Registered PF_XDP protocol family
-[    0.068566] PCI: CLS 0 bytes, default 64
-[    0.068630] NET: Registered PF_INET6 protocol family
-[    0.069702] Segment Routing with IPv6
-[    0.069727] RPL Segment Routing with IPv6
-[    0.069780] In-situ OAM (IOAM) with IPv6
-[    0.070076] Unpacking initramfs...
-[    0.074779] kvm [1]: nv: 576 coarse grained trap handlers
-[    0.075737] kvm [1]: nv: 710 fine grained trap handlers
-[    0.076560] kvm [1]: IPA Size Limit: 40 bits
-[    0.078716] kvm [1]: vgic interrupt IRQ9
-[    0.078797] kvm [1]: Hyp nVHE mode initialized successfully
-[    0.081123] Initialise system trusted keyrings
-[    0.082031] workingset: timestamp_bits=42 (anon: 37) max_order=18 bucket_order=0 (anon: 0)
-[    0.083041] squashfs: version 4.0 (2009/01/31) Phillip Lougher
-[    0.083241] Key type nfs_keyring registered
-[    0.083781] NFS: Registering the id_resolver key type
-[    0.083872] Key type id_resolver registered
-[    0.083887] Key type id_legacy registered
-[    0.083929] nfs4filelayout_init: NFSv4 File Layout Driver Registering...
-[    0.083948] nfs4flexfilelayout_init: NFSv4 Flexfile Layout Driver Registering...
-[    0.084409] fuse: init (API version 7.47)
-[    0.085342] Key type asymmetric registered
-[    0.085395] Asymmetric key parser 'x509' registered
-[    0.085499] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 244)
-[    0.086019] io scheduler mq-deadline registered
-[    0.086057] io scheduler kyber registered
-[    0.086138] io scheduler bfq registered
-[    0.094930] ledtrig-cpu: registered to indicate activity on CPUs
-[    0.116259] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
-[    0.121186] STM32 USART driver initialized
-[    0.123355] platform 1c0e000.video-codec: Adding to iommu group 0
-[    0.136575] loop: module loaded
-[    0.138478] megasas: 07.734.00.00-rc1
-[    0.144249] tun: Universal TUN/TAP device driver, 1.6
-[    0.145484] VFIO - User Level meta-driver version: 0.3
-[    0.149274] usbcore: registered new interface driver usb-storage
-[    0.155489] sun6i-rtc 7000000.rtc: registered as rtc0
-[    0.155648] sun6i-rtc 7000000.rtc: setting system clock to 2026-12-30T21:59:45 UTC (1798667985)
-[    0.156808] i2c_dev: i2c /dev entries driver
-[    0.167694] SMCCC: SOC_ID: ID = jep106:091e:1855 Revision = 0x00000006
-[    0.168280] hid: raw HID events driver (C) Jiri Kosina
-[    0.168502] usbcore: registered new interface driver usbhid
-[    0.168523] usbhid: USB HID core driver
-[    0.171504] hw perfevents: enabled with armv8_cortex_a53 PMU driver, 7 (0,8000003f) counters available
-[    0.175492] mip6: Mobile IPv6
-[    0.175559] NET: Registered PF_PACKET protocol family
-[    0.176196] Key type dns_resolver registered
-[    0.195489] registered taskstats version 1
-[    0.195760] Loading compiled-in X.509 certificates
-[    0.207192] Demotion targets for Node 0: null
-[    0.207406] AppArmor: AppArmor sha256 policy hashing enabled
-[    0.221097] platform 6100000.mixer: Adding to iommu group 0
-[    0.224267] gpio gpiochip0: Static allocation of GPIO base is deprecated, use dynamic allocation.
-[    0.233215] sun50i-a100-pinctrl 300b000.pinctrl: initialized sunXi PIO driver
-[    0.234970] gpio gpiochip1: Static allocation of GPIO base is deprecated, use dynamic allocation.
-[    0.236940] sun50i-a100-r-pinctrl 7022000.pinctrl: initialized sunXi PIO driver
-[    0.237591] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-pd not found, using dummy regulator
-[    0.239060] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-pb not found, using dummy regulator
-[    0.239971] printk: console [ttyS0] disabled
-[    0.260750] 5000000.serial: ttyS0 MMIO32:0x0000000005000000 (irq = 285, base_baud = 1500000) is a 16550A
-[    0.261188] printk: console [ttyS0] enabled
-[    0.262563] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-pg not found, using dummy regulator
-[    0.284062] 5000400.serial: ttyS1 MMIO32:0x0000000005000400 (irq = 286, base_baud = 1500000) is a 16550A
-[    0.284558] serial serial0: tty port ttyS1 registered
-[    0.307292] 5000c00.serial: ttyS2 MMIO32:0x0000000005000c00 (irq = 287, base_baud = 1500000) is a 16550A
-[    0.307660] serial serial1: tty port ttyS2 registered
-[    0.330099] 5001000.serial: ttyS3 MMIO32:0x0000000005001000 (irq = 288, base_baud = 1500000) is a 16550A
-[    0.330469] serial serial2: tty port ttyS3 registered
-[    0.331625] sun6i-mipi-dsi 6504000.dsi: supply vcc-dsi not found, using dummy regulator
-[    0.372712] sun4i-drm display-engine: bound 6100000.mixer (ops sun8i_mixer_ops)
-[    0.372800] sun4i-drm display-engine: bound 6510000.dpss-top (ops sun8i_tcon_top_ops)
-[    0.373533] sun4i-drm display-engine: No panel or bridge found... RGB output disabled
-[    0.373584] sun4i-drm display-engine: bound 6511000.lcd-controller (ops sun4i_tcon_ops)
-[    0.373651] sun4i-drm display-engine: bound 6504000.dsi (ops sun6i_dsi_ops)
-[    0.380652] [drm] Initialized sun4i-drm 1.0.0 for display-engine on minor 0
-[    0.380891] sun4i-drm display-engine: [drm] Cannot find any crtc or sizes
-[    0.390354] sun50i-a100-r-pinctrl 7022000.pinctrl: supply vcc-pl not found, using dummy regulator
-[    0.391977] axp20x-i2c 0-0034: AXP20x variant AXP717 found
-[    0.401480] input: axp20x-pek as /devices/platform/soc/7081400.i2c/i2c-0/0-0034/axp20x-pek/input/input0
-[    0.402368] platform axp717-adc: DMA mask not set
-[    0.404753] platform axp20x-usb-power-supply: DMA mask not set
-[    0.404955] aldo2: Bringing 1800000uV into 3300000-3300000uV
-[    0.406013] vcc-wifi-io: Bringing 1800000uV into 3300000-3300000uV
-[    0.408317] vcc-wifi: Bringing 1800000uV into 3300000-3300000uV
-[    0.411099] platform axp20x-battery-power-supply: DMA mask not set
-[    0.411150] bldo3: Bringing 2800000uV into 3300000-3300000uV
-[    0.412221] bldo4: Bringing 1200000uV into 1800000-1800000uV
-[    0.413536] axp20x-i2c 0-0034: AXP20X driver loaded
-[    0.416280] fan53555-regulator 0-0041: FAN53555 Option[8] Rev[1] Detected!
-[    0.416963] thermal_sys: No trip points found for thermal-sensor@5070400 id=2
-[    0.429310] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-pc not found, using dummy regulator
-[    0.430795] sunxi-mmc 4020000.mmc: Got CD GPIO
-[    0.431412] sunxi-mmc 4021000.mmc: allocated mmc-pwrseq
-[    0.456238] sunxi-mmc 4022000.mmc: initialized, max. request size: 2048 KB, uses new timings mode
-[    0.456617] sunxi-mmc 4020000.mmc: initialized, max. request size: 2048 KB, uses new timings mode
-[    0.512353] mmc0: host does not support reading read-only switch, assuming write-enable
-[    0.516337] mmc0: new UHS-I speed SDR104 SDHC card at address aaaa
-[    0.517305] mmcblk0: mmc0:aaaa SH32G 29.7 GiB
-[    0.519877]  mmcblk0: p1 p2
-[    0.568003] mmc2: new high speed DDR MMC card at address 0001
-[    0.568908] mmcblk2: mmc2:0001 008G70 7.28 GiB
-[    0.572583]  mmcblk2: p1 p2 p3 p4 p5 p6 p7 p8 p9 p10
-[    0.574053] mmcblk2boot0: mmc2:0001 008G70 4.00 MiB
-[    0.577393] mmcblk2boot1: mmc2:0001 008G70 4.00 MiB
-[    0.664197] sunxi-mmc 4021000.mmc: initialized, max. request size: 2048 KB, uses new timings mode
-[    0.679623] mmc1: new high speed SDIO card at address 0001
-[    0.805942] Console: switching to colour frame buffer device 160x45
-[    0.822942] sun4i-drm display-engine: [drm] fb0: sun4i-drmdrmfb frame buffer device
-[    0.822994] sun6i-mipi-dsi 6504000.dsi: Attached device otm1289a
-[    0.830251] input: 5070800.lradc as /devices/platform/soc/5070800.lradc/input/input1
-[    0.831955] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-ph not found, using dummy regulator
-[    0.836475] ehci-platform 5101000.usb: EHCI Host Controller
-[    0.837399] ehci-platform 5101000.usb: new USB bus registered, assigned bus number 1
-[    0.838370] ehci-platform 5101000.usb: irq 336, io mem 0x05101000
-[    0.839788] usb_phy_generic usb_phy_generic.1.auto: dummy supplies not allowed for exclusive requests (id=vbus)
-[    0.840598] ehci-platform 5200000.usb: EHCI Host Controller
-[    0.841491] ehci-platform 5200000.usb: new USB bus registered, assigned bus number 2
-[    0.842498] ehci-platform 5200000.usb: irq 337, io mem 0x05200000
-[    0.843929] ohci-platform 5101400.usb: Generic Platform OHCI controller
-[    0.844745] ohci-platform 5200400.usb: Generic Platform OHCI controller
-[    0.844771] ohci-platform 5200400.usb: new USB bus registered, assigned bus number 3
-[    0.844910] ohci-platform 5200400.usb: irq 340, io mem 0x05200400
-[    0.845550] ohci-platform 5101400.usb: new USB bus registered, assigned bus number 4
-[    0.848273] ehci-platform 5101000.usb: USB 2.0 started, EHCI 1.00
-[    0.848473] input: gpio-keys as /devices/platform/gpio-keys/input/input2
-[    0.850012] hub 1-0:1.0: USB hub found
-[    0.850138] ohci-platform 5101400.usb: irq 339, io mem 0x05101400
-[    0.850845] hub 1-0:1.0: 1 port detected
-[    0.852650] clk: Disabling unused clocks
-[    0.853656] PM: genpd: Disabling unused power domains
-[    0.860205] ehci-platform 5200000.usb: USB 2.0 started, EHCI 1.00
-[    0.861750] hub 2-0:1.0: USB hub found
-[    0.862651] hub 2-0:1.0: 1 port detected
-[    0.872273] Freeing initrd memory: 17680K
-[    0.904712] hub 3-0:1.0: USB hub found
-[    0.905478] hub 3-0:1.0: 1 port detected
-[    0.912649] hub 4-0:1.0: USB hub found
-[    0.913369] hub 4-0:1.0: 1 port detected
-[    0.915036] Freeing unused kernel memory: 1984K
-[    0.928253] Checked W+X mappings: passed, no W+X pages found
-[    0.928967] Run /init as init process
-[    1.806968] musb-hdrc musb-hdrc.2.auto: MUSB HDRC host driver
-[    1.807716] musb-hdrc musb-hdrc.2.auto: new USB bus registered, assigned bus number 5
-[    1.812618] hub 5-0:1.0: USB hub found
-[    1.813419] hub 5-0:1.0: 1 port detected
-[    1.816222] sunxi-wdt 30090a0.watchdog: Watchdog enabled (timeout=16 sec, nowayout=0)
-[    7.600199] random: crng init done
-[    9.704910] EXT4-fs (mmcblk0p2): mounted filesystem 895a1d78-b942-45b0-9d70-79cc0ff60b31 ro with ordered data mode. Quota mode: none.
-[   10.377122] systemd[1]: systemd 262.2-1 running in system mode (+PAM +AUDIT +SELINUX +APPARMOR +IMA +IPE +SMACK +SECCOMP -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +BTF -XKBCOMMON -UTMP +LIBARCHIVE)
-[   10.381907] systemd[1]: Detected architecture arm64.
-[   10.398003] systemd[1]: Hostname set to <trimui>.
-[   10.480910] systemd[1]: bpf-restrict-fs: BPF LSM hook not enabled in the kernel, BPF LSM not supported.
-[   10.650704] zram: Added device: zram0
-[   11.190600] systemd[1]: Queued start job for default target graphical.target.
-[   11.217320] systemd[1]: Created slice system-getty.slice - Slice /system/getty.
-[   11.222573] systemd[1]: Created slice system-modprobe.slice - Slice /system/modprobe.
-[   11.227686] systemd[1]: Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty.
-[   11.233035] systemd[1]: Created slice system-systemd\x2dfsck.slice - Slice /system/systemd-fsck.
-[   11.238523] systemd[1]: Created slice system-systemd\x2dzram\x2dsetup.slice - Slice /system/systemd-zram-setup.
-[   11.243309] systemd[1]: Created slice user.slice - User and Session Slice.
-[   11.247058] systemd[1]: Started systemd-ask-password-console.path - Dispatch Password Requests to Console Directory Watch.
-[   11.250869] systemd[1]: Started systemd-ask-password-wall.path - Forward Password Requests to Wall Directory Watch.
-[   11.255104] systemd[1]: Set up automount proc-sys-fs-binfmt_misc.automount - Arbitrary Executable File Formats File System Automount Point.
-[   11.258274] systemd[1]: Expecting device dev-disk-by\x2dlabel-A133BOOT.device - /dev/disk/by-label/A133BOOT...
-[   11.261304] systemd[1]: Expecting device dev-ttyS0.device - /dev/ttyS0...
-[   11.264322] systemd[1]: Expecting device dev-zram0.device - /dev/zram0...
-[   11.267386] systemd[1]: Reached target imports.target - Image Downloads.
-[   11.270444] systemd[1]: Reached target paths.target - Path Units.
-[   11.273464] systemd[1]: Reached target remote-fs.target - Remote File Systems.
-[   11.276385] systemd[1]: Reached target slices.target - Slice Units.
-[   11.294758] systemd[1]: Listening on systemd-ask-password.socket - Query the User Interactively for a Password.
-[   11.306592] systemd[1]: Listening on systemd-creds.socket - Credential Encryption/Decryption.
-[   11.317495] systemd[1]: Listening on systemd-factory-reset.socket - Factory Reset Management.
-[   11.321308] systemd[1]: Listening on systemd-hostnamed.socket - Hostname Service Socket.
-[   11.324505] systemd[1]: Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).
-[   11.327503] systemd[1]: Listening on systemd-journald.socket - Journal Sockets.
-[   11.341952] systemd[1]: Listening on systemd-mute-console.socket - Console Output Muting Service Socket.
-[   11.345232] systemd[1]: Listening on systemd-resolved-monitor.socket - Resolve Monitor Varlink Socket.
-[   11.348273] systemd[1]: Listening on systemd-resolved-varlink.socket - Resolve Service Varlink Socket.
-[   11.356641] systemd[1]: Listening on systemd-sysinstall.socket - System Install Tool.
-[   11.359607] systemd[1]: Listening on systemd-udevd-kernel.socket - udev Kernel Socket.
-[   11.362705] systemd[1]: Listening on systemd-udevd-varlink.socket - udev Varlink Socket.
-[   11.373681] systemd[1]: Mounting dev-hugepages.mount - Huge Pages File System...
-[   11.379297] systemd[1]: Mounting dev-mqueue.mount - POSIX Message Queue File System...
-[   11.385117] systemd[1]: Mounting sys-kernel-debug.mount - Kernel Debug File System...
-[   11.387945] systemd[1]: sys-kernel-tracing.mount - Kernel Trace File System skipped, unmet condition check ConditionPathExists=/sys/kernel/tracing
-[   11.396560] systemd[1]: Starting kmod-static-nodes.service - Create List of Static Device Nodes...
-[   11.400342] systemd[1]: modprobe@configfs.service - Load Kernel Module configfs skipped, unmet condition check ConditionKernelModuleLoaded=!configfs
-[   11.541774] systemd[1]: Mounting sys-kernel-config.mount - Kernel Configuration File System...
-[   11.545256] systemd[1]: modprobe@drm.service - Load Kernel Module drm skipped, unmet condition check ConditionKernelModuleLoaded=!drm
-[   11.546854] systemd[1]: modprobe@efi_pstore.service - Load Kernel Module efi_pstore skipped, unmet condition check ConditionKernelModuleLoaded=!efi_pstore
-[   11.548558] systemd[1]: modprobe@fuse.service - Load Kernel Module fuse skipped, unmet condition check ConditionKernelModuleLoaded=!fuse
-[   11.553671] systemd[1]: Mounting sys-fs-fuse-connections.mount - FUSE Control File System...
-[   11.557381] systemd[1]: systemd-fsck-root.service - File System Check on Root Device skipped, unmet condition check ConditionPathExists=!/run/initramfs/fsck-root
-[   11.560285] systemd[1]: systemd-hibernate-clear.service - Clear Stale Hibernate Storage Info skipped, unmet condition check ConditionPathExists=/sys/firmware/efi/efivars/HibernateLocation-8cf2644b-4b0b-428f-9387-6d876050dc67
-[   11.636982] systemd[1]: Starting systemd-journald.service - Journal Service...
-[   11.656640] systemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...
-[   11.680708] systemd[1]: Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...
-[   11.700617] systemd[1]: Starting systemd-udev-load-credentials.service - Load udev Rules from Credentials...
-[   11.714891] systemd[1]: Starting systemd-udev-trigger.service - Coldplug All udev Devices...
-[   11.749605] systemd[1]: Finished kmod-static-nodes.service - Create List of Static Device Nodes.
-[   11.803834] systemd[1]: Mounted dev-hugepages.mount - Huge Pages File System.
-[   11.808691] systemd[1]: Mounted dev-mqueue.mount - POSIX Message Queue File System.
-[   11.812936] systemd[1]: Mounted sys-kernel-debug.mount - Kernel Debug File System.
-[   11.816525] systemd[1]: Mounted sys-kernel-config.mount - Kernel Configuration File System.
-[   11.819867] systemd[1]: Mounted sys-fs-fuse-connections.mount - FUSE Control File System.
-[   11.827261] systemd[1]: Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
-[   11.865076] Asymmetric key parser 'pkcs8' registered
-[   11.868512] EXT4-fs (mmcblk0p2): re-mounted 895a1d78-b942-45b0-9d70-79cc0ff60b31 r/w.
-[   11.874616] systemd[1]: Finished systemd-remount-fs.service - Remount Root and Kernel File Systems.
-[   11.882271] systemd[1]: Starting systemd-growfs-root.service - Grow Root File System...
-[   11.905561] systemd[1]: systemd-hwdb-update.service - Rebuild Hardware Database skipped, unmet condition check ConditionNeedsUpdate=/etc
-[   11.907168] systemd[1]: systemd-pstore.service - Platform Persistent Storage Archival skipped, unmet condition check ConditionDirectoryNotEmpty=/sys/fs/pstore
-[   11.912552] systemd-journald[207]: Collecting audit messages is disabled.
-[   11.925023] systemd[1]: Starting systemd-random-seed.service - Load/Save OS Random Seed...
-[   11.937835] systemd[1]: Finished systemd-modules-load.service - Load Kernel Modules.
-[   11.953580] systemd[1]: Finished systemd-udev-load-credentials.service - Load udev Rules from Credentials.
-[   11.963522] systemd[1]: Starting systemd-sysctl.service - Apply Kernel Variables...
-[   12.003336] EXT4-fs (mmcblk0p2): resizing filesystem from 7725952 to 7725952 blocks
-[   12.005116] systemd[1]: Started systemd-journald.service - Journal Service.
-[   12.007486] sun50i-a100-gpu-ppu 7001000.power-controller: sync_state() pending due to 1800000.gpu
-[   12.126485] systemd-journald[207]: Received client request to flush runtime journal.
-[   13.459045] zram0: detected capacity change from 0 to 1996800
-[   14.156220] mc: Linux media interface: v0.10
-[   14.205527] videodev: Linux video capture interface: v2.00
-[   14.220676] powervr 1800000.gpu: [drm] Running on unknown hardware; expect issues.
-[   14.267429] powervr 1800000.gpu: [drm] loaded firmware powervr/rogue_22.102.54.38_v1.fw
-[   14.268564] powervr 1800000.gpu: [drm] FW version v1.1 (build 6976702 OS)
-[   14.269509] powervr 1800000.gpu: [drm] Unsupported quirks in firmware image
-[   14.270445] powervr 1800000.gpu: [drm] Unsupported enhancements in firmware image
-[   14.271334] powervr 1800000.gpu: [drm] Unsupported features in firmware image
-[   14.275023] [drm] Initialized powervr 1.1.0 for 1800000.gpu on minor 1
-[   14.313956] Adding 998396k swap on /dev/zram0.  Priority:100 extents:1 across:998396k SSDsc
-[   14.316952] input: TrimUI Smart Pro Gamepad as /devices/platform/soc/5001000.serial/5001000.serial:0/5001000.serial:0.0/serial2/serial2-0/input/input3
-[   14.456406] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-pe not found, using dummy regulator
-[   14.459971] sun50i-a100-ledc 5018000.led-controller: Registered 23 LEDs
-[   14.481240] cfg80211: Loading compiled-in X.509 certificates for regulatory database
-[   14.531076] Loaded X.509 cert 'sforshee: 00b28ddf47aef9cea7'
-[   14.532858] Loaded X.509 cert 'wens: 61c038651aabdcf94bd0ac7ff06c7248db18c600'
-[   14.552024] Bluetooth: Core ver 2.22
-[   14.556376] NET: Registered PF_BLUETOOTH protocol family
-[   14.564212] Bluetooth: HCI device and connection manager initialized
-[   14.565334] Bluetooth: HCI socket layer initialized
-[   14.566339] Bluetooth: L2CAP socket layer initialized
-[   14.567394] Bluetooth: SCO socket layer initialized
-[   14.584274] sunxi_cedrus: module is from the staging directory, the quality is unknown, you have been warned.
-[   14.601713] cedrus 1c0e000.video-codec: Device registered as /dev/video0
-[   14.612434] input: A100 Audio Codec Headphone Jack as /devices/platform/soc/5096000.codec/sound/card0/input4
-[   14.744615] xradio_wlan mmc1:0001:1: A-MPDU with MFP: yes
-[   14.903980] xradio_wlan mmc1:0001:1:    Input buffers: 32 x 1632 bytes
-[   14.903980]    Hardware: 7.9
-[   14.903980]    WSM firmware ver: 8, build: 5272, api: 1060, cap: 0x8001
-[   14.907172] xradio_wlan mmc1:0001:1: Firmware Label:XR_C09.08.52.73_DBG_02.122 2GHZ HT40 May 18 2021 13:36:09
-[   15.389930] audit: type=1400 audit(1798668000.732:2): apparmor="STATUS" operation="profile_load" profile="unconfined" name=4D6F6E676F444220436F6D70617373 pid=401 comm="apparmor_parser"
-[   15.393237] audit: type=1400 audit(1798668000.732:3): apparmor="STATUS" operation="profile_load" profile="unconfined" name="QtWebEngineProcess" pid=402 comm="apparmor_parser"
-[   15.397554] audit: type=1400 audit(1798668000.732:4): apparmor="STATUS" operation="profile_load" profile="unconfined" name="balena-etcher" pid=406 comm="apparmor_parser"
-[   15.399912] audit: type=1400 audit(1798668000.732:5): apparmor="STATUS" operation="profile_load" profile="unconfined" name="1password" pid=399 comm="apparmor_parser"
-[   15.404533] audit: type=1400 audit(1798668000.732:6): apparmor="STATUS" operation="profile_load" profile="unconfined" name="Discord" pid=400 comm="apparmor_parser"
-[   15.407863] audit: type=1400 audit(1798668000.732:7): apparmor="STATUS" operation="profile_load" profile="unconfined" name="cam" pid=411 comm="apparmor_parser"
-[   15.415860] audit: type=1400 audit(1798668000.736:8): apparmor="STATUS" operation="profile_load" profile="unconfined" name="buildah" pid=410 comm="apparmor_parser"
-[   15.425443] audit: type=1400 audit(1798668000.736:9): apparmor="STATUS" operation="profile_load" profile="unconfined" name="ch-run" pid=413 comm="apparmor_parser"
-[   15.433147] audit: type=1400 audit(1798668000.740:10): apparmor="STATUS" operation="profile_load" profile="unconfined" name="brave" pid=409 comm="apparmor_parser"
-[   15.436257] audit: type=1400 audit(1798668000.740:11): apparmor="STATUS" operation="profile_load" profile="unconfined" name="chrome" pid=414 comm="apparmor_parser"
-[   16.159739] NET: Registered PF_ALG protocol family
-[   16.237636] input: padmouse as /devices/virtual/input/input5
-[   16.501068] configfs-gadget.ncm gadget.0 usb0: HOST MAC 02:54:53:50:00:03
-[   16.502090] configfs-gadget.ncm gadget.0 usb0: MAC 02:54:53:50:00:03
-[   16.663087] Bluetooth: BNEP (Ethernet Emulation) ver 1.3
-[   16.663931] Bluetooth: BNEP socket layer initialized
-[   16.794622] wlan0: authenticate with 02:54:53:50:00:01 (local address=02:54:53:50:00:02)
-[   16.795511] wlan0: send auth to 02:54:53:50:00:01 (try 1/3)
-[   16.829515] wlan0: 02:54:53:50:00:01 denied authentication (status 77)
-[   16.845113] wlan0: authenticate with 02:54:53:50:00:01 (local address=02:54:53:50:00:02)
-[   16.846187] wlan0: send auth to 02:54:53:50:00:01 (try 1/3)
-[   16.875758] wlan0: authenticate with 02:54:53:50:00:01 (local address=02:54:53:50:00:02)
-[   16.876850] wlan0: send auth to 02:54:53:50:00:01 (try 1/3)
-[   16.881549] wlan0: authenticated
-[   16.884676] wlan0: associate with 02:54:53:50:00:01 (try 1/3)
-[   16.892275] wlan0: RX AssocResp from 02:54:53:50:00:01 (capab=0x1431 status=0 aid=1)
-[   16.905310] wlan0: associated
-[   16.910478] xradio_wlan mmc1:0001:1: received frame has no key status
-[   16.952272] ieee80211 phy0: key->cipher unknown(1027078)!
-[   18.881079] Bluetooth: MGMT ver 1.23
-[   18.959318] Bluetooth: hci0: Bad flag given (0x1) vs supported (0x0)
-[   18.970454] Bluetooth: hci0: Bad flag given (0x2) vs supported (0x0)
-[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;start=82a3ca41e8a64c04ae0bfb0090f606df;user=root;hostname=trimui;machineid=5a16b8d97b014c2fad2c793316a4e24e;bootid=637aa3ebcf0441358e990f0f165d572c;pid=685;pidfdid=4268;comm=(agetty);servicename=serial-getty@ttyS0.service;invocationid=648698cc7bd447e3900d67932b9b4468;type=service\P+q6E616D65\
+[    0.009416] CPU3: Booted secondary processor 0x0000000003 [0x410fd034]
+[    0.009525] smp: Brought up 1 node, 4 CPUs
+[    0.009580] SMP: Total of 4 processors activated.
+[    0.009592] CPU: All CPU(s) started at EL2
+[    0.009632] CPU features: detected: 32-bit EL0 Support
+[    0.009645] CPU features: detected: 32-bit EL1 Support
+[    0.009661] CPU features: detected: CRC32 instructions
+[    0.009682] CPU features: detected: PMUv3
+[    0.009739] alternatives: applying system-wide alternatives
+[    0.012004] Memory: 910672K/1048576K available (17024K kernel code, 1934K rwdata, 7180K rodata, 1984K init, 876K bss, 69008K reserved, 65536K cma-reserved)
+[    0.012884] devtmpfs: initialized
+[    0.019806] posixtimers hash table entries: 2048 (order: 3, 32768 bytes, linear)
+[    0.019943] futex hash table entries: 1024 (65536 bytes on 1 NUMA nodes, total 64 KiB, linear).
+[    0.021139] 25440 pages in range for non-PLT usage
+[    0.021164] 516960 pages in range for PLT usage
+[    0.022637] DMI: not present or invalid.
+[    0.025255] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.026229] DMA: preallocated 128 KiB GFP_KERNEL|GFP_DMA pool for atomic allocations
+[    0.026309] audit: initializing netlink subsys (disabled)
+[    0.026533] audit: type=2000 audit(0.024:1): state=initialized audit_enabled=0 res=1
+[    0.027669] thermal_sys: Registered thermal governor 'step_wise'
+[    0.027676] thermal_sys: Registered thermal governor 'power_allocator'
+[    0.027744] cpuidle: using governor menu
+[    0.027969] hw-breakpoint: found 6 breakpoint and 4 watchpoint registers.
+[    0.028108] ASID allocator initialised with 65536 entries
+[    0.028636] Serial: AMBA PL011 UART driver
+[    0.033732] /soc/clock@7010000: Fixed dependency cycle(s) with /soc/clock@3001000
+[    0.033770] /soc/rtc@7000000: Fixed dependency cycle(s) with /soc/clock@7010000
+[    0.033797] /soc/clock@3001000: Fixed dependency cycle(s) with /soc/rtc@7000000
+[    0.033833] /soc/interrupt-controller@3021000: Fixed dependency cycle(s) with /soc/interrupt-controller@3021000
+[    0.034355] /soc/dpss-top@6510000: Fixed dependency cycle(s) with /soc/bus@6000000/mixer@100000
+[    0.034390] /soc/bus@6000000/mixer@100000: Fixed dependency cycle(s) with /soc/dpss-top@6510000
+[    0.034432] /soc/lcd-controller@6511000: Fixed dependency cycle(s) with /soc/dsi@6504000
+[    0.034476] /soc/dsi@6504000: Fixed dependency cycle(s) with /soc/lcd-controller@6511000
+[    0.034515] /soc/dpss-top@6510000: Fixed dependency cycle(s) with /soc/lcd-controller@6511000
+[    0.034553] /soc/dsi@6504000: Fixed dependency cycle(s) with /soc/dpss-top@6510000
+[    0.034630] /soc/lcd-controller@6511000: Fixed dependency cycle(s) with /soc/dpss-top@6510000
+[    0.034736] /soc/clock@7010000: Fixed dependency cycle(s) with /soc/rtc@7000000
+[    0.047207] HugeTLB: registered 1.00 GiB page size, pre-allocated 0 pages
+[    0.047247] HugeTLB: 0 KiB vmemmap can be freed for a 1.00 GiB page
+[    0.047264] HugeTLB: registered 32.0 MiB page size, pre-allocated 0 pages
+[    0.047279] HugeTLB: 0 KiB vmemmap can be freed for a 32.0 MiB page
+[    0.047294] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    0.047309] HugeTLB: 0 KiB vmemmap can be freed for a 2.00 MiB page
+[    0.047324] HugeTLB: registered 64.0 KiB page size, pre-allocated 0 pages
+[    0.047339] HugeTLB: 0 KiB vmemmap can be freed for a 64.0 KiB page
+[    0.050715] iommu: Default domain type: Translated
+[    0.050754] iommu: DMA domain TLB invalidation policy: strict mode
+[    0.051590] SCSI subsystem initialized
+[    0.052081] usbcore: registered new interface driver usbfs
+[    0.052139] usbcore: registered new interface driver hub
+[    0.052196] usbcore: registered new device driver usb
+[    0.052949] pps_core: LinuxPPS API ver. 1 registered
+[    0.052966] pps_core: Software ver. 5.3.6 - Copyright 2005-2007 Rodolfo Giometti <giometti@linux.it>
+[    0.052995] PTP clock support registered
+[    0.053090] EDAC MC: Ver: 3.0.0
+[    0.054137] scmi_core: SCMI protocol bus registered
+[    0.054652] FPGA manager framework
+[    0.055893] vgaarb: loaded
+[    0.056365] clocksource: Switched to clocksource arch_sys_counter
+[    0.064957] netfs: FS-Cache loaded
+[    0.065675] AppArmor: AppArmor Filesystem Enabled
+[    0.066064] NET: Registered PF_INET protocol family
+[    0.066229] IP idents hash table entries: 16384 (order: 5, 131072 bytes, linear)
+[    0.067470] tcp_listen_portaddr_hash hash table entries: 512 (order: 1, 8192 bytes, linear)
+[    0.067515] TCP established hash table entries: 8192 (order: 4, 65536 bytes, linear)
+[    0.067600] TCP bind hash table entries: 8192 (order: 6, 262144 bytes, linear)
+[    0.067867] TCP: Hash tables configured (established 8192 bind 8192)
+[    0.068083] MPTCP token hash table entries: 1024 (order: 3, 24576 bytes, linear)
+[    0.068156] UDP hash table entries: 512 (order: 3, 32768 bytes, linear)
+[    0.068417] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    0.069249] RPC: Registered named UNIX socket transport module.
+[    0.069273] RPC: Registered udp transport module.
+[    0.069286] RPC: Registered tcp transport module.
+[    0.069298] RPC: Registered tcp-with-tls transport module.
+[    0.069311] RPC: Registered tcp NFSv4.1 backchannel transport module.
+[    0.069332] NET: Registered PF_XDP protocol family
+[    0.069366] PCI: CLS 0 bytes, default 64
+[    0.069431] NET: Registered PF_INET6 protocol family
+[    0.070620] Segment Routing with IPv6
+[    0.070647] RPL Segment Routing with IPv6
+[    0.070706] In-situ OAM (IOAM) with IPv6
+[    0.071091] Unpacking initramfs...
+[    0.075776] kvm [1]: nv: 576 coarse grained trap handlers
+[    0.076822] kvm [1]: nv: 710 fine grained trap handlers
+[    0.077558] kvm [1]: IPA Size Limit: 40 bits
+[    0.079705] kvm [1]: vgic interrupt IRQ9
+[    0.079856] kvm [1]: Hyp nVHE mode initialized successfully
+[    0.082180] Initialise system trusted keyrings
+[    0.082908] workingset: timestamp_bits=42 (anon: 37) max_order=18 bucket_order=0 (anon: 0)
+[    0.083890] squashfs: version 4.0 (2009/01/31) Phillip Lougher
+[    0.084056] Key type nfs_keyring registered
+[    0.084833] NFS: Registering the id_resolver key type
+[    0.084936] Key type id_resolver registered
+[    0.084952] Key type id_legacy registered
+[    0.084998] nfs4filelayout_init: NFSv4 File Layout Driver Registering...
+[    0.085017] nfs4flexfilelayout_init: NFSv4 Flexfile Layout Driver Registering...
+[    0.085773] fuse: init (API version 7.47)
+[    0.086974] Key type asymmetric registered
+[    0.087023] Asymmetric key parser 'x509' registered
+[    0.087123] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 244)
+[    0.087552] io scheduler mq-deadline registered
+[    0.087572] io scheduler kyber registered
+[    0.087642] io scheduler bfq registered
+[    0.096427] ledtrig-cpu: registered to indicate activity on CPUs
+[    0.117788] Serial: 8250/16550 driver, 4 ports, IRQ sharing enabled
+[    0.122564] STM32 USART driver initialized
+[    0.124767] platform 1c0e000.video-codec: Adding to iommu group 0
+[    0.139233] loop: module loaded
+[    0.141257] megasas: 07.734.00.00-rc1
+[    0.147158] tun: Universal TUN/TAP device driver, 1.6
+[    0.148400] VFIO - User Level meta-driver version: 0.3
+[    0.151987] usbcore: registered new interface driver usb-storage
+[    0.158238] sun6i-rtc 7000000.rtc: registered as rtc0
+[    0.158396] sun6i-rtc 7000000.rtc: setting system clock to 2026-12-30T22:10:22 UTC (1798668622)
+[    0.159412] i2c_dev: i2c /dev entries driver
+[    0.170730] SMCCC: SOC_ID: ID = jep106:091e:1855 Revision = 0x00000006
+[    0.171220] hid: raw HID events driver (C) Jiri Kosina
+[    0.171409] usbcore: registered new interface driver usbhid
+[    0.171428] usbhid: USB HID core driver
+[    0.176948] hw perfevents: enabled with armv8_cortex_a53 PMU driver, 7 (0,8000003f) counters available
+[    0.180967] mip6: Mobile IPv6
+[    0.181037] NET: Registered PF_PACKET protocol family
+[    0.181613] Key type dns_resolver registered
+[    0.201119] registered taskstats version 1
+[    0.201399] Loading compiled-in X.509 certificates
+[    0.213745] Demotion targets for Node 0: null
+[    0.214000] AppArmor: AppArmor sha256 policy hashing enabled
+[    0.226865] platform 6100000.mixer: Adding to iommu group 0
+[    0.230136] gpio gpiochip0: Static allocation of GPIO base is deprecated, use dynamic allocation.
+[    0.238969] sun50i-a100-pinctrl 300b000.pinctrl: initialized sunXi PIO driver
+[    0.240642] gpio gpiochip1: Static allocation of GPIO base is deprecated, use dynamic allocation.
+[    0.242400] sun50i-a100-r-pinctrl 7022000.pinctrl: initialized sunXi PIO driver
+[    0.243007] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-pd not found, using dummy regulator
+[    0.244591] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-pb not found, using dummy regulator
+[    0.245461] printk: console [ttyS0] disabled
+[    0.266274] 5000000.serial: ttyS0 MMIO32:0x0000000005000000 (irq = 285, base_baud = 1500000) is a 16550A
+[    0.266698] printk: console [ttyS0] enabled
+[    0.268160] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-pg not found, using dummy regulator
+[    0.289826] 5000400.serial: ttyS1 MMIO32:0x0000000005000400 (irq = 286, base_baud = 1500000) is a 16550A
+[    0.290279] serial serial0: tty port ttyS1 registered
+[    0.312845] 5000c00.serial: ttyS2 MMIO32:0x0000000005000c00 (irq = 287, base_baud = 1500000) is a 16550A
+[    0.313206] serial serial1: tty port ttyS2 registered
+[    0.335745] 5001000.serial: ttyS3 MMIO32:0x0000000005001000 (irq = 288, base_baud = 1500000) is a 16550A
+[    0.336106] serial serial2: tty port ttyS3 registered
+[    0.337295] sun6i-mipi-dsi 6504000.dsi: supply vcc-dsi not found, using dummy regulator
+[    0.378373] sun4i-drm display-engine: bound 6100000.mixer (ops sun8i_mixer_ops)
+[    0.378458] sun4i-drm display-engine: bound 6510000.dpss-top (ops sun8i_tcon_top_ops)
+[    0.379153] sun4i-drm display-engine: No panel or bridge found... RGB output disabled
+[    0.379187] sun4i-drm display-engine: bound 6511000.lcd-controller (ops sun4i_tcon_ops)
+[    0.379249] sun4i-drm display-engine: bound 6504000.dsi (ops sun6i_dsi_ops)
+[    0.385097] [drm] Initialized sun4i-drm 1.0.0 for display-engine on minor 0
+[    0.385290] sun4i-drm display-engine: [drm] Cannot find any crtc or sizes
+[    0.388545] sun4i-drm display-engine: [drm] Cannot find any crtc or sizes
+[    0.395064] sun50i-a100-r-pinctrl 7022000.pinctrl: supply vcc-pl not found, using dummy regulator
+[    0.396757] axp20x-i2c 0-0034: AXP20x variant AXP717 found
+[    0.406024] input: axp20x-pek as /devices/platform/soc/7081400.i2c/i2c-0/0-0034/axp20x-pek/input/input0
+[    0.406577] platform axp717-adc: DMA mask not set
+[    0.408293] aldo2: Bringing 1800000uV into 3300000-3300000uV
+[    0.408431] platform axp20x-usb-power-supply: DMA mask not set
+[    0.409368] vcc-wifi-io: Bringing 1800000uV into 3300000-3300000uV
+[    0.411407] vcc-wifi: Bringing 1800000uV into 3300000-3300000uV
+[    0.414379] bldo3: Bringing 2800000uV into 3300000-3300000uV
+[    0.414832] platform axp20x-battery-power-supply: DMA mask not set
+[    0.415569] bldo4: Bringing 1200000uV into 1800000-1800000uV
+[    0.417050] axp20x-i2c 0-0034: AXP20X driver loaded
+[    0.420223] thermal_sys: No trip points found for thermal-sensor@5070400 id=2
+[    0.421274] fan53555-regulator 0-0041: FAN53555 Option[8] Rev[1] Detected!
+[    0.428165] sunxi-mmc 4020000.mmc: Got CD GPIO
+[    0.428821] sunxi-mmc 4021000.mmc: allocated mmc-pwrseq
+[    0.432895] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-pc not found, using dummy regulator
+[    0.456862] sunxi-mmc 4020000.mmc: initialized, max. request size: 2048 KB, uses new timings mode
+[    0.460475] sunxi-mmc 4022000.mmc: initialized, max. request size: 2048 KB, uses new timings mode
+[    0.516292] mmc0: host does not support reading read-only switch, assuming write-enable
+[    0.520020] mmc0: new UHS-I speed SDR104 SDHC card at address aaaa
+[    0.521070] mmcblk0: mmc0:aaaa SH32G 29.7 GiB
+[    0.524015]  mmcblk0: p1 p2
+[    0.572172] mmc2: new high speed DDR MMC card at address 0001
+[    0.573270] mmcblk2: mmc2:0001 008G70 7.28 GiB
+[    0.576872]  mmcblk2: p1 p2 p3 p4 p5 p6 p7 p8 p9 p10
+[    0.578873] mmcblk2boot0: mmc2:0001 008G70 4.00 MiB
+[    0.582494] mmcblk2boot1: mmc2:0001 008G70 4.00 MiB
+[    0.664455] sunxi-mmc 4021000.mmc: initialized, max. request size: 2048 KB, uses new timings mode
+[    0.680235] mmc1: new high speed SDIO card at address 0001
+[    0.815593] Console: switching to colour frame buffer device 160x45
+[    0.833102] sun4i-drm display-engine: [drm] fb0: sun4i-drmdrmfb frame buffer device
+[    0.833182] sun6i-mipi-dsi 6504000.dsi: Attached device otm1289a
+[    0.843008] input: 5070800.lradc as /devices/platform/soc/5070800.lradc/input/input1
+[    0.852939] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-ph not found, using dummy regulator
+[    0.857191] ehci-platform 5101000.usb: EHCI Host Controller
+[    0.858069] ehci-platform 5101000.usb: new USB bus registered, assigned bus number 1
+[    0.859116] ehci-platform 5101000.usb: irq 336, io mem 0x05101000
+[    0.861607] ehci-platform 5200000.usb: EHCI Host Controller
+[    0.862414] ehci-platform 5200000.usb: new USB bus registered, assigned bus number 2
+[    0.863327] ehci-platform 5200000.usb: irq 337, io mem 0x05200000
+[    0.865408] ohci-platform 5200400.usb: Generic Platform OHCI controller
+[    0.865444] ohci-platform 5101400.usb: Generic Platform OHCI controller
+[    0.866229] ohci-platform 5200400.usb: new USB bus registered, assigned bus number 3
+[    0.866946] ohci-platform 5101400.usb: new USB bus registered, assigned bus number 4
+[    0.867893] ohci-platform 5200400.usb: irq 338, io mem 0x05200400
+[    0.868702] usb_phy_generic usb_phy_generic.1.auto: dummy supplies not allowed for exclusive requests (id=vbus)
+[    0.869292] ehci-platform 5101000.usb: USB 2.0 started, EHCI 1.00
+[    0.871612] hub 1-0:1.0: USB hub found
+[    0.871972] ohci-platform 5101400.usb: irq 339, io mem 0x05101400
+[    0.872527] hub 1-0:1.0: 1 port detected
+[    0.874744] input: gpio-keys as /devices/platform/gpio-keys/input/input2
+[    0.876889] clk: Disabling unused clocks
+[    0.877968] PM: genpd: Disabling unused power domains
+[    0.880475] ehci-platform 5200000.usb: USB 2.0 started, EHCI 1.00
+[    0.882067] hub 2-0:1.0: USB hub found
+[    0.882985] hub 2-0:1.0: 1 port detected
+[    0.933300] hub 3-0:1.0: USB hub found
+[    0.934254] hub 3-0:1.0: 1 port detected
+[    0.936535] hub 4-0:1.0: USB hub found
+[    0.937423] hub 4-0:1.0: 1 port detected
+[    1.001333] Freeing initrd memory: 17680K
+[    1.003041] Freeing unused kernel memory: 1984K
+[    1.016173] Checked W+X mappings: passed, no W+X pages found
+[    1.016891] Run /init as init process
+[    1.954055] musb-hdrc musb-hdrc.2.auto: MUSB HDRC host driver
+[    1.954791] musb-hdrc musb-hdrc.2.auto: new USB bus registered, assigned bus number 5
+[    1.965348] sunxi-wdt 30090a0.watchdog: Watchdog enabled (timeout=16 sec, nowayout=0)
+[    1.965608] hub 5-0:1.0: USB hub found
+[    1.966805] hub 5-0:1.0: 1 port detected
+[    7.880466] random: crng init done
+[    9.826596] EXT4-fs (mmcblk0p2): mounted filesystem 895a1d78-b942-45b0-9d70-79cc0ff60b31 ro with ordered data mode. Quota mode: none.
+[   10.522047] systemd[1]: systemd 262.2-1 running in system mode (+PAM +AUDIT +SELINUX +APPARMOR +IMA +IPE +SMACK +SECCOMP -GNUTLS +OPENSSL +ACL +BLKID +CURL +ELFUTILS +FIDO2 +IDN2 +KMOD +LIBCRYPTSETUP +LIBCRYPTSETUP_PLUGINS +LIBFDISK +PCRE2 +PWQUALITY +P11KIT +QRENCODE +TPM2 +BZIP2 +LZ4 +XZ +ZLIB +ZSTD +BPF_FRAMEWORK +BTF -XKBCOMMON -UTMP +LIBARCHIVE)
+[   10.528968] systemd[1]: Detected architecture arm64.
+[   10.585171] systemd[1]: Hostname set to <trimui>.
+[   10.701920] systemd[1]: bpf-restrict-fs: BPF LSM hook not enabled in the kernel, BPF LSM not supported.
+[   10.883179] zram: Added device: zram0
+[   11.415707] systemd[1]: Condition check resulted in system.slice - System Slice being skipped.
+[   11.462020] systemd[1]: Queued start job for default target graphical.target.
+[   11.488250] systemd[1]: Created slice system-getty.slice - Slice /system/getty.
+[   11.493666] systemd[1]: Created slice system-modprobe.slice - Slice /system/modprobe.
+[   11.498834] systemd[1]: Created slice system-serial\x2dgetty.slice - Slice /system/serial-getty.
+[   11.504134] systemd[1]: Created slice system-systemd\x2dfsck.slice - Slice /system/systemd-fsck.
+[   11.509823] systemd[1]: Created slice system-systemd\x2dzram\x2dsetup.slice - Slice /system/systemd-zram-setup.
+[   11.514669] systemd[1]: Created slice user.slice - User and Session Slice.
+[   11.518500] systemd[1]: Started systemd-ask-password-console.path - Dispatch Password Requests to Console Directory Watch.
+[   11.522313] systemd[1]: Started systemd-ask-password-wall.path - Forward Password Requests to Wall Directory Watch.
+[   11.525990] systemd[1]: Set up automount proc-sys-fs-binfmt_misc.automount - Arbitrary Executable File Formats File System Automount Point.
+[   11.529143] systemd[1]: Expecting device dev-disk-by\x2dlabel-A133BOOT.device - /dev/disk/by-label/A133BOOT...
+[   11.532169] systemd[1]: Expecting device dev-ttyS0.device - /dev/ttyS0...
+[   11.535211] systemd[1]: Expecting device dev-zram0.device - /dev/zram0...
+[   11.538300] systemd[1]: Reached target imports.target - Image Downloads.
+[   11.541407] systemd[1]: Reached target paths.target - Path Units.
+[   11.544402] systemd[1]: Reached target remote-fs.target - Remote File Systems.
+[   11.547213] systemd[1]: Reached target slices.target - Slice Units.
+[   11.576673] systemd[1]: Listening on systemd-ask-password.socket - Query the User Interactively for a Password.
+[   11.585730] systemd[1]: Listening on systemd-creds.socket - Credential Encryption/Decryption.
+[   11.593147] systemd[1]: Listening on systemd-factory-reset.socket - Factory Reset Management.
+[   11.596167] systemd[1]: Listening on systemd-hostnamed.socket - Hostname Service Socket.
+[   11.599253] systemd[1]: Listening on systemd-journald-dev-log.socket - Journal Socket (/dev/log).
+[   11.602298] systemd[1]: Listening on systemd-journald.socket - Journal Sockets.
+[   11.618668] systemd[1]: Listening on systemd-mute-console.socket - Console Output Muting Service Socket.
+[   11.621919] systemd[1]: Listening on systemd-resolved-monitor.socket - Resolve Monitor Varlink Socket.
+[   11.624993] systemd[1]: Listening on systemd-resolved-varlink.socket - Resolve Service Varlink Socket.
+[   11.636323] systemd[1]: Listening on systemd-sysinstall.socket - System Install Tool.
+[   11.639338] systemd[1]: Listening on systemd-udevd-kernel.socket - udev Kernel Socket.
+[   11.642334] systemd[1]: Listening on systemd-udevd-varlink.socket - udev Varlink Socket.
+[   11.651830] systemd[1]: Mounting dev-hugepages.mount - Huge Pages File System...
+[   11.657537] systemd[1]: Mounting dev-mqueue.mount - POSIX Message Queue File System...
+[   11.663326] systemd[1]: Mounting sys-kernel-debug.mount - Kernel Debug File System...
+[   11.666191] systemd[1]: sys-kernel-tracing.mount - Kernel Trace File System skipped, unmet condition check ConditionPathExists=/sys/kernel/tracing
+[   11.672884] systemd[1]: Starting kmod-static-nodes.service - Create List of Static Device Nodes...
+[   11.680807] systemd[1]: modprobe@configfs.service - Load Kernel Module configfs skipped, unmet condition check ConditionKernelModuleLoaded=!configfs
+[   11.801400] systemd[1]: Mounting sys-kernel-config.mount - Kernel Configuration File System...
+[   11.807072] systemd[1]: modprobe@drm.service - Load Kernel Module drm skipped, unmet condition check ConditionKernelModuleLoaded=!drm
+[   11.808788] systemd[1]: modprobe@efi_pstore.service - Load Kernel Module efi_pstore skipped, unmet condition check ConditionKernelModuleLoaded=!efi_pstore
+[   11.810252] systemd[1]: modprobe@fuse.service - Load Kernel Module fuse skipped, unmet condition check ConditionKernelModuleLoaded=!fuse
+[   11.816047] systemd[1]: Mounting sys-fs-fuse-connections.mount - FUSE Control File System...
+[   11.819647] systemd[1]: systemd-fsck-root.service - File System Check on Root Device skipped, unmet condition check ConditionPathExists=!/run/initramfs/fsck-root
+[   11.822496] systemd[1]: systemd-hibernate-clear.service - Clear Stale Hibernate Storage Info skipped, unmet condition check ConditionPathExists=/sys/firmware/efi/efivars/HibernateLocation-8cf2644b-4b0b-428f-9387-6d876050dc67
+[   11.897884] systemd[1]: Starting systemd-journald.service - Journal Service...
+[   11.915228] systemd[1]: Starting systemd-modules-load.service - Load Kernel Modules...
+[   11.924885] systemd[1]: Starting systemd-remount-fs.service - Remount Root and Kernel File Systems...
+[   11.948822] systemd[1]: Starting systemd-udev-load-credentials.service - Load udev Rules from Credentials...
+[   11.981922] systemd[1]: Starting systemd-udev-trigger.service - Coldplug All udev Devices...
+[   12.004530] sun50i-a100-gpu-ppu 7001000.power-controller: sync_state() pending due to 1800000.gpu
+[   12.004941] systemd[1]: Finished kmod-static-nodes.service - Create List of Static Device Nodes.
+[   12.039468] systemd[1]: Starting systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully...
+[   12.053111] Asymmetric key parser 'pkcs8' registered
+[   12.073545] systemd[1]: Finished systemd-modules-load.service - Load Kernel Modules.
+[   12.089988] systemd[1]: Starting systemd-sysctl.service - Apply Kernel Variables...
+[   12.098227] systemd[1]: Mounted dev-hugepages.mount - Huge Pages File System.
+[   12.102286] systemd[1]: Mounted dev-mqueue.mount - POSIX Message Queue File System.
+[   12.106344] systemd[1]: Mounted sys-kernel-debug.mount - Kernel Debug File System.
+[   12.106916] EXT4-fs (mmcblk0p2): re-mounted 895a1d78-b942-45b0-9d70-79cc0ff60b31 r/w.
+[   12.118764] systemd-journald[209]: Collecting audit messages is disabled.
+[   12.127258] systemd[1]: Mounted sys-kernel-config.mount - Kernel Configuration File System.
+[   12.137730] systemd[1]: Mounted sys-fs-fuse-connections.mount - FUSE Control File System.
+[   12.164873] systemd[1]: Finished systemd-remount-fs.service - Remount Root and Kernel File Systems.
+[   12.180888] systemd[1]: Finished systemd-udev-load-credentials.service - Load udev Rules from Credentials.
+[   12.196815] systemd[1]: Finished systemd-tmpfiles-setup-dev-early.service - Create Static Device Nodes in /dev gracefully.
+[   12.208242] systemd[1]: Starting systemd-growfs-root.service - Grow Root File System...
+[   12.221146] systemd[1]: systemd-hwdb-update.service - Rebuild Hardware Database skipped, unmet condition check ConditionNeedsUpdate=/etc
+[   12.222745] systemd[1]: systemd-pstore.service - Platform Persistent Storage Archival skipped, unmet condition check ConditionDirectoryNotEmpty=/sys/fs/pstore
+[   12.253586] systemd[1]: Starting systemd-random-seed.service - Load/Save OS Random Seed...
+[   12.265175] systemd[1]: systemd-sysusers.service - Create System Users skipped, no trigger condition checks were met.
+[   12.280246] systemd[1]: Starting systemd-journalctl.socket - Journal Log Access Socket...
+[   12.288173] systemd[1]: Starting systemd-tmpfiles-setup-dev.service - Create Static Device Nodes in /dev...
+[   12.299103] systemd[1]: Started systemd-journald.service - Journal Service.
+[   12.310012] EXT4-fs (mmcblk0p2): resizing filesystem from 7725952 to 7725952 blocks
+[   12.433894] systemd-journald[209]: Received client request to flush runtime journal.
+[   13.618237] zram0: detected capacity change from 0 to 1996800
+[   14.422089] input: TrimUI Smart Pro Gamepad as /devices/platform/soc/5001000.serial/5001000.serial:0/5001000.serial:0.0/serial2/serial2-0/input/input3
+[   14.544031] mc: Linux media interface: v0.10
+[   14.553134] sun50i-a100-pinctrl 300b000.pinctrl: supply vcc-pe not found, using dummy regulator
+[   14.555947] sun50i-a100-ledc 5018000.led-controller: Registered 23 LEDs
+[   14.587063] videodev: Linux video capture interface: v2.00
+[   14.628968] Bluetooth: Core ver 2.22
+[   14.630181] NET: Registered PF_BLUETOOTH protocol family
+[   14.631217] Bluetooth: HCI device and connection manager initialized
+[   14.632233] Bluetooth: HCI socket layer initialized
+[   14.633335] Bluetooth: L2CAP socket layer initialized
+[   14.634458] Bluetooth: SCO socket layer initialized
+[   14.683744] cfg80211: Loading compiled-in X.509 certificates for regulatory database
+[   14.707863] Loaded X.509 cert 'sforshee: 00b28ddf47aef9cea7'
+[   14.710126] Loaded X.509 cert 'wens: 61c038651aabdcf94bd0ac7ff06c7248db18c600'
+[   14.768992] powervr 1800000.gpu: [drm] Running on unknown hardware; expect issues.
+[   14.771142] Adding 998396k swap on /dev/zram0.  Priority:100 extents:1 across:998396k SSDsc
+[   14.785666] powervr 1800000.gpu: [drm] loaded firmware powervr/rogue_22.102.54.38_v1.fw
+[   14.788340] powervr 1800000.gpu: [drm] FW version v1.1 (build 6976702 OS)
+[   14.795248] powervr 1800000.gpu: [drm] Unsupported quirks in firmware image
+[   14.795265] powervr 1800000.gpu: [drm] Unsupported enhancements in firmware image
+[   14.795269] powervr 1800000.gpu: [drm] Unsupported features in firmware image
+[   14.801160] [drm] Initialized powervr 1.1.0 for 1800000.gpu on minor 1
+[   14.820513] sunxi_cedrus: module is from the staging directory, the quality is unknown, you have been warned.
+[   14.835047] cedrus 1c0e000.video-codec: Device registered as /dev/video0
+[   14.929423] xradio_wlan mmc1:0001:1: A-MPDU with MFP: yes
+[   14.946616] input: A100 Audio Codec Headphone Jack as /devices/platform/soc/5096000.codec/sound/card0/input4
+[   15.070809] xradio_wlan mmc1:0001:1:    Input buffers: 32 x 1632 bytes
+[   15.070809]    Hardware: 7.9
+[   15.070809]    WSM firmware ver: 8, build: 5272, api: 1060, cap: 0x8001
+[   15.073977] xradio_wlan mmc1:0001:1: Firmware Label:XR_C09.08.52.73_DBG_02.122 2GHZ HT40 May 18 2021 13:36:09
+[   15.787191] audit: type=1400 audit(1798668638.124:2): apparmor="STATUS" operation="profile_load" profile="unconfined" name="cam" pid=415 comm="apparmor_parser"
+[   15.793590] audit: type=1400 audit(1798668638.124:3): apparmor="STATUS" operation="profile_load" profile="unconfined" name=4D6F6E676F444220436F6D70617373 pid=405 comm="apparmor_parser"
+[   15.797862] audit: type=1400 audit(1798668638.124:4): apparmor="STATUS" operation="profile_load" profile="unconfined" name="chrome" pid=418 comm="apparmor_parser"
+[   15.800528] audit: type=1400 audit(1798668638.128:5): apparmor="STATUS" operation="profile_load" profile="unconfined" name="ch-run" pid=417 comm="apparmor_parser"
+[   15.803156] audit: type=1400 audit(1798668638.128:6): apparmor="STATUS" operation="profile_load" profile="unconfined" name="Discord" pid=404 comm="apparmor_parser"
+[   15.806787] audit: type=1400 audit(1798668638.128:7): apparmor="STATUS" operation="profile_load" profile="unconfined" name="QtWebEngineProcess" pid=406 comm="apparmor_parser"
+[   15.809754] audit: type=1400 audit(1798668638.128:8): apparmor="STATUS" operation="profile_load" profile="unconfined" name="buildah" pid=414 comm="apparmor_parser"
+[   15.812605] audit: type=1400 audit(1798668638.128:9): apparmor="STATUS" operation="profile_load" profile="unconfined" name="brave" pid=413 comm="apparmor_parser"
+[   15.815375] audit: type=1400 audit(1798668638.128:10): apparmor="STATUS" operation="profile_load" profile="unconfined" name="ch-checkns" pid=416 comm="apparmor_parser"
+[   15.818182] audit: type=1400 audit(1798668638.128:11): apparmor="STATUS" operation="profile_load" profile="unconfined" name="1password" pid=403 comm="apparmor_parser"
+[   16.675976] NET: Registered PF_ALG protocol family
+[   16.724810] input: padmouse as /devices/virtual/input/input5
+[   16.980983] configfs-gadget.ncm gadget.0 usb0: HOST MAC 02:54:53:50:00:03
+[   16.981968] configfs-gadget.ncm gadget.0 usb0: MAC 02:54:53:50:00:03
+[   17.148437] Bluetooth: BNEP (Ethernet Emulation) ver 1.3
+[   17.149694] Bluetooth: BNEP socket layer initialized
+[   17.290332] wlan0: authenticate with 02:54:53:50:00:01 (local address=02:54:53:50:00:02)
+[   17.291197] wlan0: send auth to 02:54:53:50:00:01 (try 1/3)
+[   17.320178] wlan0: 02:54:53:50:00:01 denied authentication (status 77)
+[   17.345313] wlan0: authenticate with 02:54:53:50:00:01 (local address=02:54:53:50:00:02)
+[   17.346209] wlan0: send auth to 02:54:53:50:00:01 (try 1/3)
+[   17.370249] wlan0: authenticate with 02:54:53:50:00:01 (local address=02:54:53:50:00:02)
+[   17.371124] wlan0: send auth to 02:54:53:50:00:01 (try 1/3)
+[   17.380674] wlan0: authenticated
+[   17.390862] wlan0: associate with 02:54:53:50:00:01 (try 1/3)
+[   17.410421] wlan0: RX AssocResp from 02:54:53:50:00:01 (capab=0x1431 status=0 aid=1)
+[   17.425685] wlan0: associated
+[   17.446111] xradio_wlan mmc1:0001:1: received frame has no key status
+[   17.480528] ieee80211 phy0: key->cipher unknown(1027078)!
+[   19.106200] Bluetooth: MGMT ver 1.23
+[   19.180767] Bluetooth: hci0: Bad flag given (0x1) vs supported (0x0)
+[   19.188107] Bluetooth: hci0: Bad flag given (0x2) vs supported (0x0)
+[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8[!p]104\[0m[?7h[1G[0J7[32766;32766H[6n8]3008;start=78f92a079b744dbcafaec71db3931843;user=root;hostname=trimui;machineid=5a16b8d97b014c2fad2c793316a4e24e;bootid=158cbbdc46bb41bc88213fb2421b44bf;pid=689;pidfdid=4272;comm=(agetty);servicename=serial-getty@ttyS0.service;invocationid=03d1903776e345b0a9aa8e72f36385eb;type=service\P+q6E616D65\
 Debian GNU/Linux forky/sid trimui ttyS0
 
 trimui login: root (automatic login)
@@ -530,13 +535,13 @@ individual files in /usr/share/doc/*/copyright.
 
 Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent
 permitted by applicable law.
-]3008;start=62228853d4b14044b36990f903642f6a;user=root;hostname=trimui;machineid=5a16b8d97b014c2fad2c793316a4e24e;bootid=637aa3ebcf0441358e990f0f165d572c;pid=685;pidfdid=4268;comm=login;targetuser=root;sessionid=5;type=session\[   21.862031] Bluetooth: RFCOMM TTY layer initialized
-[   21.862077] Bluetooth: RFCOMM socket layer initialized
-[   21.862109] Bluetooth: RFCOMM ver 1.11
-]3008;start=1da8fe66-8580-432a-8a3b-9a22a763ae6b;type=shell;machineid=5a16b8d97b014c2fad2c793316a4e24e;user=root;hostname=trimui;bootid=637aa3eb-cf04-4135-8e99-0f0f165d572c;pid=912;cwd=/root\[?2004hroot@trimui:~# [   23.232316] kauditd_printk_skb: 147 callbacks suppressed
-[   23.232340] audit: type=1400 audit(1798668008.572:159): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=960 comm="fusermount3" capability=1  capname="dac_override"
-[   23.232368] audit: type=1400 audit(1798668008.572:160): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=960 comm="fusermount3" capability=7  capname="setuid"
-[   23.241638] audit: type=1400 audit(1798668008.576:161): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=962 comm="fusermount3" capability=7  capname="setuid"
-[   23.938385] audit: type=1400 audit(1798668009.280:162): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1009 comm="fusermount3" capability=1  capname="dac_override"
-[   23.957611] audit: type=1400 audit(1798668009.284:163): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1011 comm="fusermount3" capability=7  capname="setuid"
-[   35.816336] xradio_wlan mmc1:0001:1: missed interrupt
+]3008;start=deef5f65c2bd441999e46d1fb2fef6b7;user=root;hostname=trimui;machineid=5a16b8d97b014c2fad2c793316a4e24e;bootid=158cbbdc46bb41bc88213fb2421b44bf;pid=689;pidfdid=4272;comm=login;targetuser=root;sessionid=5;type=session\[   22.107224] Bluetooth: RFCOMM TTY layer initialized
+[   22.107284] Bluetooth: RFCOMM socket layer initialized
+[   22.107323] Bluetooth: RFCOMM ver 1.11
+]3008;start=d8425dd1-c778-42f9-9266-ca72538831a9;type=shell;machineid=5a16b8d97b014c2fad2c793316a4e24e;user=root;hostname=trimui;bootid=158cbbdc-46bb-41bc-8821-3fb2421b44bf;pid=918;cwd=/root\[?2004hroot@trimui:~# [   24.774848] kauditd_printk_skb: 147 callbacks suppressed
+[   24.774868] audit: type=1400 audit(1798668647.112:159): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=982 comm="fusermount3" capability=1  capname="dac_override"
+[   24.774896] audit: type=1400 audit(1798668647.112:160): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=982 comm="fusermount3" capability=7  capname="setuid"
+[   24.777015] audit: type=1400 audit(1798668647.116:161): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=983 comm="fusermount3" capability=7  capname="setuid"
+[   26.194241] audit: type=1400 audit(1798668648.532:162): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1026 comm="fusermount3" capability=1  capname="dac_override"
+[   26.194285] audit: type=1400 audit(1798668648.532:163): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1026 comm="fusermount3" capability=7  capname="setuid"
+[   26.231919] audit: type=1400 audit(1798668648.568:164): apparmor="ALLOWED" operation="capable" class="cap" profile="fusermount3" pid=1027 comm="fusermount3" capability=7  capname="setuid"
