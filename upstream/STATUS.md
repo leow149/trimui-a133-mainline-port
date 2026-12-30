@@ -51,3 +51,5 @@ SENT 2026-12-30 with send-07-fixes/send.sh (AXP717 battery current, fan53555 mod
   Ping not before 2027-01-13.
 READY 2026-12-30, waiting for the user: send-08-fixes/send.sh (2 sun50i-iommu fixes as a series, branch v1/iommu-sleep; fbcon cursor, branch v1/fbcon-cursor). Tested as images/kernel-20261230-iommu on ROCKNIX.
 2 GHz test 2026-12-30: no calculation errors; Conker 94.2 -> 97.0 % speed, Perfect Dark 89.5 -> 91.3 %, 6-7 C hotter, throttles in Conker. Not in the DT. Writing 0 to cpufreq/boost does not lower the limit in 7.4 (fix by Ananthu C V on the list, v7, 2026-12-28).
+IOMMU write test 2026-12-30 (images/iommu-writetest-20261230 in the ROCKNIX dir): VE buffers mapped read-only, old 0xb4 value: all frames written, no fault; fixed value: 14 faults "master 2, dir wr", decoder times out; normal again afterwards.
+DSI read, review bot 2026-12-30, 3 points, all valid: RX flag check may break A31/A64, dead multi-byte loops, no 0x3f mask. v2 = branch v2/dsi-read (no RX flag check, one byte only, mask), compiled, NOT tested on the panel yet. Send v2 after a few days, with a changelog.
