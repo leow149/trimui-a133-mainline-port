@@ -1,0 +1,36 @@
+## 14:15:48 408000 kHz 60s
+at 408000 kHz
+GOT 408000 712500 read=712500 cur=408000 lim=0 RESULT ok 60s 4 threads 92.6 it/s errors 0 max 57380 mC switches 0
+PASS 408000 712500 threads 92.6 it/s errors 0 max 57380 mC switches 0
+## 14:16:50 816000 kHz 90s
+at 816000 kHz
+GOT 816000 725000 read=725000 cur=816000 lim=0 RESULT ok 90s 4 threads 181.3 it/s errors 0 max 58253 mC switches 0
+PASS 816000 725000 threads 181.3 it/s errors 0 max 58253 mC switches 0
+## 14:18:22 1008000 kHz 90s
+at 1008000 kHz
+GOT 1008000 750000 read=750000 cur=1008000 lim=0 RESULT ok 90s 4 threads 220.2 it/s errors 0 max 59530 mC switches 0
+PASS 1008000 750000 threads 220.2 it/s errors 0 max 59530 mC switches 0
+## 14:19:53 1200000 kHz 90s
+at 1200000 kHz
+GOT 1200000 800000 read=800000 cur=1200000 lim=0 RESULT ok 90s 4 threads 255.9 it/s errors 0 max 61613 mC switches 0
+PASS 1200000 800000 threads 255.9 it/s errors 0 max 61613 mC switches 0
+## 14:21:24 1416000 kHz 90s
+at 1416000 kHz
+GOT 1416000 862500 read=862500 cur=1416000 lim=0 RESULT ok 90s 4 threads 293.9 it/s errors 0 max 65175 mC switches 0
+PASS 1416000 862500 threads 293.9 it/s errors 0 max 65175 mC switches 0
+## 14:22:55 1608000 kHz 90s
+at 1608000 kHz
+GOT 1608000 937500 read=937500 cur=1608000 lim=0 RESULT ok 90s 4 threads 323.4 it/s errors 0 max 70416 mC switches 0
+PASS 1608000 937500 threads 323.4 it/s errors 0 max 70416 mC switches 0
+## 14:24:26 1800000 kHz 90s
+at 1800000 kHz
+GOT 1800000 1012500 read=1012500 cur=1800000 lim=0 RESULT CALC ERRORS 17s 4 threads 349.3 it/s errors 1 max 74852 mC switches 0
+END 1800000 1012500
+## 14:24:49 1800000 kHz 90s
+at 1800000 kHz
+GOT 1800000 1025000 read=1025000 cur=1800000 lim=0 RESULT ok 90s 4 threads 349.4 it/s errors 0 max 78010 mC switches 0
+PASS 1800000 1025000 threads 349.4 it/s errors 0 max 78010 mC switches 0
+## 14:26:26 1992000 kHz 25s
+at 1992000 kHz
+GOT 1992000 1112500 read=1112500 cur=1992000 lim=0 RESULT ok 25s 4 threads 368.6 it/s errors 0 max 86477 mC switches 0
+PASS 1992000 1112500 threads 368.6 it/s errors 0 max 86477 mC switches 0

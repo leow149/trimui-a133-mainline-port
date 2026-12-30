@@ -1,0 +1,51 @@
+## 14:12:10 2040000 kHz 3s
+at 2040000 kHz
+GOT 2040000 1187500 read=1187500 cur=2040000 lim=0 RESULT ok 3s 4 threads 340.2 it/s errors 0 max 85940 mC switches 0
+GOT 2040000 1175000 read=1175000 cur=2040000 lim=0 RESULT ok 3s 4 threads 367.7 it/s errors 0 max 85671 mC switches 0
+GOT 2040000 1162500 read=1162500 cur=2040000 lim=0 RESULT ok 3s 4 threads 373.2 it/s errors 0 max 84596 mC switches 0
+GOT 2040000 1150000 read=1150000 cur=2040000 lim=0 RESULT ok 3s 4 threads 373.0 it/s errors 0 max 84394 mC switches 0
+GOT 2040000 1137500 read=1137500 cur=2040000 lim=0 RESULT ok 3s 4 threads 371.6 it/s errors 0 max 83319 mC switches 0
+GOT 2040000 1125000 read=1125000 cur=2040000 lim=0 RESULT CALC ERRORS 1s 4 threads 368.6 it/s errors 1 max 72432 mC switches 0
+END 2040000 1125000
+## 14:12:44 2088000 kHz 3s
+at 2088000 kHz
+GOT 2088000 1250000 read=1250000 cur=2040000 lim=2 RESULT ok 3s 4 threads 371.0 it/s errors 0 max 93197 mC switches 0
+GOT 2088000 1237500 read=1237500 cur=2040000 lim=2 RESULT ok 3s 4 threads 374.6 it/s errors 0 max 93197 mC switches 0
+GOT 2088000 1225000 read=1225000 cur=2088000 lim=1 RESULT ok 3s 4 threads 373.0 it/s errors 0 max 91786 mC switches 0
+GOT 2088000 1212500 read=1212500 cur=2088000 lim=1 RESULT ok 3s 4 threads 373.3 it/s errors 0 max 90240 mC switches 0
+GOT 2088000 1200000 read=1200000 cur=2088000 lim=0 RESULT ok 3s 4 threads 374.8 it/s errors 0 max 89165 mC switches 0
+GOT 2088000 1187500 read=1187500 cur=2088000 lim=0 RESULT ok 3s 4 threads 373.6 it/s errors 0 max 87888 mC switches 0
+GOT 2088000 1175000 read=1175000 cur=2088000 lim=0 RESULT ok 3s 4 threads 373.1 it/s errors 0 max 86612 mC switches 0
+GOT 2088000 1162500 read=1162500 cur=2088000 lim=0 RESULT ok 3s 4 threads 374.0 it/s errors 0 max 85335 mC switches 0
+GOT 2088000 1150000 read=1150000 cur=2088000 lim=0 RESULT CALC ERRORS 1s 4 threads 374.0 it/s errors 1 max 74247 mC switches 0
+END 2088000 1150000
+## 14:13:46 2160000 kHz 3s
+at 2160000 kHz
+GOT 2160000 1250000 read=1250000 cur=2040000 lim=2 RESULT ok 3s 4 threads 371.9 it/s errors 0 max 94340 mC switches 0
+GOT 2160000 1237500 read=1237500 cur=2088000 lim=1 RESULT ok 3s 4 threads 376.9 it/s errors 0 max 91920 mC switches 0
+GOT 2160000 1225000 read=1225000 cur=2088000 lim=1 RESULT ok 3s 4 threads 375.9 it/s errors 0 max 91853 mC switches 0
+GOT 2160000 1212500 read=1212500 cur=2160000 lim=0 RESULT CALC ERRORS 1s 4 threads 375.7 it/s errors 1 max 85738 mC switches 0
+END 2160000 1212500
+## 14:14:13 816000 kHz 5s
+at 816000 kHz
+GOT 816000 800000 read=800000 cur=816000 lim=0 RESULT ok 5s 4 threads 180.8 it/s errors 0 max 80160 mC switches 0
+GOT 816000 787500 read=787500 cur=816000 lim=0 RESULT ok 5s 4 threads 180.7 it/s errors 0 max 65175 mC switches 0
+GOT 816000 775000 read=775000 cur=816000 lim=0 RESULT ok 5s 4 threads 180.3 it/s errors 0 max 63360 mC switches 0
+GOT 816000 762500 read=762500 cur=816000 lim=0 RESULT ok 5s 4 threads 180.9 it/s errors 0 max 62554 mC switches 0
+GOT 816000 750000 read=750000 cur=816000 lim=0 RESULT ok 5s 4 threads 180.5 it/s errors 0 max 61882 mC switches 0
+GOT 816000 737500 read=737500 cur=816000 lim=0 RESULT ok 5s 4 threads 180.5 it/s errors 0 max 61344 mC switches 0
+GOT 816000 725000 read=725000 cur=816000 lim=0 RESULT ok 5s 4 threads 181.4 it/s errors 0 max 61008 mC switches 0
+GOT 816000 712500 read=712500 cur=816000 lim=0 RESULT CALC ERRORS 2s 4 threads 179.8 it/s errors 1 max 60740 mC switches 0
+END 816000 712500
+## 14:14:53 600000 kHz 5s
+at 600000 kHz
+GOT 600000 750000 read=750000 cur=600000 lim=0 RESULT ok 5s 4 threads 133.7 it/s errors 0 max 62151 mC switches 0
+GOT 600000 737500 read=737500 cur=600000 lim=0 RESULT ok 5s 4 threads 135.9 it/s errors 0 max 59933 mC switches 0
+GOT 600000 725000 read=725000 cur=600000 lim=0 RESULT ok 5s 4 threads 135.0 it/s errors 0 max 59463 mC switches 0
+GOT 600000 712500 read=712500 cur=600000 lim=0 RESULT CALC ERRORS 2s 4 threads 132.8 it/s errors 1 max 58992 mC switches 0
+END 600000 712500
+## 14:15:12 408000 kHz 5s
+at 408000 kHz
+GOT 408000 737500 read=737500 cur=408000 lim=0 RESULT ok 5s 4 threads 93.3 it/s errors 0 max 60269 mC switches 0
+GOT 408000 725000 read=725000 cur=408000 lim=0 RESULT ok 5s 4 threads 93.1 it/s errors 0 max 57850 mC switches 0
+GOT 408000 712500 read=712500 cur=408000 lim=0 RESULT ok 5s 4 threads 93.4 it/s errors 0 max 57514 mC switches 0
