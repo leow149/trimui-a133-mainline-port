@@ -1,0 +1,1 @@
+pdark        46.0 fps ( 92.1 %)  1% low 17.8  stutters  30.9/min  over 50 ms 30.9/min  longest  118 ms | sound: 258 dropouts, server 0 | CPU 43/36/39/37 %, 1733 MHz, 72 changes/s, max 86 C

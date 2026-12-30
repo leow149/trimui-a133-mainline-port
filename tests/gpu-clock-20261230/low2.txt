@@ -1,0 +1,3 @@
+600 MHz 900000 uV rc 0 63 C resets 0 | OK err 0 wrong 0 of 55, worst 58 ms | shader 37.10 blend8 6.52 triangles 9.64 scaled 2.58 texmath 55.67 
+504 MHz 820000 uV rc 0 62 C resets 0 | OK err 0 wrong 0 of 50, worst 59 ms | shader 43.90 blend8 7.47 triangles 10.81 scaled 2.66 texmath 55.72 
+504 MHz 800000 uV rc 0 61 C resets 0 | OK err 0 wrong 0 of 50, worst 62 ms | shader 43.97 blend8 7.47 triangles 10.79 scaled 2.66 texmath 55.98 

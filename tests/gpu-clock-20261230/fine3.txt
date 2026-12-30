@@ -1,0 +1,16 @@
+816 MHz 1000000 uV rc 0 70 C resets 0 | OK err 0 wrong 0 of 75, worst 57 ms | shader 27.90 blend8 5.21 triangles 7.86 scaled 2.53 texmath 55.28 
+816 MHz 990000 uV rc 1 74 C resets 1 | WRONG blend8: 22 bytes after 1.6 s WRONG blend8: 8 bytes after 2.0 s WRONG blend8: 16 bytes after 3.7 s BAD err 0 wrong 5 of 70, worst 58 ms | shader 27.87 blend8 5.33 triangles 8.04 scaled 2.54 texmath 55.48 
+== 816 MHz good 1000000, first bad 990000 (rc 1)
+648 MHz 870000 uV rc 0 69 C resets 0 | OK err 0 wrong 0 of 65, worst 60 ms | shader 34.49 blend8 6.16 triangles 9.18 scaled 2.60 texmath 55.72 
+648 MHz 860000 uV rc 0 69 C resets 0 | OK err 0 wrong 0 of 65, worst 57 ms | shader 34.47 blend8 6.16 triangles 9.16 scaled 2.59 texmath 55.37 
+648 MHz 850000 uV rc 0 67 C resets 0 | OK err 0 wrong 0 of 65, worst 57 ms | shader 34.51 blend8 6.15 triangles 9.18 scaled 2.58 texmath 55.62 
+648 MHz 840000 uV rc 1 65 C resets 58 | WRONG blend8: 672 bytes after 0.7 s BAD err 0 wrong 1 of 45, worst 58 ms | shader 34.86 blend8 13.16 triangles 9.25 scaled 2.60 texmath 55.72 
+== 648 MHz good 850000, first bad 840000 (rc 1)
+axp20x-battery
+axp20x-usb
+axp20x-usb current_now 
+axp20x-usb voltage_now 4792000
+axp20x-usb status 
+axp20x-battery current_now 0
+axp20x-battery voltage_now 4187000
+axp20x-battery status Not charging

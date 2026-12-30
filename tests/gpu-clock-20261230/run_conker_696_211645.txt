@@ -1,0 +1,1 @@
+conker       46.8 fps ( 93.6 %)  1% low 18.6  stutters  15.9/min  over 50 ms 15.9/min  longest  236 ms | sound: 211 dropouts, server 0 | CPU 53/44/51/49 %, 1771 MHz, 62 changes/s, max 84 C

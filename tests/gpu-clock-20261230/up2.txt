@@ -1,0 +1,2 @@
+888 MHz 1000000 uV rc 1 68 C resets 20 | WRONG shader: 68382 bytes after 0.1 s WRONG blend8: 202514 bytes after 0.4 s WRONG triangles: 43327 bytes after 0.5 s BAD err 0 wrong 20 of 20, worst 60 ms | shader 26.35 blend8 54.90 triangles 7.98 scaled 2.63 texmath 55.35 
+== 888 MHz good none, first bad 1000000 (rc 1)

@@ -1,0 +1,1 @@
+majora       49.8 fps ( 99.6 %)  1% low 18.1  stutters  15.9/min  over 50 ms 15.9/min  longest  236 ms | sound: 3 dropouts, server 0 | CPU 46/32/34/32 %, 1588 MHz, 133 changes/s, max 82 C

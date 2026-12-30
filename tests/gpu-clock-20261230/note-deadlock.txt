@@ -1,0 +1,3 @@
+powervr deadlock (30 Dec, after GPU hangs at 888 MHz, 1.0 V):
+runtime suspend: pvr_power_device_suspend -> pvr_power_fw_disable -> disable_irq -> __synchronize_irq (waits for the handler thread)
+handler thread:  pvr_fwccb_process -> pvr_free_list_process_reconstruct_req -> pvr_kccb_send_cmd -> pm_runtime resume (waits for the suspend)

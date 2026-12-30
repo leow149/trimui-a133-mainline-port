@@ -1,0 +1,19 @@
+720 MHz 1000000 uV rc 0 67 C resets 0 | OK err 0 wrong 0 of 50, worst 57 ms | shader 30.72 blend8 6.10 triangles 8.26 scaled 2.61 texmath 55.33 
+720 MHz 980000 uV rc 0 67 C resets 0 | OK err 0 wrong 0 of 50, worst 56 ms | shader 30.62 blend8 6.10 triangles 8.27 scaled 2.60 texmath 55.18 
+720 MHz 960000 uV rc 0 67 C resets 0 | OK err 0 wrong 0 of 50, worst 56 ms | shader 30.62 blend8 5.96 triangles 8.28 scaled 2.59 texmath 55.16 
+720 MHz 940000 uV rc 0 66 C resets 0 | OK err 0 wrong 0 of 50, worst 56 ms | shader 30.70 blend8 5.88 triangles 8.30 scaled 2.60 texmath 55.02 
+720 MHz 920000 uV rc 0 65 C resets 0 | OK err 0 wrong 0 of 50, worst 56 ms | shader 30.75 blend8 5.97 triangles 8.22 scaled 2.59 texmath 55.02 
+720 MHz 900000 uV rc 0 65 C resets 0 | OK err 0 wrong 0 of 50, worst 56 ms | shader 30.75 blend8 6.10 triangles 8.22 scaled 2.54 texmath 55.32 
+== 720 MHz good 900000, first bad none (rc 0)
+744 MHz 1000000 uV rc 0 68 C resets 0 | OK err 0 wrong 0 of 50, worst 56 ms | shader 29.86 blend8 5.97 triangles 8.18 scaled 2.71 texmath 55.00 
+744 MHz 980000 uV rc 0 68 C resets 0 | OK err 0 wrong 0 of 50, worst 56 ms | shader 29.82 blend8 5.96 triangles 8.06 scaled 2.60 texmath 55.24 
+744 MHz 960000 uV rc 0 68 C resets 0 | OK err 0 wrong 0 of 50, worst 56 ms | shader 29.82 blend8 5.97 triangles 8.10 scaled 2.57 texmath 55.17 
+744 MHz 940000 uV rc 0 67 C resets 0 | OK err 0 wrong 0 of 50, worst 56 ms | shader 29.87 blend8 6.00 triangles 8.17 scaled 2.60 texmath 55.20 
+744 MHz 920000 uV rc 4 66 C resets 2 | OK err 0 wrong 0 of 50, worst 56 ms | shader 29.73 blend8 7.19 triangles 8.11 scaled 2.57 texmath 55.26 
+== 744 MHz good 940000, first bad 920000 (rc 4)
+792 MHz 1000000 uV rc 0 69 C resets 0 | OK err 0 wrong 0 of 50, worst 56 ms | shader 28.13 blend8 5.74 triangles 7.82 scaled 2.55 texmath 55.00 
+792 MHz 980000 uV rc 0 68 C resets 0 | OK err 0 wrong 0 of 50, worst 57 ms | shader 28.11 blend8 5.76 triangles 7.79 scaled 2.57 texmath 55.29 
+792 MHz 960000 uV rc 4 68 C resets 1 | OK err 0 wrong 0 of 50, worst 56 ms | shader 28.22 blend8 6.96 triangles 7.86 scaled 2.57 texmath 55.07 
+== 792 MHz good 980000, first bad 960000 (rc 4)
+840 MHz 1000000 uV rc 1 68 C resets 0 | WRONG blend8: 303 bytes after 0.1 s WRONG scaled: 80 bytes after 0.3 s WRONG texmath: 190 bytes after 0.6 s BAD err 0 wrong 21 of 30, worst 56 ms | shader 27.24 blend8 5.71 triangles 7.71 scaled 2.61 texmath 55.25 
+== 840 MHz good none, first bad 1000000 (rc 1)
