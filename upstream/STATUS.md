@@ -44,5 +44,9 @@ LIST CHECK 2026-12-30, complete (22 local lore archives, lkml from May 2021, all
 - A100 display (Parthiban Nallathambi, 22 patches, 2024-12-27): never got a v2 on the list. Review wishes: compatibles with fallback, conditions per SoC in the bindings, dt list in Cc. Ours have the fallbacks; Cc Parthiban.
 - AI-written text: generated-content.rst allows it when disclosed, but maintainers may refuse. Krzysztof Kozlowski (DT bindings) refuses AI-written commit messages, repeatedly in Nov 2026, also on Rajan's A133 series (2026-11-25). Concerns our 23 binding patches: the user should write these messages personally. Thomas Zimmermann asked for shorter text (2026-10-16). Keep all messages short.
 
-READY 2026-12-30, waiting for the user: send-07-fixes/send.sh (AXP717 battery current, fan53555 mode bit, DSI long reads; branches v1/axp717-ibat, v1/fan53555, v1/dsi-read; replaces send-04 patch 1 and send-06). Built with W=1, applies to next-20261229, dry run fine. AI note and test details below the --- line (Jonathan Cameron, 2026-12-12).
+SENT 2026-12-30 with send-07-fixes/send.sh (AXP717 battery current, fan53555 mode bit, DSI long reads; branches v1/axp717-ibat, v1/fan53555, v1/dsi-read; replaces send-04 patch 1 and send-06). Built with W=1, applies to next-20261229, dry run fine. AI note and test details below the --- line (Jonathan Cameron, 2026-12-12).
+  https://lore.kernel.org/r/20261230010905.2072708-1-leow149@lucidmail.xyz (battery current)
+  https://lore.kernel.org/r/20261230010955.2073064-1-leow149@lucidmail.xyz (regulator)
+  https://lore.kernel.org/r/20261230011043.2073398-1-leow149@lucidmail.xyz (DSI)
+  Ping not before 2027-01-13.
 NEXT: console cursor and the two sun50i-iommu fixes, both need a test kernel. Not ours to send: cpufreq boost not dropping the limit when switched off (Ananthu C V, v7, 2026-12-28).
