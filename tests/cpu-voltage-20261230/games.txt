@@ -1,0 +1,24 @@
+b18 1800000 conker       46.8 fps ( 93.5 %)  1% low 17.3  stutters  14.9/min  over 50 ms 14.9/min  longest  253 ms | sound: 208 dropouts, server 0 | CPU 47/47/47/49 %, 1727 MHz, 28 changes/s, max 72 C
+b18 1800000 nfs          58.6 fps ( 99.0 %)  1% low 29.1  stutters   3.6/min  over 50 ms  3.6/min  longest  422 ms | sound: 1 dropouts, server 0 | CPU 32/40/36/37 %, 1490 MHz, 85 changes/s, max 67 C
+b18 1800000 gt FAILED: no such game: /storage/gputest/Gran Turismo*.iso
+b18 1800000 
+b21 2088000 conker       48.1 fps ( 96.3 %)  1% low 20.4  stutters  13.9/min  over 50 ms 13.9/min  longest  220 ms | sound: 126 dropouts, server 0 | CPU 39/42/37/62 %, 1934 MHz, 32 changes/s, max 81 C, THROTTLED
+b21 2088000 nfs          59.2 fps (100.0 %)  1% low 59.2  stutters   0.0/min  over 50 ms  0.0/min  longest   17 ms | sound: 0 dropouts, server 0 | CPU 27/45/35/35 %, 1643 MHz, 87 changes/s, max 74 C
+b21 2088000 gt FAILED: no such game: /storage/gputest/Gran Turismo*.iso
+b21 2088000 
+b21s 2088000 conker       47.3 fps ( 94.6 %)  1% low 18.8  stutters  15.9/min  over 50 ms 15.9/min  longest  253 ms | sound: 189 dropouts, server 0 | CPU 41/58/41/47 %, 1995 MHz, 7 changes/s, max 81 C, THROTTLED
+b21s 2088000 nfs          59.2 fps (100.0 %)  1% low 59.2  stutters   0.0/min  over 50 ms  0.0/min  longest   17 ms | sound: 0 dropouts, server 1 | CPU 30/36/33/39 %, 1979 MHz, 484 changes/s, max 78 C
+b21s 2088000 gt FAILED: no such game: /storage/gputest/Gran Turismo*.iso
+b21s 2088000 
+b18 1800000 conker       47.0 fps ( 93.9 %)  1% low 19.5  stutters   9.0/min  over 50 ms  9.0/min  longest  253 ms | sound: 195 dropouts, server 0 | CPU 45/43/48/54 %, 1728 MHz, 29 changes/s, max 73 C
+b18 1800000 nfs          59.2 fps ( 99.9 %)  1% low 55.4  stutters   1.2/min  over 50 ms  1.2/min  longest   51 ms | sound: 0 dropouts, server 0 | CPU 34/40/36/39 %, 1498 MHz, 85 changes/s, max 68 C
+b18 1800000 gt FAILED: no such game: /storage/gputest/Gran Turismo*.iso
+b18 1800000 
+b21 2088000 conker       47.4 fps ( 94.7 %)  1% low 19.5  stutters  12.0/min  over 50 ms 12.0/min  longest  220 ms | sound: 179 dropouts, server 0 | CPU 40/40/53/53 %, 1962 MHz, 22 changes/s, max 81 C, THROTTLED
+b21 2088000 nfs          59.2 fps ( 99.9 %)  1% low 57.2  stutters   1.2/min  over 50 ms  0.0/min  longest   34 ms | sound: 1 dropouts, server 0 | CPU 26/33/42/37 %, 1635 MHz, 88 changes/s, max 73 C
+b21 2088000 gt FAILED: no such game: /storage/gputest/Gran Turismo*.iso
+b21 2088000 
+b21s 2088000 conker       48.4 fps ( 96.8 %)  1% low 24.2  stutters   7.0/min  over 50 ms  7.0/min  longest   84 ms | sound: 125 dropouts, server 0 | CPU 43/36/60/39 %, 2002 MHz, 3 changes/s, max 82 C, THROTTLED
+b21s 2088000 nfs          59.2 fps (100.0 %)  1% low 59.2  stutters   0.0/min  over 50 ms  0.0/min  longest   17 ms | sound: 0 dropouts, server 0 | CPU 29/32/35/36 %, 1940 MHz, 515 changes/s, max 76 C
+b21s 2088000 gt FAILED: no such game: /storage/gputest/Gran Turismo*.iso
+b21s 2088000 

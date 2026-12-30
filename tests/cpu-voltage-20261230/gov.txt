@@ -1,0 +1,43 @@
+== ondemand 1800000 rate 
+work 5 ms: median 11.7 worst 17.3 | 1.7+ GHz after 10.5
+work 20 ms: median 26.9 worst 32.9 | 1.7+ GHz after 11.7
+work 100 ms: median 106.1 worst 112.2 | 1.7+ GHz after 10.2
+work 500 ms: median 507.4 worst 511.5 | 1.7+ GHz after 11.0
+work 2000 ms: median 2010.2 worst 2014.2 | 1.7+ GHz after 11.8
+python 709 ms, gzip 1200 ms, temp 61412
+== ondemand 1992000 rate 
+work 5 ms: median 11.2 worst 15.4 | 1.7+ GHz after 13.7
+work 20 ms: median 25.5 worst 29.0 | 1.7+ GHz after 12.5
+work 100 ms: median 98.2 worst 103.4 | 1.7+ GHz after 11.6
+work 500 ms: median 458.2 worst 459.3 | 1.7+ GHz after 9.5
+work 2000 ms: median 1814.5 worst 1817.0 | 1.7+ GHz after 10.4
+python 669 ms, gzip 1080 ms, temp 63360
+== ondemand 2088000 rate 
+work 5 ms: median 11.4 worst 16.2 | 1.7+ GHz after 10.4
+work 20 ms: median 24.4 worst 30.7 | 1.7+ GHz after 11.3
+work 100 ms: median 94.3 worst 97.6 | 1.7+ GHz after 12.2
+work 500 ms: median 439.4 worst 440.0 | 1.7+ GHz after 10.4
+work 2000 ms: median 1732.3 worst 1736.1 | 1.7+ GHz after 10.6
+python 659 ms, gzip 1039 ms, temp 62756
+== schedutil 1800000 rate 
+work 5 ms: median 15.0 worst 22.4 | 1.7+ GHz after 999.0
+work 20 ms: median 40.1 worst 54.7 | 1.7+ GHz after 16.1
+work 100 ms: median 100.5 worst 134.3 | 1.7+ GHz after 0.9
+work 500 ms: median 500.0 worst 500.7 | 1.7+ GHz after 0.9
+work 2000 ms: median 1999.1 worst 1999.8 | 1.7+ GHz after 1.3
+python 710 ms, gzip 1200 ms, temp 61143
+== schedutil 1992000 rate 
+work 5 ms: median 13.2 worst 22.3 | 1.7+ GHz after 17.9
+work 20 ms: median 40.1 worst 55.2 | 1.7+ GHz after 20.5
+work 100 ms: median 91.0 worst 129.1 | 1.7+ GHz after 0.9
+work 500 ms: median 453.3 worst 458.9 | 1.7+ GHz after 0.8
+work 2000 ms: median 1811.6 worst 1816.0 | 1.7+ GHz after 0.9
+python 670 ms, gzip 1089 ms, temp 60202
+== schedutil 2088000 rate 
+work 5 ms: median 13.5 worst 22.6 | 1.7+ GHz after 999.0
+work 20 ms: median 38.5 worst 52.0 | 1.7+ GHz after 15.7
+work 100 ms: median 86.9 worst 121.6 | 1.7+ GHz after 0.9
+work 500 ms: median 431.9 worst 435.6 | 1.7+ GHz after 0.8
+work 2000 ms: median 1727.8 worst 1734.1 | 1.7+ GHz after 0.7
+python 659 ms, gzip 1039 ms, temp 63360
+GOVEND

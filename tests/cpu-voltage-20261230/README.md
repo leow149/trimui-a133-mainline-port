@@ -25,4 +25,14 @@ port, charge current 0, backlight off, mean of two passes with 12 s per point. I
 - One real crash: 1416 MHz at 0.850 V. The other two were 2040 MHz at 1.125 V after minutes at the thermal limit, and two
   overlapping runs (own mistake, in sweep.log at 14:05). In all other cases the calculation errors came first.
 - The TCS4838 keeps its voltage over a watchdog reset; the bootloader runs at 1008 MHz.
-- Not tested: a cold device, other units, ageing, GPU load at the same time, sleep.
+- Not tested: a cold device, other units, ageing.
+
+## Boost test (`boost.dts`: 50 mV curve, 1992 MHz at 1.1625 V, 2088 MHz at 1.2125 V, boost only below 80 C, 20 us settling time)
+
+- 2088 MHz: 1 core 45 s at 68 C; 2 cores 38 s until 80 C; 4 cores about 2 s, then 1.8 GHz most of the time (344.9 it/s in 60 s,
+  not more than plain 1.8 GHz with 349). 8677 random clock changes, 8/8 sleeps (4 from full load): no errors, no crash.
+- Short loads, 1.8 -> 2.088 GHz, ondemand: gzip of 6 MB 1200 -> 1039 ms, python start 709 -> 659 ms, 2 s of work 2010 -> 1732 ms.
+- schedutil is slower than ondemand for 5 and 20 ms of work after a rest (15.0 and 40.1 ms against 11.7 and 26.9 ms).
+- Games (2 runs each, fps): conker 46.8/47.0 -> 48.1/47.4, schedutil 47.3/48.4; nfs 58.6/59.2 -> 59.2/59.2; mph 59.2 in all.
+  Gran Turismo didn't start (zip file).
+- The first 4-core runs in `stab.out` overlap (script error), the clean repeat is in `slp.txt`.

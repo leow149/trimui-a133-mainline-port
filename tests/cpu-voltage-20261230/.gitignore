@@ -6,3 +6,7 @@
 *.ko
 bt
 meter.csv
+burst
+bt0
+bt2
+guard.on

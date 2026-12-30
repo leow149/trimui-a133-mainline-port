@@ -1,0 +1,6 @@
+P=/sys/devices/system/cpu/cpufreq/policy0; W=/sys/class/rtc/rtc0/wakealarm; v(){ for r in /sys/class/regulator/regulator.*; do [ "$(cat $r/name)" = vdd-cpu ] && cat $r/microvolts; done; }
+for i in 1 2 3 4 5 6 7 8; do s0=$(cat /sys/power/suspend_stats/success); [ $((i%2)) = 0 ] && { /tmp/bt2 25 4 > /tmp/bs & sleep 1.5; }
+ f=$(cat $P/scaling_cur_freq); echo 0 > $W; echo +12 > $W; systemctl suspend; sleep 3; n=0; while [ "$(cat /sys/power/suspend_stats/success)" = "$s0" ] && [ $n -lt 25 ]; do sleep 1; n=$((n+1)); done; sleep 1
+ wait; echo "sleep $i before $f: success $(cat /sys/power/suspend_stats/success) fail $(cat /sys/power/suspend_stats/fail) now $(cat $P/scaling_cur_freq) $(v) $([ $((i%2)) = 0 ] && tail -1 /tmp/bs)"; sleep 4; done
+echo userspace > $P/scaling_governor; echo 408000 > $P/scaling_setspeed; systemctl stop essway; for i in $(seq 90); do [ $(cat /sys/class/thermal/thermal_zone0/temp) -lt 58000 ] && break; sleep 1; done
+echo 2088000 > $P/scaling_setspeed; /tmp/bt2 60 4 > /tmp/b4; grep -E '^ +(5|30|60)s|RESULT' /tmp/b4; echo ondemand > $P/scaling_governor; systemctl start essway; dmesg | grep -iE 'error|fail|warn|oops|WARN' | grep -viE 'dummy|firmware' | tail -8; echo SLPEND

@@ -1,0 +1,4 @@
+b18 mph          59.2 fps (100.0 %)  1% low 57.6  stutters   1.0/min  over 50 ms  0.0/min  longest   34 ms | sound: 0 dropouts, server 0 | CPU 29/27/29/22 %, 1381 MHz, 111 changes/s, max 65 C
+b21 mph          59.2 fps (100.0 %)  1% low 59.2  stutters   0.0/min  over 50 ms  0.0/min  longest   17 ms | sound: 0 dropouts, server 0 | CPU 28/27/30/17 %, 1453 MHz, 112 changes/s, max 67 C
+b18 mph          59.2 fps (100.0 %)  1% low 59.2  stutters   0.0/min  over 50 ms  0.0/min  longest   17 ms | sound: 0 dropouts, server 0 | CPU 29/30/22/26 %, 1388 MHz, 111 changes/s, max 64 C
+b21 mph          59.2 fps (100.0 %)  1% low 59.2  stutters   0.0/min  over 50 ms  0.0/min  longest   17 ms | sound: 0 dropouts, server 0 | CPU 27/24/27/21 %, 1416 MHz, 114 changes/s, max 67 C

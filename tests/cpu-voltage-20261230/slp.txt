@@ -1,0 +1,13 @@
+sleep 1 before 2088000: success 1 fail 0 now 2088000 1212500 
+sleep 2 before 2088000: success 2 fail 0 now 1992000 912500 RESULT ok 25s 4 threads 189.6 it/s errors 0 max 83184 mC switches 0
+sleep 3 before 1800000: success 3 fail 0 now 2088000 1212500 
+sleep 4 before 2088000: success 4 fail 0 now 1416000 850000 RESULT ok 25s 4 threads 189.6 it/s errors 0 max 82848 mC switches 0
+sleep 5 before 1200000: success 5 fail 0 now 2088000 1212500 
+sleep 6 before 2088000: success 6 fail 0 now 1800000 1075000 RESULT ok 25s 4 threads 190.2 it/s errors 0 max 83856 mC switches 0
+sleep 7 before 1800000: success 7 fail 0 now 2088000 1212500 
+sleep 8 before 2088000: success 8 fail 0 now 600000 850000 RESULT ok 25s 4 threads 190.7 it/s errors 0 max 83520 mC switches 0
+   5s 1800000 kHz 82445 mC 345.2 it/s err 0
+  30s 1800000 kHz 87082 mC 344.0 it/s err 0
+  60s 1800000 kHz 89232 mC 347.8 it/s err 0
+RESULT ok 60s 4 threads 344.9 it/s errors 0 max 89770 mC switches 0
+SLPEND
