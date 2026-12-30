@@ -30,3 +30,25 @@ Next: higher DRAM clocks, 816 MHz and up.
 
 The device names flipped between restarts (the card was mmcblk0, then mmcblk2, then mmcblk0). `setboot.sh` takes the disk of the running root
 file system and refuses disks with boot partitions; never pass a fixed name.
+
+## Upwards: 816, 840, 864 MHz (30 December 2026)
+
+Same card and method, all voltages unchanged (vdd-dram 1.10 V, vdd-sys 0.94 V). `check.sh`: 70 s `memchk` with 550 MB and four threads, then
+12 s of GPU pictures compared with those made at 792 MHz.
+
+| | 816 | 840 | 864 MHz |
+|---|---|---|---|
+| wrong words, wrong pictures, kernel errors | 0 | 0 | 0 |
+| DDR sensor after the check | 75 C | 77 C | 79 C |
+
+| | 792 MHz | 864 MHz (+9.1 %) | change |
+|---|---|---|---|
+| CPU write / read / copy, 4 threads, MB/s | 4190 / 4729 / 1940 | 4525 / 5211 / 2074 | +8.0 / +10.2 / +6.9 % |
+| GPU picture write, MB/s | 2956 | 3205 | +8.4 % |
+| texture from RAM, Mtexel/s | 1238 | 1302 | +5.2 % |
+| texture, random reads, Mtexel/s | 44.8 | 46.9 | +4.7 % |
+| compute copy, MB/s | 1357 | 1383 | +1.9 % |
+| shader, compute, cached texture, fill | | | within 0.6 % |
+
+The limit wasn't reached. Not tested: more than 864 MHz, hours of load, a cold start in the cold, suspend (the AR100 firmware sets the
+DRAM up for 792 MHz and must be built with the same clock), games. The manual's maximum is 792 MHz. The original bootloader is back.
