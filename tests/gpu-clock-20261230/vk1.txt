@@ -1,0 +1,30 @@
+## 696
+[vertex] duration=3: FPS: 665 FrameTime: 1.504 ms
+[texture] duration=3: FPS: 613 FrameTime: 1.631 ms
+[shading] shading=phong:duration=3: FPS: 322 FrameTime: 3.106 ms
+[shading] shading=cel:duration=3: FPS: 290 FrameTime: 3.448 ms
+[effect2d] kernel=blur:duration=3: FPS: 114 FrameTime: 8.772 ms
+[effect2d] kernel=edge:duration=3: FPS: 348 FrameTime: 2.874 ms
+[desktop] duration=3: FPS: 348 FrameTime: 2.874 ms
+[cube] duration=3: FPS: 904 FrameTime: 1.106 ms
+                                   vkmark Score: 450
+## 792
+[vertex] duration=3: FPS: 677 FrameTime: 1.477 ms
+[texture] duration=3: FPS: 619 FrameTime: 1.616 ms
+[shading] shading=phong:duration=3: FPS: 354 FrameTime: 2.825 ms
+[shading] shading=cel:duration=3: FPS: 322 FrameTime: 3.106 ms
+[effect2d] kernel=blur:duration=3: FPS: 128 FrameTime: 7.812 ms
+[effect2d] kernel=edge:duration=3: FPS: 384 FrameTime: 2.604 ms
+[desktop] duration=3: FPS: 353 FrameTime: 2.833 ms
+[cube] duration=3: FPS: 913 FrameTime: 1.095 ms
+                                   vkmark Score: 468
+## 504
+[vertex] duration=3: FPS: 613 FrameTime: 1.631 ms
+[texture] duration=3: FPS: 579 FrameTime: 1.727 ms
+[shading] shading=phong:duration=3: FPS: 246 FrameTime: 4.065 ms
+[shading] shading=cel:duration=3: FPS: 218 FrameTime: 4.587 ms
+[effect2d] kernel=blur:duration=3: FPS: 84 FrameTime: 11.905 ms
+[effect2d] kernel=edge:duration=3: FPS: 256 FrameTime: 3.906 ms
+[desktop] duration=3: FPS: 335 FrameTime: 2.985 ms
+[cube] duration=3: FPS: 849 FrameTime: 1.178 ms
+                                   vkmark Score: 397

@@ -1,0 +1,36 @@
+## 696
+    GL_RENDERER:    zink Vulkan 1.2(PowerVR Rogue GE8300 (IMAGINATION_OPEN_SOURCE_MESA))
+[texture] duration=3:texture-filter=mipmap: FPS: 341 FrameTime: 2.935 ms
+[shading] duration=3:shading=phong: FPS: 191 FrameTime: 5.240 ms
+[bump] bump-render=normals:duration=3: FPS: 338 FrameTime: 2.963 ms
+[effect2d] duration=3:kernel=blur: FPS: 379 FrameTime: 2.642 ms
+[effect2d] duration=3: FPS: 342 FrameTime: 2.930 ms
+[terrain] duration=4: FPS: 11 FrameTime: 99.949 ms
+[refract] duration=3: FPS: 18 FrameTime: 57.722 ms
+[shadow] duration=3: FPS: 81 FrameTime: 12.369 ms
+[jellyfish] duration=3: FPS: 159 FrameTime: 6.304 ms
+                                  glmark2 Score: 205 
+## 792
+    GL_RENDERER:    zink Vulkan 1.2(PowerVR Rogue GE8300 (IMAGINATION_OPEN_SOURCE_MESA))
+[texture] duration=3:texture-filter=mipmap: FPS: 344 FrameTime: 2.914 ms
+[shading] duration=3:shading=phong: FPS: 207 FrameTime: 4.845 ms
+[bump] bump-render=normals:duration=3: FPS: 348 FrameTime: 2.876 ms
+[effect2d] duration=3:kernel=blur: FPS: 381 FrameTime: 2.625 ms
+[effect2d] duration=3: FPS: 345 FrameTime: 2.907 ms
+[terrain] duration=4: FPS: 12 FrameTime: 89.047 ms
+[refract] duration=3: FPS: 19 FrameTime: 53.067 ms
+[shadow] duration=3: FPS: 84 FrameTime: 11.914 ms
+[jellyfish] duration=3: FPS: 170 FrameTime: 5.908 ms
+                                  glmark2 Score: 211 
+## 504
+    GL_RENDERER:    zink Vulkan 1.2(PowerVR Rogue GE8300 (IMAGINATION_OPEN_SOURCE_MESA))
+[texture] duration=3:texture-filter=mipmap: FPS: 332 FrameTime: 3.018 ms
+[shading] duration=3:shading=phong: FPS: 157 FrameTime: 6.397 ms
+[bump] bump-render=normals:duration=3: FPS: 308 FrameTime: 3.253 ms
+[effect2d] duration=3:kernel=blur: FPS: 368 FrameTime: 2.718 ms
+[effect2d] duration=3: FPS: 332 FrameTime: 3.016 ms
+[terrain] duration=4: FPS: 8 FrameTime: 128.406 ms
+[refract] duration=3: FPS: 15 FrameTime: 69.141 ms
+[shadow] duration=3: FPS: 76 FrameTime: 13.179 ms
+[jellyfish] duration=3: FPS: 131 FrameTime: 7.634 ms
+                                  glmark2 Score: 190 

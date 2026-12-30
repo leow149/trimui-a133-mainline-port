@@ -1,0 +1,3 @@
+# bench.sh UV MHZ...: glbench at each clock, CPU fixed at its highest normal clock
+export PVR_I_WANT_A_BROKEN_VULKAN_DRIVER=1 EGL_PLATFORM=surfaceless; G=/sys/devices/system/cpu/cpufreq/policy0/scaling_governor; g=$(cat $G); echo performance > $G; v=$1; shift
+for f in "$@"; do sleep 0.5; sh /tmp/setclk.sh $f $v || { echo "clock not set"; break; }; n=$(dmesg | grep -c "Reset reason"); /tmp/glbench 2>&1 | grep -vE 'WARN|MESA' > /tmp/b; echo "## $f MHz hangs $(($(dmesg | grep -c "Reset reason") - n)) temp $(cat /sys/class/thermal/thermal_zone1/temp) cpu $(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq)"; cat /tmp/b; done; echo $g > $G

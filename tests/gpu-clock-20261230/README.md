@@ -36,3 +36,27 @@ Power wasn't measured (no meter).
 Open: `note-deadlock.txt`, a deadlock in the powervr driver after GPU hangs. Also check whether Perfect Dark's hang with more than two
 depth bias entries (docs/gpu-perf-vs-stock.md) still happens at a higher voltage; it was only examined at 0.90 V, 0.01-0.02 V above
 the limit.
+
+## Synthetic benchmarks: only the GPU clock changes
+
+Voltage 1.00 V throughout, CPU fixed at 1.8 GHz, DRAM 792 MHz. `glbench.c` (off-screen, one property per test), `bench.sh`, passes up
+and down averaged, difference between the passes at most 1.1 %, no GPU hangs, 69-75 C. Table: `an.py bench1.txt`.
+
+| | 504 | 600 | 696 | 744 | 792 MHz | 792 vs 696 |
+|---|---|---|---|---|---|---|
+| fill, blended, Mpixel/s | 760 | 899 | 1036 | 1104 | 1171 | +13.1 % |
+| texture, cached, Mtexel/s | 1181 | 1391 | 1598 | 1702 | 1802 | +12.8 % |
+| texture from RAM, Mtexel/s | 1064 | 1164 | 1239 | 1273 | 1305 | +5.4 % |
+| texture, random reads, Mtexel/s | 44.6 | 44.8 | 44.6 | 44.6 | 44.9 | +0.5 % |
+| pixel shader, GFLOP/s | 10.95 | 13.00 | 15.05 | 16.09 | 17.11 | +13.6 % |
+| triangles, Mtri/s | 7.53 | 8.82 | 10.02 | 10.59 | 11.08 | +10.6 % |
+| compute float, GFLOP/s | 2.03 | 2.42 | 2.79 | 2.99 | 3.17 | +13.6 % |
+| compute integer, GIOP/s | 1.38 | 1.64 | 1.90 | 2.04 | 2.16 | +13.7 % |
+| compute copy, MB/s | 1031 | 1201 | 1359 | 1424 | 1494 | +9.9 % |
+
+One run each: vkmark 397 / 450 / 468 and glmark2 (1280x720, off-screen) 190 / 205 / 211 at 504 / 696 / 792 MHz (`vk1.txt`, `gm1.txt`).
+Their heavy scenes gain 9-12 %, the ones above 300 fps hardly anything (overhead per frame).
+
+Open: compute reaches a fifth of the pixel shader's rate for the same arithmetic.
+
+`gvtest`: a clock change requested too early cancels the GPU's pending runtime suspend; `setclk.sh` waits for it.
