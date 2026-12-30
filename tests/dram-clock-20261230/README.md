@@ -27,3 +27,6 @@ Everything else fixed: CPU 1.8 GHz, GPU 696 MHz, 0.90 V. 792 = mean of four pass
 The DRAM is the limit for these, for the CPU as well as the GPU. No wrong words in 30 s of `memchk` (400 MB) at either clock. The
 original bootloader is back on the card (compared). The Debian system may need 90 s to shut down (a user service's stop timeout).
 Next: higher DRAM clocks, 816 MHz and up.
+
+The device names flipped between restarts (the card was mmcblk0, then mmcblk2, then mmcblk0). `setboot.sh` takes the disk of the running root
+file system and refuses disks with boot partitions; never pass a fixed name.
