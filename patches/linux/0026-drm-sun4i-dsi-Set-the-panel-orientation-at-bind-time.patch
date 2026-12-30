@@ -19,7 +19,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 22 insertions(+)
 
 diff --git a/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c b/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c
-index 4caecac93dde..e9a1c07f49ac 100644
+index dc95a8912916..f4207e0895db 100644
 --- a/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c
 +++ b/drivers/gpu/drm/sun4i/sun6i_mipi_dsi.c
 @@ -22,6 +22,7 @@
@@ -30,7 +30,7 @@ index 4caecac93dde..e9a1c07f49ac 100644
  #include <drm/drm_panel.h>
  #include <drm/drm_print.h>
  #include <drm/drm_probe_helper.h>
-@@ -1114,6 +1115,27 @@ static int sun6i_dsi_bind(struct device *dev, struct device *master,
+@@ -1094,6 +1095,27 @@ static int sun6i_dsi_bind(struct device *dev, struct device *master,
  
  	drm_connector_attach_encoder(&dsi->connector, &dsi->encoder);
  

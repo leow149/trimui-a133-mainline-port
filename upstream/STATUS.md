@@ -49,7 +49,7 @@ SENT 2026-12-30 with send-07-fixes/send.sh (AXP717 battery current, fan53555 mod
   https://lore.kernel.org/r/20261230010955.2073064-1-leow149@lucidmail.xyz (regulator)
   https://lore.kernel.org/r/20261230011043.2073398-1-leow149@lucidmail.xyz (DSI)
   Ping not before 2027-01-13.
-READY 2026-12-30, waiting for the user: send-08-fixes/send.sh (2 sun50i-iommu fixes as a series, branch v1/iommu-sleep; fbcon cursor, branch v1/fbcon-cursor). Tested as images/kernel-20261230-iommu on ROCKNIX.
+SENT 2026-12-30 (IOMMU 20261230015403.2105669-1-leow149@lucidmail.xyz, fbcon 20261230015453.2106011-1-leow149@lucidmail.xyz; ping not before 2027-01-13): send-08-fixes/send.sh (2 sun50i-iommu fixes as a series, branch v1/iommu-sleep; fbcon cursor, branch v1/fbcon-cursor). Tested as images/kernel-20261230-iommu on ROCKNIX.
 2 GHz test 2026-12-30: no calculation errors; Conker 94.2 -> 97.0 % speed, Perfect Dark 89.5 -> 91.3 %, 6-7 C hotter, throttles in Conker. Not in the DT. Writing 0 to cpufreq/boost does not lower the limit in 7.4 (fix by Ananthu C V on the list, v7, 2026-12-28).
 IOMMU write test 2026-12-30 (images/iommu-writetest-20261230 in the ROCKNIX dir): VE buffers mapped read-only, old 0xb4 value: all frames written, no fault; fixed value: 14 faults "master 2, dir wr", decoder times out; normal again afterwards.
-DSI read, review bot 2026-12-30, 3 points, all valid: RX flag check may break A31/A64, dead multi-byte loops, no 0x3f mask. v2 = branch v2/dsi-read (no RX flag check, one byte only, mask), compiled, NOT tested on the panel yet. Send v2 after a few days, with a changelog.
+DSI read, review bot 2026-12-30, 3 points, all valid: RX flag check may break A31/A64, dead multi-byte loops, no 0x3f mask. v2 = branch v2/dsi-read (no RX flag check, one byte only, mask), tested 2026-12-30 on the ER68576 (18/18 ID reads right, boot + 5 sleeps), note in send-07-fixes/note-dsi-v2. Send v2 after a few days; check for maintainer comments first.
