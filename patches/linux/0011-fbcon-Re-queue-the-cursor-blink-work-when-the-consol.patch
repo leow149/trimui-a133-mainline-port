@@ -29,7 +29,7 @@ Signed-off-by: leow149 <leow149@lucidmail.xyz>
  1 file changed, 11 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/video/fbdev/core/fbcon.c b/drivers/video/fbdev/core/fbcon.c
-index d7890e119dc7..e0457ae182e1 100644
+index d7890e119dc7..2985de74bb63 100644
 --- a/drivers/video/fbdev/core/fbcon.c
 +++ b/drivers/video/fbdev/core/fbcon.c
 @@ -401,8 +401,18 @@ static void fb_flashcursor(struct work_struct *work)
@@ -42,8 +42,8 @@ index d7890e119dc7..e0457ae182e1 100644
 +		 * Try again at the next blink instead of dropping the work for
 +		 * good: with a busy serial console the lock is often held, and
 +		 * the cursor would stop blinking until the next console write.
-+		 * cancel_delayed_work_sync() in fbcon_del_cursor_work() copes
-+		 * with the re-queue.
++		 * If the blinking was stopped meanwhile, the next run sees
++		 * cursor_blink_on and does not queue the work again.
 +		 */
 +		queue_delayed_work(system_power_efficient_wq, &par->cursor_work,
 +				   par->cur_blink_jiffies);
