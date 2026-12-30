@@ -27,3 +27,22 @@ CHECK: U-Boot patch 0004 says a warm reset keeps the VDD-SYS voltage; the CLDO2 
 SENT 2026-12-28: reply to Marc Taylor (offered to test 01-mmc-pwrseq on an RG35XX Plus): patch withdrawn, asked whether plain v7.4 probes Wi-Fi there. reply-marc/
 
 2026-12-28 REVIEW FIXES are only in a133-7.4 so far. HOLD BACK 02 (HOST_SS no-op broke host-only phy0 boards; VBUS delay re-arm), 04 axp20x_usb_power BC1.2 (500 mA on unplug), 06 imagination sleep PM (drain jobs), 17 vcc-pf (vin supply + binding), 20 panel Kconfig (depends on DRM=y), 21 DTS (cd-gpios, vcc-pf vin), Wi-Fi: port to a133-upstream/a133-next and export again first.
+
+2026-12-30 CHECK against next-20261229 + lists (lists/d30). v7.4 = 20 Dec, so 7.5-rc1 ~3 Jan 2027. Small standalone FIXES don't wait for rc1.
+- Can go now, apply cleanly, no duplicate found: send-06-ibat; send-04 patch 1 alone (patch 2 = optimisation, after rc1); DSI long reads (91ea6ad3e); fbcon cursor (174bc6f46), both need clean send-NN texts; iommu sun50i PM ops (6ee862adb) + DM_AUT_CTRL overwrite fix (to write + test; ACI_RD write uses the same register 0xb4 as ACI_WR).
+- musb extcon notifier (f9e5d6cc4): DUPLICATE of Rajan Yadav v3 3/3, 2026-12-15 (theirs covers sunxi_musb_exit, compare the probe error path) -> don't send.
+- Bluetooth hci_le_conn_update_sync (2e8fa6837): applies, but Kyle Pepper's RFC v2 (2026-12-03) + Luiz' answer discuss the same wait -> read that thread first, refer to it.
+- mixer PM (c982045e2, 3146ef819): don't apply to next, rework first.
+- sun50i-iommu: Arun Iyengar's prefetch fault series (2026-11-10) touches the same driver.
+
+LIST CHECK 2026-12-30, complete (22 local lore archives, lkml from May 2021, all 85 patches of a133-next plus 7 candidates; tool: ~/claude/kernel-lists/find.py, replies.py):
+- 0033 (imagination, jobs still running at file close): SAME BUG as Ryan Brue, "drm/imagination: Let running jobs finish before unmapping on file close", 2026-12-18, also GE8300, waits by polling for 500 ms; no maintainer answer yet, the review bot raised 4 points. Don't send ours as a competing patch; offer test results / our fence approach as a reply (user's decision).
+- 0032 (imagination sleep ops): Baihui Liang reworks runtime suspend and pvr_remove() (v4 2026-12-03, discussion still open 2026-12-28). Rebase on the outcome.
+- IOMMU: Arun Iyengar dropped the prefetch series for now (2026-11-12, waits for the H616 display driver), so no conflict. No one else has sent PM ops for sun50i-iommu.
+- fan53555 mode register: free. Victor Krawiec's Silergy mode patch (applied 2026-07-28) deliberately left the wrong register alone for vendors with a separate mode register, as untested. That is the bug ours fixes; refer to 99bc5744e966.
+- AXP717 battery current, DSI long reads: no duplicate found.
+- A100 display (Parthiban Nallathambi, 22 patches, 2024-12-27): never got a v2 on the list. Review wishes: compatibles with fallback, conditions per SoC in the bindings, dt list in Cc. Ours have the fallbacks; Cc Parthiban.
+- AI-written text: generated-content.rst allows it when disclosed, but maintainers may refuse. Krzysztof Kozlowski (DT bindings) refuses AI-written commit messages, repeatedly in Nov 2026, also on Rajan's A133 series (2026-11-25). Concerns our 23 binding patches: the user should write these messages personally. Thomas Zimmermann asked for shorter text (2026-10-16). Keep all messages short.
+
+READY 2026-12-30, waiting for the user: send-07-fixes/send.sh (AXP717 battery current, fan53555 mode bit, DSI long reads; branches v1/axp717-ibat, v1/fan53555, v1/dsi-read; replaces send-04 patch 1 and send-06). Built with W=1, applies to next-20261229, dry run fine. AI note and test details below the --- line (Jonathan Cameron, 2026-12-12).
+NEXT: console cursor and the two sun50i-iommu fixes, both need a test kernel. Not ours to send: cpufreq boost not dropping the limit when switched off (Ananthu C V, v7, 2026-12-28).
