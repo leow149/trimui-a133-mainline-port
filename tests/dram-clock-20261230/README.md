@@ -52,3 +52,19 @@ Same card and method, all voltages unchanged (vdd-dram 1.10 V, vdd-sys 0.94 V). 
 
 The limit wasn't reached. Not tested: more than 864 MHz, hours of load, a cold start in the cold, suspend (the AR100 firmware sets the
 DRAM up for 792 MHz and must be built with the same clock), games. The manual's maximum is 792 MHz. The original bootloader is back.
+
+## 888, 912, 936 MHz (30 December 2026)
+
+Same card, voltages and checks (70 s `memchk` 550 MB, 12 s GPU pictures). No wrong word, wrong picture or kernel error at any of them;
+DDR sensor 78 / 80 / 81 C. At 936 MHz another 30 s of `memchk` in `measure.sh`, also clean. Forced file system check afterwards: clean.
+
+| | 792 MHz | 936 MHz (+18.2 %) | change |
+|---|---|---|---|
+| CPU write / read / copy, 4 threads, MB/s | 4190 / 4729 / 1940 | 4952 / 5597 / 2241 | +18.2 / +18.3 / +15.5 % |
+| GPU picture write, MB/s | 2956 | 3399 | +15.0 % |
+| texture from RAM, Mtexel/s | 1238 | 1369 | +10.6 % |
+| texture, random reads, Mtexel/s | 44.8 | 50.3 | +12.2 % |
+| compute copy, MB/s | 1357 | 1385 | +2.0 % |
+
+The limit still wasn't reached. The mode registers the driver sets (MR2 0x1b, MR1 0x34) stand for read latency 20 and nWR 20, which
+LPDDR4 allows up to 1066 MHz as far as I remember the standard (to be checked). Above that the latencies have to change.
