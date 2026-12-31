@@ -17,28 +17,31 @@ In games it's small (share of the time; both = geometry and pixels at once; shor
 | Conker | 3.2 % | 34.0 % | 2.0 % | 5.1 % | 55.7 % |
 
 ```
-rogue pixel jobs/s -28, pixel time -86 % of the time
-      0-500   us:  3.5 % of jobs,  0.0 % of pixel time
-    500-1000  us: 44.8 % of jobs,  1.3 % of pixel time
-   1000-2000  us: 32.2 % of jobs,  1.6 % of pixel time
-   2000-4000  us:  1.8 % of jobs,  0.1 % of pixel time
+rogue 6.0 s logged, 9 cuts, pixel jobs/s 169, pixel time 77.1 % of the time
+      0-500   us:  3.5 % of jobs,  0.3 % of pixel time
+    500-1000  us: 45.0 % of jobs,  8.5 % of pixel time
+   1000-2000  us: 32.4 % of jobs, 10.9 % of pixel time
+   2000-4000  us:  1.8 % of jobs,  0.8 % of pixel time
    4000-8000  us:  0.0 % of jobs,  0.0 % of pixel time
-   8000-      us: 17.7 % of jobs, 97.0 % of pixel time
-  gaps over 0.5 ms: -3/s, -2.6 % of the time, longest 28.1 ms
-pdark pixel jobs/s -18, pixel time -8 % of the time
-      0-500   us: 16.5 % of jobs,  0.9 % of pixel time
-    500-1000  us: 21.1 % of jobs,  3.8 % of pixel time
-   1000-2000  us: 43.4 % of jobs, 14.4 % of pixel time
-   2000-4000  us:  1.5 % of jobs,  0.7 % of pixel time
-   4000-8000  us: 10.1 % of jobs, 15.7 % of pixel time
-   8000-      us:  7.3 % of jobs, 101.7 % of pixel time
-  gaps over 0.5 ms: -4/s, -28.5 % of the time, longest 5313.5 ms
-conker pixel jobs/s 169, pixel time 26 % of the time
+   8000-      us: 17.3 % of jobs, 79.6 % of pixel time
+  gaps over 0.5 ms: 15/s, 14.7 % of the time, longest 28.1 ms
+pdark 6.4 s logged, 14 cuts, pixel jobs/s 165, pixel time 51.3 % of the time
+      0-500   us: 16.6 % of jobs,  1.4 % of pixel time
+    500-1000  us: 21.1 % of jobs,  5.6 % of pixel time
+   1000-2000  us: 43.5 % of jobs, 21.1 % of pixel time
+   2000-4000  us:  1.5 % of jobs,  1.0 % of pixel time
+   4000-8000  us: 10.1 % of jobs, 22.9 % of pixel time
+   8000-      us:  7.1 % of jobs, 47.9 % of pixel time
+  gaps over 0.5 ms: 37/s, 40.1 % of the time, longest 60.5 ms
+conker 4.7 s logged, 3 cuts, pixel jobs/s 227, pixel time 35.0 % of the time
       0-500   us: 43.6 % of jobs,  6.6 % of pixel time
     500-1000  us: 15.6 % of jobs,  8.6 % of pixel time
    1000-2000  us: 29.3 % of jobs, 29.9 % of pixel time
    2000-4000  us:  3.6 % of jobs,  6.9 % of pixel time
    4000-8000  us:  4.4 % of jobs, 19.4 % of pixel time
    8000-      us:  3.5 % of jobs, 28.6 % of pixel time
-  gaps over 0.5 ms: 34/s, 78.1 % of the time, longest 2319.3 ms
+  gaps over 0.5 ms: 45/s, 55.7 % of the time, longest 60.9 ms
 ```
+
+The GPU timer restarts when the GPU is switched off; such places and jumps over 74 ms are cut out of the log ("cuts"), so the idle share is a
+lower limit. The firmware log itself adds some time to each pass.
