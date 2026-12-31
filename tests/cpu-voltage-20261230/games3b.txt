@@ -1,0 +1,8 @@
+schedutil: nfs          59.2 fps (100.0 %)  1% low 59.2  stutters   0.0/min  over 50 ms  0.0/min  longest   17 ms | sound: 0 dropouts, server 1 | CPU 30/37/31/40 %, 1698 MHz, 402 changes/s, max 72 C
+clamp max procs 1 ondemand
+clamped: nfs          59.2 fps ( 99.9 %)  1% low 55.4  stutters   1.2/min  over 50 ms  1.2/min  longest   51 ms | sound: 1 dropouts, server 0 | CPU 32/38/35/38 %, 1732 MHz, 307 changes/s, max 73 C
+ondemand: conker      FAILED: the game ended early, rc 1
+schedutil: conker      FAILED: the game ended early, rc 1
+clamp max procs 1 ondemand
+clamped: conker      FAILED: the game ended early, rc 1
+GEND

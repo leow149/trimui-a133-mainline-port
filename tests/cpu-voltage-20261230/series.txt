@@ -1,0 +1,40 @@
+left: nfs          59.2 fps (100.0 %)  1% low 59.2  stutters   0.0/min  over 50 ms  0.0/min  longest   17 ms | sound: 0 dropouts, server 0 | CPU 33/39/37/34 %, 1478 MHz, 86 changes/s, max 67 C
+Traceback (most recent call last):
+  File "/home/user/claude/trimui_a133_mainline_port/tests/cpu-voltage-20261230/../../tools/perfkit/perfkit", line 132, in <module>
+    if __name__ == "__main__": sys.exit(main())
+                                        ~~~~^^
+  File "/home/user/claude/trimui_a133_mainline_port/tests/cpu-voltage-20261230/../../tools/perfkit/perfkit", line 119, in main
+    job = dict(SC[n], name=n, label=o.get("-l", ""))
+               ~~^^^
+KeyError: 'ondemand'
+  right ondemand: clamp max retroarch 
+  right ondemand: 1800000
+  right ondemand: ondemand
+left: conker       46.9 fps ( 93.7 %)  1% low 18.6  stutters  12.9/min  over 50 ms 12.9/min  longest  253 ms | sound: 206 dropouts, server 0 | CPU 43/44/54/48 %, 1716 MHz, 32 changes/s, max 71 C
+Traceback (most recent call last):
+  File "/home/user/claude/trimui_a133_mainline_port/tests/cpu-voltage-20261230/../../tools/perfkit/perfkit", line 132, in <module>
+    if __name__ == "__main__": sys.exit(main())
+                                        ~~~~^^
+  File "/home/user/claude/trimui_a133_mainline_port/tests/cpu-voltage-20261230/../../tools/perfkit/perfkit", line 119, in main
+    job = dict(SC[n], name=n, label=o.get("-l", ""))
+               ~~^^^
+KeyError: 'ondemand'
+  right ondemand: clamp max bash ppsspp 
+  right ondemand: 2088000
+  right ondemand: schedutil
+  right nfs: clamp max bash ppsspp 
+  right nfs: 2088000
+  right nfs: schedutil
+right: nfs          59.2 fps ( 99.9 %)  1% low 55.4  stutters   2.4/min  over 50 ms  0.0/min  longest   34 ms | sound: 0 dropouts, server 0 | CPU 25/30/36/32 %, 2023 MHz, 258 changes/s, max 76 C
+Traceback (most recent call last):
+  File "/home/user/claude/trimui_a133_mainline_port/tests/cpu-voltage-20261230/../../tools/perfkit/perfkit", line 132, in <module>
+    if __name__ == "__main__": sys.exit(main())
+                                        ~~~~^^
+  File "/home/user/claude/trimui_a133_mainline_port/tests/cpu-voltage-20261230/../../tools/perfkit/perfkit", line 119, in main
+    job = dict(SC[n], name=n, label=o.get("-l", ""))
+               ~~^^^
+KeyError: 'schedutil'
+  right conker: clamp max retroarch 
+  right conker: 2088000
+  right conker: schedutil
+rsync error: received SIGINT, SIGTERM, or SIGHUP (code 20) at rsync.c(874) [Receiver=3.5.2-g41bbd895]

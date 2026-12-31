@@ -1,0 +1,5 @@
+clamp max bash ppsspp 
+clamped: nfs          59.2 fps (100.0 %)  1% low 59.2  stutters   0.0/min  over 50 ms  0.0/min  longest   17 ms | sound: 0 dropouts, server 0 | CPU 26/28/37/35 %, 1765 MHz, 187 changes/s, max 76 C
+clamp max retroarch 
+clamped: conker       46.1 fps ( 92.2 %)  1% low 19.3  stutters  12.9/min  over 50 ms 12.9/min  longest  236 ms | sound: 235 dropouts, server 0 | CPU 49/59/41/43 %, 1795 MHz, 6 changes/s, max 82 C
+nfs          59.2 fps ( 99.9 %)  1% low 57.2  stutters   1.2/min  over 50 ms  0.0/min  longest   34 ms | sound: 0 dropouts, server 0 | CPU 31/42/41/38 %, 1481 MHz, 80 changes/s, max 73 C

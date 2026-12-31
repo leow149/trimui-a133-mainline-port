@@ -1,0 +1,11 @@
+CONFIG_HZ=1000
+== ondemand 2000
+work 5 ms: median 8.2 worst 11.5 | 1.7+ GHz after 5.1
+work 20 ms: median 23.8 worst 25.4 | 1.7+ GHz after 4.9
+work 100 ms: median 104.6 worst 107.3 | 1.7+ GHz after 5.9
+at rest: busy 0.81 %, 24 changes/s
+== schedutil 975
+work 5 ms: median 20.1 worst 22.5 | 1.7+ GHz after 17.6
+work 20 ms: median 42.1 worst 65.0 | 1.7+ GHz after 14.4
+work 100 ms: median 100.6 worst 136.4 | 1.7+ GHz after 0.8
+at rest: busy 1.07 %, 73 changes/s

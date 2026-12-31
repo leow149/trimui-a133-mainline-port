@@ -1,0 +1,13 @@
+ondemand: nfs          59.0 fps ( 99.7 %)  1% low 45.2  stutters   4.8/min  over 50 ms  3.6/min  longest   68 ms | sound: 1 dropouts, server 0 | CPU 30/38/40/39 %, 1470 MHz, 83 changes/s, max 68 C
+another run is active, it ends on its own
+another run is active, it ends on its own
+another run is active, it ends on its own
+another run is active, it ends on its own
+GEND
+cat: can't open '/sys/fs/cgroup/system.slice/perfkit.service/cpu.uclamp.min': No such file or directory
+sh: line 1: /sys/fs/cgroup/system.slice/perfkit.service/cgroup.procs: No such file or directory
+clamp  procs  ondemand
+sh: line 1: /sys/fs/cgroup/system.slice/perfkit.service/cpu.uclamp.min: No such file or directory
+cat: can't open '/sys/fs/cgroup/system.slice/perfkit.service/cpu.uclamp.min': No such file or directory
+sh: line 1: /sys/fs/cgroup/system.slice/perfkit.service/cgroup.procs: No such file or directory
+clamp  procs  ondemand

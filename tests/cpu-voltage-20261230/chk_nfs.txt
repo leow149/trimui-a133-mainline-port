@@ -1,0 +1,1 @@
+nfs          59.0 fps ( 99.6 %)  1% low 42.9  stutters   6.0/min  over 50 ms  2.4/min  longest  118 ms | sound: 0 dropouts, server 0 | CPU 26/33/33/36 %, 2013 MHz, 253 changes/s, max 76 C

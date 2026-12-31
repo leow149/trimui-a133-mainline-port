@@ -1,0 +1,17 @@
+== 95 %, switching task first
+work 5 ms: median 8.3 worst 9.9 | 1.7+ GHz after 5.2
+work 20 ms: median 24.3 worst 27.1 | 1.7+ GHz after 5.6
+work 100 ms: median 104.0 worst 107.6 | 1.7+ GHz after 5.4
+== 70 %
+work 5 ms: median 8.6 worst 12.3 | 1.7+ GHz after 4.8
+work 20 ms: median 24.4 worst 25.8 | 1.7+ GHz after 5.7
+work 100 ms: median 103.8 worst 107.5 | 1.7+ GHz after 5.0
+== 70 %, switching task first
+work 5 ms: median 9.5 worst 10.1 | 1.7+ GHz after 5.8
+work 20 ms: median 23.1 worst 25.0 | 1.7+ GHz after 4.2
+work 100 ms: median 105.2 worst 107.3 | 1.7+ GHz after 6.0
+== 40 %, switching task first
+work 5 ms: median 9.2 worst 10.1 | 1.7+ GHz after 5.6
+work 20 ms: median 24.8 worst 27.4 | 1.7+ GHz after 6.2
+work 100 ms: median 104.1 worst 106.0 | 1.7+ GHz after 4.5
+2100000
