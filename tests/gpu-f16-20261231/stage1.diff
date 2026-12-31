@@ -1,0 +1,1461 @@
+diff --git a/src/imagination/pco/meson.build b/src/imagination/pco/meson.build
+index c902a17d..1425d927 100644
+--- a/src/imagination/pco/meson.build
++++ b/src/imagination/pco/meson.build
+@@ -17,6 +17,7 @@ libpowervr_compiler_files = files(
+   'pco_legalize.c',
+   'pco_nir.c',
+   'pco_nir_alu.c',
++  'pco_nir_f16.c',
+   'pco_nir_compute.c',
+   'pco_nir_io.c',
+   'pco_nir_lower_null_descriptors.c',
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index f858a066..e5681972 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -88,6 +88,7 @@ enum pco_debug {
+ enum pco_sop_operand {
+    PCO_SOP_Y = 1 << 4,
+    PCO_SOP_X = 1 << 5,
++   PCO_SOP_SAT = 1 << 6,
+    PCO_SOP_MOD = 1 << 7,
+ 
+    PCO_SOP_ZERO = 9,
+@@ -1881,6 +1882,7 @@ bool pco_nir_lower_tex(nir_shader *shader, pco_data *data, pco_ctx *ctx);
+ bool pco_nir_lower_variables(nir_shader *shader, bool inputs, bool outputs);
+ bool pco_nir_lower_vk(nir_shader *shader, pco_data *data);
+ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs);
++bool pco_nir_f16(nir_shader *shader);
+ bool pco_nir_opt_f16_tex(nir_shader *shader);
+ bool pco_nir_can_use_sop(const pco_ctx *ctx, const pco_fs_data *fs, unsigned rt);
+ bool pco_nir_point_size(nir_shader *shader);
+diff --git a/src/imagination/pco/pco_map.py b/src/imagination/pco/pco_map.py
+index 883e31c1..fd6898aa 100644
+--- a/src/imagination/pco/pco_map.py
++++ b/src/imagination/pco/pco_map.py
+@@ -1196,10 +1196,10 @@ encode_map(O_F16SOP,
+          ('c3_y', {'bits': (OM_SOP_C, 28, 1)}),
+          ('c3_x', {'bits': (OM_SOP_C, 29, 1)}),
+          ('c3_neg', {'bits': (OM_SOP_C, 31, 1)}),
+-         ('sat0', True),
+-         ('sat1', True),
+-         ('sat2', True),
+-         ('sat3', True)
++         ('sat0', {'bits': (OM_SOP_C, 6, 1)}),
++         ('sat1', {'bits': (OM_SOP_C, 14, 1)}),
++         ('sat2', {'bits': (OM_SOP_C, 22, 1)}),
++         ('sat3', {'bits': (OM_SOP_C, 30, 1)})
+       ])
+    ],
+    op_ref_maps=[('0', ['w0', ['w1', '_']], [['s0', '_'], ['s1', '_'], ['s2', '_'], ['s3', '_'], ['s4', '_'], ['s5', '_']])]
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index 473918a3..3b3e6218 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -10,6 +10,8 @@
+  * \brief NIR-specific functions.
+  */
+ 
++#include <stdlib.h>
++
+ #include "nir/nir_builder.h"
+ #include "nir/nir_lower_blend.h"
+ #include "nir/nir_xfb_info.h"
+@@ -44,6 +46,9 @@ static const nir_shader_compiler_options nir_options = {
+    .float_mul_add32 = nir_float_muladd_support_has_ffma |
+                       nir_float_muladd_support_fuse,
+ 
++   .float_mul_add16 = nir_float_muladd_support_has_ffma |
++                      nir_float_muladd_support_fuse,
++
+    .has_f2i32_rtne = true,
+    .has_fused_comp_and_csel = true,
+ 
+@@ -547,7 +552,6 @@ static void pco_nir_opt(pco_ctx *ctx, nir_shader *nir, pco_data *data, bool alge
+ 
+       NIR_PASS(progress, nir, nir_lower_int64);
+ 
+-      NIR_PASS(progress, nir, nir_opt_phi_precision);
+       NIR_PASS(progress, nir, nir_lower_alu);
+       NIR_PASS(progress, nir, pco_nir_lower_alu);
+       NIR_PASS(progress, nir, nir_lower_pack);
+@@ -588,6 +592,210 @@ static bool check_mem_writes(nir_builder *b,
+    return false;
+ }
+ 
++static bool is_f16_alu(nir_op op)
++{
++   switch (op) {
++   case nir_op_fadd:
++   case nir_op_fmul:
++   case nir_op_ffma:
++   case nir_op_fsat:
++   case nir_op_fneg:
++   case nir_op_mov:
++   case nir_op_vec2:
++   case nir_op_vec3:
++   case nir_op_vec4:
++      return true;
++   default:
++      return false;
++   }
++}
++
++static unsigned raise_f16_cb(const nir_instr *instr, void *cb_data)
++{
++   const bool *keep = cb_data;
++
++   if (instr->type != nir_instr_type_alu)
++      return 0;
++
++   const nir_alu_instr *alu = nir_instr_as_alu((nir_instr *)instr);
++   switch (alu->op) {
++   case nir_op_f2f32:
++   case nir_op_i2i32:
++   case nir_op_u2u32:
++   case nir_op_mov:
++   case nir_op_vec2:
++   case nir_op_vec3:
++   case nir_op_vec4:
++      return 0;
++   default:
++      break;
++   }
++
++   if (nir_op_infos[alu->op].is_conversion)
++      return nir_src_bit_size(alu->src[0].src) == 16 ? 32 : 0;
++
++   if (*keep && is_f16_alu(alu->op))
++      return 0;
++
++   if (alu->def.bit_size == 16)
++      return 32;
++   for (unsigned u = 0; u < nir_op_infos[alu->op].num_inputs; ++u) {
++      if (nir_src_bit_size(alu->src[u].src) == 16)
++         return 32;
++   }
++   return 0;
++}
++
++static bool raise_f16_phi(nir_builder *b, nir_phi_instr *phi, UNUSED void *data)
++{
++   if (phi->def.bit_size != 16)
++      return false;
++
++   nir_phi_instr *raised = nir_phi_instr_create(b->shader);
++   nir_foreach_phi_src (src, phi) {
++      b->cursor = nir_after_block_before_jump(src->pred);
++      nir_phi_instr_add_src(raised, src->pred, nir_f2f32(b, src->src.ssa));
++   }
++   nir_def_init(&raised->instr, &raised->def, phi->def.num_components, 32);
++   nir_instr_insert_before(&phi->instr, &raised->instr);
++
++   b->cursor = nir_after_phis(phi->instr.block);
++   nir_def_replace(&phi->def, nir_f2f16(b, &raised->def));
++   return true;
++}
++
++static bool split_f16_conv(nir_builder *b, nir_alu_instr *alu, UNUSED void *data)
++{
++   if (alu->op == nir_op_bcsel && alu->def.bit_size == 16) {
++      b->cursor = nir_before_instr(&alu->instr);
++      nir_def *sel = nir_bcsel(b,
++                               nir_ssa_for_alu_src(b, alu, 0),
++                               nir_f2f32(b, nir_ssa_for_alu_src(b, alu, 1)),
++                               nir_f2f32(b, nir_ssa_for_alu_src(b, alu, 2)));
++      nir_def_replace(&alu->def, nir_f2f16(b, sel));
++      return true;
++   }
++
++   nir_op op;
++   switch (alu->op) {
++   case nir_op_b2f16:
++      op = nir_op_b2f32;
++      break;
++   case nir_op_i2f16:
++   case nir_op_i2fmp:
++      op = nir_op_i2f32;
++      break;
++   case nir_op_u2f16:
++   case nir_op_u2fmp:
++      op = nir_op_u2f32;
++      break;
++   default:
++      return false;
++   }
++
++   b->cursor = nir_before_instr(&alu->instr);
++   nir_def *f32 = nir_build_alu1(b, op, nir_ssa_for_alu_src(b, alu, 0));
++   nir_def_replace(&alu->def, nir_f2f16(b, f32));
++   return true;
++}
++
++static bool drop_roundtrip(nir_builder *b, nir_alu_instr *alu, UNUSED void *data)
++{
++   if (alu->op != nir_op_f2f32 || alu->def.num_components != 1)
++      return false;
++
++   nir_scalar s = nir_scalar_chase_movs(nir_get_scalar(&alu->def, 0));
++   s = nir_scalar_chase_movs(nir_scalar_chase_alu_src(s, 0));
++   if (!nir_scalar_is_alu(s) ||
++       (nir_scalar_alu_op(s) != nir_op_f2f16 &&
++        nir_scalar_alu_op(s) != nir_op_f2fmp))
++      return false;
++
++   s = nir_scalar_chase_movs(nir_scalar_chase_alu_src(s, 0));
++   b->cursor = nir_before_instr(&alu->instr);
++   nir_def_replace(&alu->def, nir_mov_scalar(b, s));
++   return true;
++}
++
++static bool drop_f16_roundtrip(nir_shader *nir)
++{
++   return nir_shader_alu_pass(nir, drop_roundtrip, nir_metadata_control_flow, NULL);
++}
++
++static bool mark_uniform_src(nir_src *src, void *data)
++{
++   return nir_def_instr(src->ssa)->pass_flags;
++}
++
++static unsigned raise_uniform_cb(const nir_instr *instr, UNUSED void *cb_data)
++{
++   if (!instr->pass_flags || instr->type != nir_instr_type_alu)
++      return 0;
++
++   const nir_alu_instr *alu = nir_instr_as_alu((nir_instr *)instr);
++   return alu->def.bit_size == 16 && is_f16_alu(alu->op) &&
++                !nir_op_is_vec_or_mov(alu->op)
++             ? 32
++             : 0;
++}
++
++static void raise_uniform_f16(nir_shader *nir)
++{
++   nir_foreach_function_impl (impl, nir) {
++      nir_foreach_block (block, impl) {
++         nir_foreach_instr (instr, block) {
++            bool ok = instr->type == nir_instr_type_load_const ||
++                      instr->type == nir_instr_type_alu;
++            if (instr->type == nir_instr_type_intrinsic) {
++               nir_intrinsic_op op = nir_instr_as_intrinsic(instr)->intrinsic;
++               ok = op == nir_intrinsic_load_ubo ||
++                    op == nir_intrinsic_load_vulkan_descriptor ||
++                    op == nir_intrinsic_vulkan_resource_index;
++            }
++            instr->pass_flags = ok && nir_foreach_src(instr, mark_uniform_src, NULL);
++         }
++      }
++   }
++
++   NIR_PASS(_, nir, nir_lower_bit_size, raise_uniform_cb, NULL);
++   NIR_PASS(_, nir, drop_f16_roundtrip);
++   NIR_PASS(_, nir, nir_opt_copy_prop);
++   NIR_PASS(_, nir, nir_opt_dce);
++}
++
++static void prepare_f16(nir_shader *nir)
++{
++   bool keep = nir->info.stage == MESA_SHADER_FRAGMENT && getenv("PCO_F16");
++
++   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
++   if (keep) {
++      NIR_PASS(_, nir, nir_lower_flrp, 16, false);
++      NIR_PASS(_, nir, nir_lower_alu_to_scalar, NULL, NULL);
++
++      bool progress;
++      do {
++         progress = false;
++         NIR_PASS(progress, nir, nir_opt_copy_prop);
++         NIR_PASS(progress, nir, nir_opt_algebraic);
++         NIR_PASS(progress, nir, nir_lower_alu_to_scalar, NULL, NULL);
++         NIR_PASS(progress, nir, nir_opt_constant_folding);
++         NIR_PASS(progress, nir, nir_opt_cse);
++         NIR_PASS(progress, nir, nir_opt_dce);
++      } while (progress);
++   }
++
++   NIR_PASS(_, nir, nir_shader_phi_pass, raise_f16_phi, nir_metadata_control_flow, NULL);
++   NIR_PASS(_, nir, nir_shader_alu_pass, split_f16_conv, nir_metadata_control_flow, NULL);
++   NIR_PASS(_, nir, nir_lower_bit_size, raise_f16_cb, &keep);
++
++   if (!keep) {
++      NIR_PASS(_, nir, nir_lower_alu_to_scalar, NULL, NULL);
++      NIR_PASS(_, nir, nir_opt_copy_prop);
++      NIR_PASS(_, nir, drop_f16_roundtrip);
++      NIR_PASS(_, nir, nir_opt_dce);
++   }
++}
++
+ /**
+  * \brief Runs pre-processing passes on a NIR shader.
+  *
+@@ -599,6 +807,8 @@ void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+ {
+    bool internal = nir->info.internal;
+ 
++   prepare_f16(nir);
++
+    if (nir->info.stage == MESA_SHADER_FRAGMENT)
+       nir_shader_intrinsics_pass(nir, check_mem_writes, nir_metadata_all, NULL);
+ 
+@@ -1417,6 +1627,8 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+       NIR_PASS(_, nir, nir_opt_constant_folding);
+       NIR_PASS(_, nir, nir_opt_copy_prop);
+       NIR_PASS(_, nir, hoist_ubo_ranges, &data->common);
++      if (getenv("PCO_F16"))
++         raise_uniform_f16(nir);
+       opt_preamble(nir, data);
+    }
+ 
+@@ -1602,6 +1814,17 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+ 
+    pco_nir_opt(ctx, nir, data, true);
+ 
++   if (nir->info.stage == MESA_SHADER_FRAGMENT && !internal && getenv("PCO_F16")) {
++      bool keep = false;
++      NIR_PASS(_, nir, nir_shader_phi_pass, raise_f16_phi, nir_metadata_control_flow, NULL);
++      NIR_PASS(_, nir, nir_shader_alu_pass, split_f16_conv, nir_metadata_control_flow, NULL);
++      NIR_PASS(_, nir, nir_opt_copy_prop);
++      NIR_PASS(_, nir, pco_nir_f16);
++      NIR_PASS(_, nir, nir_lower_bit_size, raise_f16_cb, &keep);
++      NIR_PASS(_, nir, drop_f16_roundtrip);
++      pco_nir_opt(ctx, nir, data, true);
++   }
++
+    if (nir->info.stage == MESA_SHADER_FRAGMENT && data->fs.sop_outputs) {
+       NIR_PASS(_, nir, pco_nir_opt_f16_tex);
+       NIR_PASS(_, nir, nir_opt_dce);
+diff --git a/src/imagination/pco/pco_nir_algebraic.py b/src/imagination/pco/pco_nir_algebraic.py
+index 26435243..c124162b 100644
+--- a/src/imagination/pco/pco_nir_algebraic.py
++++ b/src/imagination/pco/pco_nir_algebraic.py
+@@ -20,6 +20,9 @@ def lowered_fround_even(src):
+ 
+    return ('bcsel', ('flt', abs_src, 8388608.0), rounded, src)
+ 
++lower_algebraic.append((('fround_even(nsz)', 'a@32'),
++                        ('bcsel', ('flt', ('fabs', a), 8388608.0), ('i2f32', ('f2i32_rtne', a)), a),
++                        'getenv("PCO_NO_RNE") == NULL'))
+ lower_algebraic.append((('fround_even', a), lowered_fround_even(a)))
+ 
+ lower_ftrunc = [
+diff --git a/src/imagination/pco/pco_nir_f16.c b/src/imagination/pco/pco_nir_f16.c
+new file mode 100644
+index 00000000..128e84c7
+--- /dev/null
++++ b/src/imagination/pco/pco_nir_f16.c
+@@ -0,0 +1,1086 @@
++/*
++ * Copyright © 2026 Leonard Widler
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#include <stdlib.h>
++#include <string.h>
++
++#include "nir.h"
++#include "nir_builder.h"
++#include "pco.h"
++#include "pco_internal.h"
++#include "util/half_float.h"
++#include "util/hash_table.h"
++#include "util/ralloc.h"
++#include "util/u_dynarray.h"
++
++#define NO_NODE ~0u
++
++enum val_kind {
++   VAL_F32,
++   VAL_HALF,
++   VAL_CONST,
++   VAL_NODE,
++};
++
++struct node;
++
++struct val {
++   enum val_kind kind;
++   nir_scalar s;
++   unsigned half;
++   uint16_t imm;
++   struct node *node;
++};
++
++struct node {
++   nir_alu_instr *root;
++   nir_scalar src[3];
++   bool a_one;
++   bool a_complement;
++   bool neg_b;
++   bool c_zero;
++   bool neg_c;
++   bool sat;
++
++   struct group *group;
++   unsigned lane;
++   bool f32_use;
++   struct util_dynarray users;
++   bool built;
++   struct val val;
++};
++
++struct group {
++   struct node *nodes[4];
++   unsigned count;
++   unsigned index;
++   bool f32;
++};
++
++struct f16_state {
++   nir_builder *b;
++   void *mem;
++   struct hash_table *nodes;
++   struct set *needed;
++   struct util_dynarray groups;
++};
++
++struct sched {
++   struct f16_state *state;
++   nir_block *block;
++   unsigned base;
++   unsigned count;
++   nir_instr **instrs;
++   struct node **nodes;
++   struct util_dynarray *deps;
++   struct util_dynarray *users;
++   unsigned *pending;
++   unsigned *height;
++   bool *done;
++};
++
++static const uint8_t half_sel[6] = {
++   PCO_SOP_S0_F16, PCO_SOP_S1_F16, PCO_SOP_S2_F16,
++   PCO_SOP_S3_F16, PCO_SOP_S4_F16, PCO_SOP_S0_F16 | PCO_SOP_Y,
++};
++
++static const uint8_t f32_sel[6] = {
++   PCO_SOP_S0_F32, PCO_SOP_S1_F32, PCO_SOP_S2_F32,
++   PCO_SOP_S3_F32, PCO_SOP_S4_F32, PCO_SOP_S5_F32,
++};
++
++static bool is_op(nir_scalar s, nir_op op)
++{
++   return nir_scalar_is_alu(s) && nir_scalar_alu_op(s) == op;
++}
++
++static nir_scalar op_src(nir_scalar s, unsigned src)
++{
++   return nir_scalar_chase_movs(nir_scalar_chase_alu_src(s, src));
++}
++
++static bool is_imm(nir_scalar s, float value)
++{
++   return nir_scalar_is_const(s) && nir_scalar_as_float(s) == value;
++}
++
++static nir_scalar peel_neg(nir_scalar s, bool *neg)
++{
++   while (is_op(s, nir_op_fneg)) {
++      s = op_src(s, 0);
++      *neg = !*neg;
++   }
++   return s;
++}
++
++static bool is_f16_node(const nir_alu_instr *alu)
++{
++   if (alu->def.bit_size != 16 || alu->def.num_components != 1)
++      return false;
++
++   switch (alu->op) {
++   case nir_op_fadd:
++   case nir_op_fmul:
++   case nir_op_ffma:
++   case nir_op_fsat:
++   case nir_op_fneg:
++      return true;
++   default:
++      return false;
++   }
++}
++
++static bool match_complement(nir_scalar s, nir_scalar *out)
++{
++   if (!is_op(s, nir_op_fadd))
++      return false;
++
++   for (unsigned i = 0; i < 2; ++i) {
++      bool neg = false;
++      nir_scalar other = peel_neg(op_src(s, 1 - i), &neg);
++      if (is_imm(op_src(s, i), 1.0f) && neg) {
++         *out = other;
++         return true;
++      }
++   }
++   return false;
++}
++
++static void set_product(struct node *n, nir_scalar x, nir_scalar y)
++{
++   x = peel_neg(x, &n->neg_b);
++   y = peel_neg(y, &n->neg_b);
++
++   for (unsigned i = 0; i < 2; ++i) {
++      if (is_imm(x, 1.0f) || is_imm(x, -1.0f)) {
++         n->neg_b ^= is_imm(x, -1.0f);
++         n->a_one = true;
++         n->src[1] = y;
++         return;
++      }
++      SWAP(x, y);
++   }
++
++   for (unsigned i = 0; i < 2; ++i) {
++      nir_scalar inner;
++      if (match_complement(x, &inner)) {
++         n->a_complement = true;
++         n->src[0] = inner;
++         n->src[1] = y;
++         return;
++      }
++      SWAP(x, y);
++   }
++
++   n->src[0] = x;
++   n->src[1] = y;
++}
++
++static void set_addend(struct node *n, nir_scalar c)
++{
++   n->src[2] = peel_neg(c, &n->neg_c);
++   n->c_zero = is_imm(n->src[2], 0.0f);
++}
++
++static struct node *match_node(struct f16_state *state, nir_alu_instr *alu)
++{
++   struct node *n = rzalloc(state->mem, struct node);
++   n->root = alu;
++   util_dynarray_init(&n->users, state->mem);
++
++   nir_scalar s = nir_get_scalar(&alu->def, 0);
++   if (alu->op == nir_op_fsat) {
++      nir_scalar inner = op_src(s, 0);
++      n->sat = true;
++      if (is_op(inner, nir_op_fadd) || is_op(inner, nir_op_fmul) ||
++          is_op(inner, nir_op_ffma)) {
++         s = inner;
++      } else {
++         n->a_one = true;
++         n->src[1] = peel_neg(inner, &n->neg_b);
++         n->c_zero = true;
++         return n;
++      }
++   }
++
++   switch (nir_scalar_alu_op(s)) {
++   case nir_op_ffma:
++      set_product(n, op_src(s, 0), op_src(s, 1));
++      set_addend(n, op_src(s, 2));
++      break;
++
++   case nir_op_fmul:
++      set_product(n, op_src(s, 0), op_src(s, 1));
++      n->c_zero = true;
++      break;
++
++   case nir_op_fneg:
++      n->a_one = true;
++      n->src[1] = peel_neg(s, &n->neg_b);
++      n->c_zero = true;
++      break;
++
++   case nir_op_fadd: {
++      bool contract =
++         !nir_alu_instr_no_contract(nir_def_as_alu(s.def));
++      for (unsigned i = 0; contract && i < 2; ++i) {
++         bool neg = false;
++         nir_scalar mul = peel_neg(op_src(s, i), &neg);
++         if (!is_op(mul, nir_op_fmul) || !list_is_singular(&mul.def->uses) ||
++             nir_alu_instr_no_contract(nir_def_as_alu(mul.def)))
++            continue;
++
++         n->neg_b = neg;
++         set_product(n, op_src(mul, 0), op_src(mul, 1));
++         set_addend(n, op_src(s, 1 - i));
++         return n;
++      }
++
++      n->a_one = true;
++      n->src[1] = peel_neg(op_src(s, 0), &n->neg_b);
++      set_addend(n, op_src(s, 1));
++      break;
++   }
++
++   default:
++      UNREACHABLE("");
++   }
++
++   return n;
++}
++
++static bool src_used(const struct node *n, unsigned s)
++{
++   return s == 0 ? !n->a_one : s == 1 ? true : !n->c_zero;
++}
++
++static bool mark_needed(nir_src *src, void *data)
++{
++   struct f16_state *state = data;
++   if (src->ssa->bit_size != 16)
++      return true;
++
++   for (unsigned c = 0; c < src->ssa->num_components; ++c)
++      _mesa_set_add(state->needed, nir_scalar_resolved(src->ssa, c).def);
++   return true;
++}
++
++static void find_nodes(struct f16_state *state, nir_function_impl *impl)
++{
++   nir_foreach_block_reverse (block, impl) {
++      nir_foreach_instr_reverse (instr, block) {
++         if (instr->type == nir_instr_type_alu) {
++            nir_alu_instr *alu = nir_instr_as_alu(instr);
++            if (is_f16_node(alu)) {
++               if (!_mesa_set_search(state->needed, &alu->def))
++                  continue;
++
++               struct node *n = match_node(state, alu);
++               _mesa_hash_table_insert(state->nodes, &alu->def, n);
++               for (unsigned s = 0; s < 3; ++s) {
++                  if (src_used(n, s))
++                     _mesa_set_add(state->needed, n->src[s].def);
++               }
++               continue;
++            }
++
++            if (alu->def.bit_size == 16 && nir_op_is_vec_or_mov(alu->op))
++               continue;
++         }
++
++         nir_foreach_src(instr, mark_needed, state);
++      }
++   }
++}
++
++static struct val get_val(struct f16_state *state, nir_scalar s)
++{
++   if (nir_scalar_is_const(s)) {
++      return (struct val){ .kind = VAL_CONST,
++                           .imm = nir_scalar_as_uint(s) };
++   }
++
++   struct hash_entry *entry = _mesa_hash_table_search(state->nodes, s.def);
++   if (entry) {
++      struct node *n = entry->data;
++      return n->built ? n->val : (struct val){ .kind = VAL_NODE, .node = n };
++   }
++
++   if (is_op(s, nir_op_f2f16) || is_op(s, nir_op_f2f16_rtne) ||
++       is_op(s, nir_op_f2f16_rtz) || is_op(s, nir_op_f2fmp)) {
++      return (struct val){ .kind = VAL_F32, .s = op_src(s, 0) };
++   }
++
++   return (struct val){ .kind = VAL_F32, .s = s };
++}
++
++static uint64_t val_key(const struct val *v)
++{
++   switch (v->kind) {
++   case VAL_HALF:
++      return 1ull << 40 | v->s.def->index << 4 | v->s.comp;
++   case VAL_NODE:
++      if (v->node->group && !v->node->group->f32)
++         return 2ull << 40 | v->node->group->index << 1 | v->node->lane >> 1;
++      return 3ull << 40 | v->node->root->def.index;
++   default:
++      return v->s.def->index << 4 | v->s.comp;
++   }
++}
++
++struct keys {
++   uint64_t dwords[12];
++   unsigned num_dwords;
++   uint16_t imms[12];
++   unsigned num_imms;
++};
++
++static void add_keys(struct f16_state *state, struct keys *k, struct node *n)
++{
++   for (unsigned s = 0; s < 3; ++s) {
++      if (!src_used(n, s))
++         continue;
++
++      struct val v = get_val(state, n->src[s]);
++      bool found = false;
++      if (v.kind == VAL_CONST) {
++         for (unsigned i = 0; i < k->num_imms; ++i)
++            found |= k->imms[i] == v.imm;
++         if (!found)
++            k->imms[k->num_imms++] = v.imm;
++      } else {
++         uint64_t key = val_key(&v);
++         for (unsigned i = 0; i < k->num_dwords; ++i)
++            found |= k->dwords[i] == key;
++         if (!found)
++            k->dwords[k->num_dwords++] = key;
++      }
++   }
++}
++
++static unsigned num_slots(const struct keys *k)
++{
++   return k->num_dwords + DIV_ROUND_UP(k->num_imms, 2);
++}
++
++static nir_def *val_to_f32(nir_builder *b, const struct val *v)
++{
++   switch (v->kind) {
++   case VAL_CONST:
++      return nir_imm_float(b, _mesa_half_to_float(v->imm));
++   case VAL_HALF:
++      return nir_channel(b,
++                         nir_unpack_pco(b,
++                                        2,
++                                        nir_mov_scalar(b, v->s),
++                                        .format = PIPE_FORMAT_R16G16_FLOAT),
++                         v->half);
++   default:
++      if (v->s.def->bit_size == 16)
++         return nir_f2f32(b, nir_mov_scalar(b, v->s));
++      return nir_mov_scalar(b, v->s);
++   }
++}
++
++static void build_single(struct f16_state *state, struct node *n)
++{
++   nir_builder *b = state->b;
++   nir_def *src[3] = { NULL };
++   for (unsigned s = 0; s < 3; ++s) {
++      if (!src_used(n, s))
++         continue;
++      struct val v = get_val(state, n->src[s]);
++      assert(v.kind != VAL_NODE);
++      src[s] = val_to_f32(b, &v);
++   }
++
++   if (n->a_complement)
++      src[0] = nir_fadd_imm(b, nir_fneg(b, src[0]), 1.0f);
++   if (n->neg_b)
++      src[1] = nir_fneg(b, src[1]);
++   if (n->neg_c && src[2])
++      src[2] = nir_fneg(b, src[2]);
++
++   nir_def *def;
++   if (src[0] && src[2])
++      def = nir_ffma(b, src[0], src[1], src[2]);
++   else if (src[0])
++      def = nir_fmul(b, src[0], src[1]);
++   else if (src[2])
++      def = nir_fadd(b, src[1], src[2]);
++   else
++      def = src[1];
++
++   if (n->sat)
++      def = nir_fsat(b, def);
++
++   n->val = (struct val){ .kind = VAL_F32, .s = nir_get_scalar(def, 0) };
++   n->built = true;
++}
++
++static void build_group(struct f16_state *state, struct group *g)
++{
++   nir_builder *b = state->b;
++   struct val vals[6];
++   unsigned num_vals = 0;
++   uint16_t imms[12];
++   unsigned num_imms = 0;
++   uint8_t index[4][3] = { 0 };
++
++   for (unsigned l = 0; l < g->count; ++l) {
++      struct node *n = g->nodes[l];
++      for (unsigned s = 0; s < 3; ++s) {
++         if (!src_used(n, s))
++            continue;
++
++         struct val v = get_val(state, n->src[s]);
++         assert(v.kind != VAL_NODE);
++         if (v.kind == VAL_CONST) {
++            unsigned i;
++            for (i = 0; i < num_imms && imms[i] != v.imm; ++i)
++               ;
++            if (i == num_imms)
++               imms[num_imms++] = v.imm;
++            index[l][s] = 0x80 | i;
++            continue;
++         }
++
++         unsigned i;
++         for (i = 0; i < num_vals; ++i) {
++            if (vals[i].kind == v.kind && nir_scalar_equal(vals[i].s, v.s))
++               break;
++         }
++         if (i == num_vals) {
++            assert(num_vals < ARRAY_SIZE(vals));
++            vals[num_vals++] = v;
++         }
++         index[l][s] = i;
++      }
++   }
++
++   unsigned imm_dwords = DIV_ROUND_UP(num_imms, 2);
++   assert(num_vals + imm_dwords <= 6);
++
++   static const uint8_t slot_order[6] = { 1, 4, 0, 2, 3, 5 };
++   nir_def *srcs[6] = { NULL };
++   for (unsigned i = 0; i < num_vals; ++i) {
++      nir_def *def = nir_mov_scalar(b, vals[i].s);
++      srcs[slot_order[i]] = def->bit_size == 16 ? nir_f2f32(b, def) : def;
++   }
++   for (unsigned i = 0; i < imm_dwords; ++i) {
++      uint32_t imm = imms[i * 2];
++      imm |= (uint32_t)(i * 2 + 1 < num_imms ? imms[i * 2 + 1] : 0) << 16;
++      srcs[slot_order[5 - i]] = nir_imm_int(b, imm);
++   }
++   for (unsigned i = 0; i < 6; ++i) {
++      if (!srcs[i])
++         srcs[i] = nir_undef(b, 1, 32);
++   }
++
++   uint32_t mods[3] = { 0 };
++   for (unsigned l = 0; l < 4; ++l) {
++      uint8_t sel[3] = { PCO_SOP_ZERO, PCO_SOP_ZERO, PCO_SOP_ZERO };
++      if (l < g->count) {
++         struct node *n = g->nodes[l];
++         for (unsigned s = 0; s < 3; ++s) {
++            if (!src_used(n, s))
++               continue;
++
++            unsigned i = index[l][s];
++            if (i & 0x80) {
++               i &= 0x7f;
++               sel[s] = half_sel[slot_order[5 - i / 2]] + (i & 1);
++            } else if (vals[i].kind == VAL_HALF) {
++               struct val v = get_val(state, n->src[s]);
++               sel[s] = half_sel[slot_order[i]] + v.half;
++            } else {
++               sel[s] = f32_sel[slot_order[i]];
++            }
++         }
++
++         if (n->a_one)
++            sel[0] = PCO_SOP_ONE;
++         if (n->a_complement)
++            sel[0] |= PCO_SOP_MOD;
++         if (n->neg_b)
++            sel[1] |= PCO_SOP_MOD;
++         if (n->neg_c || n->c_zero)
++            sel[2] |= PCO_SOP_MOD;
++         if (n->sat)
++            sel[2] |= PCO_SOP_SAT;
++      }
++
++      for (unsigned s = 0; s < 3; ++s)
++         mods[s] |= (uint32_t)sel[s] << (l * 8);
++   }
++
++   nir_def *sop = nir_f16sop_pco(b,
++                                 2,
++                                 srcs[0],
++                                 srcs[1],
++                                 srcs[2],
++                                 srcs[3],
++                                 srcs[4],
++                                 srcs[5],
++                                 .sop_a_pco = mods[0],
++                                 .sop_b_pco = mods[1],
++                                 .sop_c_pco = mods[2]);
++
++   for (unsigned l = 0; l < g->count; ++l) {
++      g->nodes[l]->val = (struct val){
++         .kind = VAL_HALF,
++         .s = nir_get_scalar(sop, l / 2),
++         .half = l & 1,
++      };
++      g->nodes[l]->built = true;
++   }
++}
++
++static void add_dep(struct sched *sc, unsigned i, nir_instr *parent)
++{
++   if (parent->block != sc->block || parent->type == nir_instr_type_phi)
++      return;
++
++   unsigned d = parent->index - sc->base;
++   assert(d < i);
++   util_dynarray_append(&sc->deps[i], d);
++   util_dynarray_append(&sc->users[d], i);
++   ++sc->pending[i];
++}
++
++struct dep_cb {
++   struct sched *sc;
++   unsigned i;
++};
++
++static bool add_src_dep(nir_src *src, void *data)
++{
++   struct dep_cb *cb = data;
++   add_dep(cb->sc, cb->i, nir_def_instr(src->ssa));
++   return true;
++}
++
++static void resolve(struct sched *sc, unsigned i, struct util_dynarray *ready)
++{
++   struct util_dynarray stack;
++   util_dynarray_init(&stack, sc->state->mem);
++   util_dynarray_append(&stack, i);
++
++   while (util_dynarray_num_elements(&stack, unsigned)) {
++      unsigned d = util_dynarray_pop(&stack, unsigned);
++      util_dynarray_foreach (&sc->users[d], unsigned, user) {
++         if (--sc->pending[*user])
++            continue;
++         if (sc->nodes[*user])
++            util_dynarray_append(ready, *user);
++         else
++            util_dynarray_append(&stack, *user);
++      }
++   }
++}
++
++static void form_groups(struct sched *sc)
++{
++   struct f16_state *state = sc->state;
++   struct util_dynarray ready;
++   util_dynarray_init(&ready, state->mem);
++
++   bool *initial = rzalloc_array(state->mem, bool, sc->count);
++   for (unsigned i = 0; i < sc->count; ++i)
++      initial[i] = !sc->pending[i];
++   for (unsigned i = 0; i < sc->count; ++i) {
++      if (!initial[i])
++         continue;
++      if (sc->nodes[i])
++         util_dynarray_append(&ready, i);
++      else
++         resolve(sc, i, &ready);
++   }
++
++   while (util_dynarray_num_elements(&ready, unsigned)) {
++      unsigned members[4];
++      unsigned count = 0;
++      struct keys keys = { 0 };
++
++      while (count < 4) {
++         unsigned best = NO_NODE;
++         unsigned best_added = 0;
++         struct keys best_keys = { 0 };
++
++         util_dynarray_foreach (&ready, unsigned, cand) {
++            struct keys k = keys;
++            add_keys(state, &k, sc->nodes[*cand]);
++            if (num_slots(&k) > 6)
++               continue;
++
++            unsigned added = num_slots(&k) - num_slots(&keys);
++            bool better;
++            if (best == NO_NODE) {
++               better = true;
++            } else {
++               unsigned h = sc->height[*cand], bh = sc->height[best];
++               if (!count)
++                  better = h > bh || (h == bh && *cand < best);
++               else
++                  better = added < best_added ||
++                           (added == best_added &&
++                            (h > bh || (h == bh && *cand < best)));
++            }
++
++            if (better) {
++               best = *cand;
++               best_added = added;
++               best_keys = k;
++            }
++         }
++
++         if (best == NO_NODE)
++            break;
++
++         members[count++] = best;
++         keys = best_keys;
++         util_dynarray_delete_unordered(&ready, unsigned, best);
++      }
++
++      assert(count);
++      struct group *g = rzalloc(state->mem, struct group);
++      g->count = count;
++      g->index = util_dynarray_num_elements(&state->groups, struct group *);
++      g->f32 = count == 1;
++      for (unsigned m = 0; m < count; ++m) {
++         g->nodes[m] = sc->nodes[members[m]];
++         g->nodes[m]->group = g;
++         g->nodes[m]->lane = m;
++      }
++      util_dynarray_append(&state->groups, g);
++
++      for (unsigned m = 0; m < count; ++m)
++         resolve(sc, members[m], &ready);
++   }
++}
++
++static void emit(struct sched *sc, unsigned i)
++{
++   if (sc->done[i])
++      return;
++
++   struct node *n = sc->nodes[i];
++   if (!n) {
++      sc->done[i] = true;
++      util_dynarray_foreach (&sc->deps[i], unsigned, d)
++         emit(sc, *d);
++      nir_instr_move(nir_after_block_before_jump(sc->block), sc->instrs[i]);
++      return;
++   }
++
++   struct group *g = n->group;
++   for (unsigned m = 0; m < g->count; ++m)
++      sc->done[g->nodes[m]->root->instr.index - sc->base] = true;
++   for (unsigned m = 0; m < g->count; ++m) {
++      unsigned index = g->nodes[m]->root->instr.index - sc->base;
++      util_dynarray_foreach (&sc->deps[index], unsigned, d)
++         emit(sc, *d);
++   }
++
++   sc->state->b->cursor = nir_after_block_before_jump(sc->block);
++   if (g->f32) {
++      for (unsigned m = 0; m < g->count; ++m)
++         build_single(sc->state, g->nodes[m]);
++   } else {
++      build_group(sc->state, g);
++   }
++
++   for (unsigned m = 0; m < g->count; ++m) {
++      nir_instr_move(nir_after_block_before_jump(sc->block),
++                     &g->nodes[m]->root->instr);
++   }
++}
++
++static struct sched *schedule_block(struct f16_state *state, nir_block *block)
++{
++   struct sched *sched = rzalloc(state->mem, struct sched);
++   struct sched sc = { .state = state, .block = block };
++   bool any = false;
++
++   nir_foreach_instr (instr, block) {
++      if (instr->type == nir_instr_type_phi ||
++          instr->type == nir_instr_type_jump)
++         continue;
++      if (!sc.count)
++         sc.base = instr->index;
++      ++sc.count;
++   }
++   if (!sc.count)
++      return NULL;
++
++   sc.instrs = rzalloc_array(state->mem, nir_instr *, sc.count);
++   sc.nodes = rzalloc_array(state->mem, struct node *, sc.count);
++   sc.deps = rzalloc_array(state->mem, struct util_dynarray, sc.count);
++   sc.users = rzalloc_array(state->mem, struct util_dynarray, sc.count);
++   sc.pending = rzalloc_array(state->mem, unsigned, sc.count);
++   sc.height = rzalloc_array(state->mem, unsigned, sc.count);
++   sc.done = rzalloc_array(state->mem, bool, sc.count);
++
++   nir_instr *fixed = NULL;
++   nir_foreach_instr (instr, block) {
++      if (instr->type == nir_instr_type_phi ||
++          instr->type == nir_instr_type_jump)
++         continue;
++
++      unsigned i = instr->index - sc.base;
++      sc.instrs[i] = instr;
++      util_dynarray_init(&sc.deps[i], state->mem);
++      util_dynarray_init(&sc.users[i], state->mem);
++
++      if (instr->type == nir_instr_type_alu) {
++         struct hash_entry *entry =
++            _mesa_hash_table_search(state->nodes,
++                                    &nir_instr_as_alu(instr)->def);
++         if (entry) {
++            struct node *n = entry->data;
++            sc.nodes[i] = n;
++            any = true;
++            for (unsigned s = 0; s < 3; ++s) {
++               if (!src_used(n, s))
++                  continue;
++               struct val v = get_val(state, n->src[s]);
++               if (v.kind == VAL_NODE)
++                  add_dep(&sc, i, &v.node->root->instr);
++               else if (v.kind != VAL_CONST)
++                  add_dep(&sc, i, nir_def_instr(v.s.def));
++            }
++            continue;
++         }
++      }
++
++      struct dep_cb cb = { &sc, i };
++      nir_foreach_src(instr, add_src_dep, &cb);
++
++      bool reorder = true;
++      if (instr->type == nir_instr_type_intrinsic)
++         reorder = nir_intrinsic_can_reorder(nir_instr_as_intrinsic(instr));
++      else if (instr->type != nir_instr_type_alu &&
++               instr->type != nir_instr_type_load_const &&
++               instr->type != nir_instr_type_undef)
++         reorder = false;
++
++      if (!reorder) {
++         if (fixed)
++            add_dep(&sc, i, fixed);
++         fixed = instr;
++      }
++   }
++
++   if (!any)
++      return NULL;
++
++   for (unsigned i = sc.count; i-- > 0;) {
++      util_dynarray_foreach (&sc.users[i], unsigned, user)
++         sc.height[i] = MAX2(sc.height[i], sc.height[*user]);
++      sc.height[i] += sc.nodes[i] != NULL;
++   }
++
++   form_groups(&sc);
++
++   *sched = sc;
++   return sched;
++}
++
++static bool only_sop_uses(nir_def *def)
++{
++   nir_foreach_use_including_if (use, def) {
++      if (nir_src_is_if(use))
++         return false;
++
++      nir_instr *instr = nir_src_use_instr(use);
++      if (instr->type == nir_instr_type_alu) {
++         nir_alu_instr *alu = nir_instr_as_alu(instr);
++         if (!nir_op_is_vec_or_mov(alu->op) || !only_sop_uses(&alu->def))
++            return false;
++      } else if (instr->type != nir_instr_type_intrinsic ||
++                 nir_instr_as_intrinsic(instr)->intrinsic !=
++                    nir_intrinsic_f16sop_pco) {
++         return false;
++      }
++   }
++   return true;
++}
++
++static bool has_f32_use(struct f16_state *state, nir_def *def)
++{
++   nir_foreach_use_including_if (use, def) {
++      if (nir_src_is_if(use))
++         return true;
++
++      nir_instr *instr = nir_src_use_instr(use);
++      if (instr->type != nir_instr_type_alu)
++         return true;
++
++      nir_alu_instr *alu = nir_instr_as_alu(instr);
++      if (is_f16_node(alu))
++         continue;
++      if (alu->op == nir_op_f2f32 ? !only_sop_uses(&alu->def)
++          : nir_op_is_vec_or_mov(alu->op) ? has_f32_use(state, &alu->def)
++                                          : true)
++         return true;
++   }
++   return false;
++}
++
++static bool needs_f32(const struct node *n)
++{
++   if (n->f32_use)
++      return true;
++   util_dynarray_foreach (&n->users, struct node *, user) {
++      if ((*user)->group->f32)
++         return true;
++   }
++   return false;
++}
++
++static unsigned num_unpacks(const struct group *g)
++{
++   bool unpack[2] = { false };
++   for (unsigned m = 0; m < g->count; ++m)
++      unpack[m / 2] |= needs_f32(g->nodes[m]);
++   return unpack[0] + unpack[1];
++}
++
++#define COST_SOP    10
++#define COST_UNPACK 10
++#define COST_F32    6
++
++static bool should_split(struct f16_state *state, struct group *g)
++{
++   struct keys keys = { 0 };
++   for (unsigned m = 0; m < g->count; ++m)
++      add_keys(state, &keys, g->nodes[m]);
++   if (num_slots(&keys) > 6)
++      return true;
++
++   unsigned f16 = COST_SOP + num_unpacks(g) * COST_UNPACK;
++   unsigned f32 = 0;
++   struct set *seen = _mesa_pointer_set_create(NULL);
++   for (unsigned m = 0; m < g->count; ++m) {
++      struct node *n = g->nodes[m];
++      f32 += COST_F32 * (n->a_complement ? 2 : 1);
++      for (unsigned s = 0; s < 3; ++s) {
++         if (!src_used(n, s))
++            continue;
++         struct val v = get_val(state, n->src[s]);
++         if (v.kind != VAL_NODE || v.node->group->f32)
++            continue;
++
++         struct group *from = v.node->group;
++         unsigned half = v.node->lane / 2;
++         bool has = false;
++         for (unsigned l = half * 2; l < MIN2(from->count, half * 2 + 2); ++l)
++            has |= needs_f32(from->nodes[l]);
++         if (!has && !_mesa_set_search(seen, &from->nodes[half * 2])) {
++            _mesa_set_add(seen, &from->nodes[half * 2]);
++            f32 += COST_UNPACK;
++         }
++      }
++   }
++   _mesa_set_destroy(seen, NULL);
++   return f32 <= f16;
++}
++
++static void choose_sizes(struct f16_state *state)
++{
++   hash_table_foreach (state->nodes, entry) {
++      struct node *n = entry->data;
++      n->f32_use = has_f32_use(state, &n->root->def);
++      for (unsigned s = 0; s < 3; ++s) {
++         if (!src_used(n, s))
++            continue;
++         struct val v = get_val(state, n->src[s]);
++         if (v.kind == VAL_NODE)
++            util_dynarray_append(&v.node->users, n);
++      }
++   }
++
++   if (!strcmp(getenv("PCO_F16"), "none")) {
++      util_dynarray_foreach (&state->groups, struct group *, g)
++         (*g)->f32 = true;
++   }
++
++   bool progress;
++   do {
++      progress = false;
++      util_dynarray_foreach_reverse (&state->groups, struct group *, g) {
++         if (!(*g)->f32 && should_split(state, *g)) {
++            (*g)->f32 = true;
++            progress = true;
++         }
++      }
++   } while (progress);
++}
++
++static void replace_uses(struct f16_state *state)
++{
++   nir_builder *b = state->b;
++   hash_table_foreach (state->nodes, entry) {
++      struct node *n = entry->data;
++      nir_foreach_use_including_if_safe (use, &n->root->def) {
++         assert(!nir_src_is_if(use));
++         nir_instr *instr = nir_src_use_instr(use);
++
++         if (instr->type == nir_instr_type_alu) {
++            nir_alu_instr *alu = nir_instr_as_alu(instr);
++            if (is_f16_node(alu))
++               continue;
++
++            if (alu->op == nir_op_f2f32 && alu->def.num_components == 1) {
++               b->cursor = nir_before_instr(instr);
++               nir_def_rewrite_uses(&alu->def, val_to_f32(b, &n->val));
++               continue;
++            }
++         }
++
++         b->cursor = nir_before_src(use);
++         nir_src_rewrite(use, nir_f2f16(b, val_to_f32(b, &n->val)));
++      }
++   }
++}
++
++static bool half_of(nir_scalar s, nir_scalar *dword, unsigned *half)
++{
++   if (!nir_scalar_is_intrinsic(s) ||
++       nir_scalar_intrinsic_op(s) != nir_intrinsic_unpack_pco)
++      return false;
++
++   nir_intrinsic_instr *unpack = nir_def_as_intrinsic(s.def);
++   if (nir_intrinsic_format(unpack) != PIPE_FORMAT_R16G16_FLOAT)
++      return false;
++
++   *dword = nir_scalar_resolved(unpack->src[0].ssa, 0);
++   *half = s.comp;
++   return true;
++}
++
++static bool
++fold_sop_srcs(nir_builder *b, nir_intrinsic_instr *sop, UNUSED void *data)
++{
++   if (sop->intrinsic != nir_intrinsic_f16sop_pco)
++      return false;
++
++   uint32_t mods[3] = {
++      nir_intrinsic_sop_a_pco(sop),
++      nir_intrinsic_sop_b_pco(sop),
++      nir_intrinsic_sop_c_pco(sop),
++   };
++
++   nir_scalar slots[6];
++   bool used[6] = { false };
++   bool keep[6] = { false };
++   for (unsigned s = 0; s < 6; ++s) {
++      if (nir_src_is_undef(sop->src[s]))
++         continue;
++      slots[s] = nir_scalar_resolved(sop->src[s].ssa, 0);
++      nir_scalar dword;
++      unsigned half;
++      used[s] = keep[s] = !half_of(slots[s], &dword, &half);
++   }
++
++   bool progress = false;
++   for (unsigned s = 0; s < 6; ++s) {
++      nir_scalar dword;
++      unsigned half;
++      if (nir_src_is_undef(sop->src[s]) || keep[s] ||
++          !half_of(slots[s], &dword, &half))
++         continue;
++
++      unsigned to = 6;
++      for (unsigned i = 0; i < 6 && to == 6; ++i) {
++         if (used[i] && !keep[i] &&
++             nir_scalar_equal(nir_scalar_resolved(sop->src[i].ssa, 0), dword))
++            to = i;
++      }
++
++      if (to == 6) {
++         to = s;
++         b->cursor = nir_before_instr(&sop->instr);
++         nir_src_rewrite(&sop->src[s], nir_mov_scalar(b, dword));
++         used[s] = true;
++      }
++
++      for (unsigned m = 0; m < 3; ++m) {
++         for (unsigned l = 0; l < 4; ++l) {
++            unsigned sel = mods[m] >> (l * 8) & 0xff;
++            if ((sel & (0xf | PCO_SOP_Y)) != f32_sel[s])
++               continue;
++            sel = (sel & (PCO_SOP_MOD | PCO_SOP_SAT)) | (half_sel[to] + half);
++            mods[m] &= ~(0xffu << (l * 8));
++            mods[m] |= sel << (l * 8);
++         }
++      }
++      progress = true;
++   }
++
++   for (unsigned s = 0; progress && s < 6; ++s) {
++      if (!nir_src_is_undef(sop->src[s]) && !used[s]) {
++         b->cursor = nir_before_instr(&sop->instr);
++         nir_src_rewrite(&sop->src[s], nir_undef(b, 1, 32));
++      }
++   }
++
++   nir_intrinsic_set_sop_a_pco(sop, mods[0]);
++   nir_intrinsic_set_sop_b_pco(sop, mods[1]);
++   nir_intrinsic_set_sop_c_pco(sop, mods[2]);
++   return progress;
++}
++
++bool pco_nir_f16(nir_shader *shader)
++{
++   bool progress = false;
++
++   nir_foreach_function_impl (impl, shader) {
++      nir_builder b = nir_builder_create(impl);
++      struct f16_state state = { .b = &b, .mem = ralloc_context(NULL) };
++      state.nodes = _mesa_pointer_hash_table_create(state.mem);
++      state.needed = _mesa_pointer_set_create(state.mem);
++
++      find_nodes(&state, impl);
++      if (state.nodes->entries) {
++         nir_index_instrs(impl);
++         nir_index_ssa_defs(impl);
++         util_dynarray_init(&state.groups, state.mem);
++
++         struct util_dynarray scheds;
++         util_dynarray_init(&scheds, state.mem);
++         nir_foreach_block (block, impl) {
++            struct sched *sc = schedule_block(&state, block);
++            if (sc)
++               util_dynarray_append(&scheds, sc);
++         }
++
++         choose_sizes(&state);
++
++         util_dynarray_foreach (&scheds, struct sched *, sc) {
++            for (unsigned i = 0; i < (*sc)->count; ++i)
++               emit(*sc, i);
++         }
++         replace_uses(&state);
++         progress = true;
++      }
++
++      nir_progress(state.nodes->entries, impl, nir_metadata_control_flow);
++      ralloc_free(state.mem);
++   }
++
++   nir_opt_dce(shader);
++
++   NIR_PASS(progress, shader, nir_opt_copy_prop);
++   NIR_PASS(progress, shader, nir_opt_dce);
++   NIR_PASS(progress, shader, nir_opt_cse);
++   NIR_PASS(progress, shader, nir_shader_intrinsics_pass, fold_sop_srcs,
++            nir_metadata_control_flow, NULL);
++   NIR_PASS(progress, shader, nir_opt_copy_prop);
++   NIR_PASS(progress, shader, nir_opt_dce);
++
++   return progress;
++}
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index f68ef64e..18190f51 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -441,7 +441,7 @@ static nir_def *build_sop(nir_builder *b,
+    for (unsigned u = 0; u < 4; ++u) {
+       mods[0] |= (uint32_t)ops->a[u] << (u * 8);
+       mods[1] |= (uint32_t)ops->b[u] << (u * 8);
+-      mods[2] |= (uint32_t)ops->c[u] << (u * 8);
++      mods[2] |= (uint32_t)(ops->c[u] | PCO_SOP_SAT) << (u * 8);
+    }
+ 
+    return nir_f16sop_pco(b,
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index cf6a7500..7347c3a2 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -330,7 +330,7 @@ static void pvr_physical_device_get_supported_features(
+       .storagePushConstant8 = false,
+       .shaderBufferInt64Atomics = false,
+       .shaderSharedInt64Atomics = false,
+-      .shaderFloat16 = false,
++      .shaderFloat16 = getenv("PCO_F16") != NULL,
+       .shaderInt8 = false,
+       .descriptorIndexing = false,
+       .shaderInputAttachmentArrayDynamicIndexing = true,

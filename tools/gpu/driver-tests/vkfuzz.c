@@ -130,7 +130,11 @@ int main(int argc, char **argv)
 	}
 	VkDescriptorSetLayoutBinding bi[6]; for (int i = 0; i < 6; i++) bi[i] = (VkDescriptorSetLayoutBinding){ i, i < 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, NULL };
 	VkDescriptorSetLayoutCreateInfo di = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 6, .pBindings = bi }; VkDescriptorSetLayout dsl; CHECK(vkCreateDescriptorSetLayout(dev, &di, NULL, &dsl));
-	VkPipelineLayoutCreateInfo pi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &dsl }; VkPipelineLayout pl; CHECK(vkCreatePipelineLayout(dev, &pi, NULL, &pl));
+	VkPipelineLayoutCreateInfo pi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &dsl }; VkDescriptorSetLayoutBinding zu[2], zt[4]; for (int i = 0; i < 2; i++) zu[i] = (VkDescriptorSetLayoutBinding){ i * 4, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, NULL };
+	for (int i = 0; i < 4; i++) zt[i] = (VkDescriptorSetLayoutBinding){ 128 + i, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, NULL };
+	VkDescriptorSetLayoutCreateInfo zi[3] = { { .sType = di.sType, .bindingCount = 2, .pBindings = zu }, { .sType = di.sType }, { .sType = di.sType, .bindingCount = 4, .pBindings = zt } }; VkDescriptorSetLayout zs[3]; VkPushConstantRange zp = { VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_VERTEX_BIT, 0, 128 };
+	if (getenv("ZINK")) { for (int i = 0; i < 3; i++) CHECK(vkCreateDescriptorSetLayout(dev, &zi[i], NULL, &zs[i])); pi.setLayoutCount = 3; pi.pSetLayouts = zs; pi.pushConstantRangeCount = 1; pi.pPushConstantRanges = &zp; }
+	VkPipelineLayout pl; CHECK(vkCreatePipelineLayout(dev, &pi, NULL, &pl));
 	VkVertexInputBindingDescription vb = { 0, 64, 0 }; VkVertexInputAttributeDescription va[7] = { { 5, 0, VK_FORMAT_R8G8B8A8_UNORM, 28 }, { 6, 0, VK_FORMAT_R8G8B8A8_UNORM, 32 }, { 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 }, { 1, 0, VK_FORMAT_R16G16_UNORM, 12 }, { 2, 0, VK_FORMAT_R8G8B8A8_UNORM, 16 }, { 3, 0, VK_FORMAT_R8G8B8A8_SNORM, 20 }, { 4, 0, VK_FORMAT_R8G8B8A8_UNORM, 24 } };
 	g_next = from; g_to = to; g_rps = rps; g_pl = pl; g_vb = &vb; g_va = va;
 	int nt = argc > 3 ? atoi(argv[3]) : 1; pthread_t th[32]; pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 16 << 20);
