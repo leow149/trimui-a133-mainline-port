@@ -10,6 +10,81 @@ index c902a17d..1425d927 100644
    'pco_nir_compute.c',
    'pco_nir_io.c',
    'pco_nir_lower_null_descriptors.c',
+diff --git a/src/imagination/pco/pco_group_instrs.c b/src/imagination/pco/pco_group_instrs.c
+index 5ad8df26..97e7ad57 100644
+--- a/src/imagination/pco/pco_group_instrs.c
++++ b/src/imagination/pco/pco_group_instrs.c
+@@ -10,6 +10,8 @@
+  * \brief PCO instruction grouping pass.
+  */
+ 
++#include <stdio.h>
++#include <stdlib.h>
+ #include "hwdef/rogue_hw_defs.h"
+ #include "pco.h"
+ #include "pco_builder.h"
+@@ -181,6 +183,35 @@ static inline void calc_align_padding(pco_igrp *last_igrp,
+    }
+ }
+ 
++#define PCO_IGRP_FETCH_BYTES 8U
++
++static bool igrp_exceeds_fetch(const pco_igrp *igrp)
++{
++   return igrp->enc.offset % PCO_IGRP_FETCH_BYTES + igrp->enc.len.total >
++          PCO_MAX_IGRP_LENGTH_BYTES;
++}
++
++static void align_igrp_fetch(pco_igrp *prev_igrp,
++                             pco_igrp *igrp,
++                             unsigned *offset_bytes)
++{
++   if (!igrp_exceeds_fetch(igrp))
++      return;
++
++   assert(prev_igrp);
++
++   unsigned padding =
++      PCO_IGRP_FETCH_BYTES - igrp->enc.offset % PCO_IGRP_FETCH_BYTES;
++
++   prev_igrp->enc.len.align_padding += padding;
++   prev_igrp->enc.len.total += padding;
++   assert(prev_igrp->enc.len.total <= PCO_MAX_IGRP_LENGTH_BYTES);
++   prev_igrp->hdr.length = prev_igrp->enc.len.total / 2;
++
++   igrp->enc.offset += padding;
++   *offset_bytes += padding;
++}
++
+ /* How far to look for the second instruction of a pair. */
+ #define PAIR_WINDOW 32
+ 
+@@ -473,8 +504,11 @@ bool pco_group_instrs(pco_shader *shader)
+                pair = tmp;
+             }
+ 
++            pco_igrp *prev_igrp = igrp;
+             igrp = pco_igrp_create(func);
+             pco_instr_to_igrp(&b, instr, pair, igrp, &offset_bytes);
++            if (!getenv("PCO_NOFETCH"))
++               align_igrp_fetch(prev_igrp, igrp, &offset_bytes);
+          }
+       }
+ 
+@@ -482,6 +516,13 @@ bool pco_group_instrs(pco_shader *shader)
+        * that are a multiple of the icache alignment.
+        */
+       calc_align_padding(igrp, &offset_bytes);
++
++      if (getenv("PCO_FETCHSTAT")) {
++         pco_foreach_igrp_in_func (g, func) {
++            if (igrp_exceeds_fetch(g))
++               fprintf(stderr, "FETCH stage %d off %u len %u alu %d\n", shader->stage, g->enc.offset % 8, g->enc.len.total, g->hdr.alutype);
++         }
++      }
+    }
+ 
+    shader->is_grouped = true;
 diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
 index f858a066..e5681972 100644
 --- a/src/imagination/pco/pco_internal.h
@@ -50,7 +125,7 @@ index 883e31c1..fd6898aa 100644
     ],
     op_ref_maps=[('0', ['w0', ['w1', '_']], [['s0', '_'], ['s1', '_'], ['s2', '_'], ['s3', '_'], ['s4', '_'], ['s5', '_']])]
 diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
-index 473918a3..3b3e6218 100644
+index 473918a3..e603c978 100644
 --- a/src/imagination/pco/pco_nir.c
 +++ b/src/imagination/pco/pco_nir.c
 @@ -10,6 +10,8 @@
@@ -72,7 +147,15 @@ index 473918a3..3b3e6218 100644
     .has_f2i32_rtne = true,
     .has_fused_comp_and_csel = true,
  
-@@ -547,7 +552,6 @@ static void pco_nir_opt(pco_ctx *ctx, nir_shader *nir, pco_data *data, bool alge
+@@ -55,6 +60,7 @@ static const nir_shader_compiler_options nir_options = {
+    .lower_ffract = true,
+    .lower_find_lsb = true,
+    .lower_fquantize2f16 = true,
++   .lower_flrp16 = true,
+    .lower_flrp32 = true,
+    .lower_fminmax_signed_zero = true,
+    .lower_fmod = true,
+@@ -547,7 +553,6 @@ static void pco_nir_opt(pco_ctx *ctx, nir_shader *nir, pco_data *data, bool alge
  
        NIR_PASS(progress, nir, nir_lower_int64);
  
@@ -80,7 +163,7 @@ index 473918a3..3b3e6218 100644
        NIR_PASS(progress, nir, nir_lower_alu);
        NIR_PASS(progress, nir, pco_nir_lower_alu);
        NIR_PASS(progress, nir, nir_lower_pack);
-@@ -588,6 +592,210 @@ static bool check_mem_writes(nir_builder *b,
+@@ -588,6 +593,210 @@ static bool check_mem_writes(nir_builder *b,
     return false;
  }
  
@@ -261,7 +344,7 @@ index 473918a3..3b3e6218 100644
 +
 +   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
 +   if (keep) {
-+      NIR_PASS(_, nir, nir_lower_flrp, 16, false);
++      NIR_PASS(_, nir, nir_lower_flrp, 16 | 32, true);
 +      NIR_PASS(_, nir, nir_lower_alu_to_scalar, NULL, NULL);
 +
 +      bool progress;
@@ -291,7 +374,7 @@ index 473918a3..3b3e6218 100644
  /**
   * \brief Runs pre-processing passes on a NIR shader.
   *
-@@ -599,6 +807,8 @@ void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+@@ -599,6 +808,8 @@ void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
  {
     bool internal = nir->info.internal;
  
@@ -300,7 +383,7 @@ index 473918a3..3b3e6218 100644
     if (nir->info.stage == MESA_SHADER_FRAGMENT)
        nir_shader_intrinsics_pass(nir, check_mem_writes, nir_metadata_all, NULL);
  
-@@ -1417,6 +1627,8 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+@@ -1417,6 +1628,8 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
        NIR_PASS(_, nir, nir_opt_constant_folding);
        NIR_PASS(_, nir, nir_opt_copy_prop);
        NIR_PASS(_, nir, hoist_ubo_ranges, &data->common);
@@ -309,7 +392,7 @@ index 473918a3..3b3e6218 100644
        opt_preamble(nir, data);
     }
  
-@@ -1602,6 +1814,17 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+@@ -1602,6 +1815,17 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
  
     pco_nir_opt(ctx, nir, data, true);
  
@@ -343,10 +426,10 @@ index 26435243..c124162b 100644
  lower_ftrunc = [
 diff --git a/src/imagination/pco/pco_nir_f16.c b/src/imagination/pco/pco_nir_f16.c
 new file mode 100644
-index 00000000..128e84c7
+index 00000000..f488167b
 --- /dev/null
 +++ b/src/imagination/pco/pco_nir_f16.c
-@@ -0,0 +1,1086 @@
+@@ -0,0 +1,1096 @@
 +/*
 + * Copyright © 2026 Leonard Widler
 + *
@@ -1240,21 +1323,29 @@ index 00000000..128e84c7
 +
 +static void choose_sizes(struct f16_state *state)
 +{
-+   hash_table_foreach (state->nodes, entry) {
-+      struct node *n = entry->data;
-+      n->f32_use = has_f32_use(state, &n->root->def);
-+      for (unsigned s = 0; s < 3; ++s) {
-+         if (!src_used(n, s))
-+            continue;
-+         struct val v = get_val(state, n->src[s]);
-+         if (v.kind == VAL_NODE)
-+            util_dynarray_append(&v.node->users, n);
++   util_dynarray_foreach (&state->groups, struct group *, g) {
++      for (unsigned m = 0; m < (*g)->count; ++m) {
++         struct node *n = (*g)->nodes[m];
++         n->f32_use = has_f32_use(state, &n->root->def);
++         for (unsigned s = 0; s < 3; ++s) {
++            if (!src_used(n, s))
++               continue;
++            struct val v = get_val(state, n->src[s]);
++            if (v.kind == VAL_NODE)
++               util_dynarray_append(&v.node->users, n);
++         }
 +      }
 +   }
 +
-+   if (!strcmp(getenv("PCO_F16"), "none")) {
++   if (!strcmp(getenv("PCO_F16"), "none") ||
++       (state->b->impl->function->is_preamble && !getenv("PCO_F16PRE"))) {
 +      util_dynarray_foreach (&state->groups, struct group *, g)
 +         (*g)->f32 = true;
++   }
++
++   if (state->b->impl->function->is_preamble && getenv("PCO_F16PRE")) {
++      util_dynarray_foreach (&state->groups, struct group *, g)
++         (*g)->f32 |= (*g)->index >= (unsigned)atoi(getenv("PCO_F16PRE"));
 +   }
 +
 +   bool progress;
@@ -1272,26 +1363,28 @@ index 00000000..128e84c7
 +static void replace_uses(struct f16_state *state)
 +{
 +   nir_builder *b = state->b;
-+   hash_table_foreach (state->nodes, entry) {
-+      struct node *n = entry->data;
-+      nir_foreach_use_including_if_safe (use, &n->root->def) {
-+         assert(!nir_src_is_if(use));
-+         nir_instr *instr = nir_src_use_instr(use);
++   util_dynarray_foreach (&state->groups, struct group *, g) {
++      for (unsigned m = 0; m < (*g)->count; ++m) {
++         struct node *n = (*g)->nodes[m];
++         nir_foreach_use_including_if_safe (use, &n->root->def) {
++            assert(!nir_src_is_if(use));
++            nir_instr *instr = nir_src_use_instr(use);
 +
-+         if (instr->type == nir_instr_type_alu) {
-+            nir_alu_instr *alu = nir_instr_as_alu(instr);
-+            if (is_f16_node(alu))
-+               continue;
++            if (instr->type == nir_instr_type_alu) {
++               nir_alu_instr *alu = nir_instr_as_alu(instr);
++               if (is_f16_node(alu))
++                  continue;
 +
-+            if (alu->op == nir_op_f2f32 && alu->def.num_components == 1) {
-+               b->cursor = nir_before_instr(instr);
-+               nir_def_rewrite_uses(&alu->def, val_to_f32(b, &n->val));
-+               continue;
++               if (alu->op == nir_op_f2f32 && alu->def.num_components == 1) {
++                  b->cursor = nir_before_instr(instr);
++                  nir_def_rewrite_uses(&alu->def, val_to_f32(b, &n->val));
++                  continue;
++               }
 +            }
-+         }
 +
-+         b->cursor = nir_before_src(use);
-+         nir_src_rewrite(use, nir_f2f16(b, val_to_f32(b, &n->val)));
++            b->cursor = nir_before_src(use);
++            nir_src_rewrite(use, nir_f2f16(b, val_to_f32(b, &n->val)));
++         }
 +      }
 +   }
 +}
@@ -1446,6 +1539,33 @@ index f68ef64e..18190f51 100644
     }
  
     return nir_f16sop_pco(b,
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index 9baef195..1d7fe818 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -324,6 +324,9 @@ static inline bool try_back_prop_instr(struct pco_use *uses, pco_instr *instr)
+    if (pco_ref_is_idx_reg(*pdest_from))
+       return false;
+ 
++   if (instr->op == PCO_OP_COMP && !pco_ref_is_ssa(*pdest_from))
++      return false;
++
+    if (is_pixout(*pdest_from) &&
+        ((instr->op != PCO_OP_PCK && instr->op != PCO_OP_F16SOP) ||
+         !can_move_pixout(instr, use->instr)))
+diff --git a/src/imagination/pco/pco_ra.c b/src/imagination/pco/pco_ra.c
+index c112a8b4..79008a36 100644
+--- a/src/imagination/pco/pco_ra.c
++++ b/src/imagination/pco/pco_ra.c
+@@ -833,7 +833,7 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
+     */
+    for (unsigned var = 0; var < num_vars; ++var)
+       if (live_ranges[var].start != ~0U && live_ranges[var].end == 0)
+-         live_ranges[var].end = live_ranges[var].start;
++         live_ranges[var].end = live_ranges[var].start + 1;
+ 
+    /* Build interference graph from overlapping live ranges. */
+    for (unsigned var0 = 0; var0 < num_vars; ++var0) {
 diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
 index cf6a7500..7347c3a2 100644
 --- a/src/imagination/vulkan/pvr_physical_device.c

@@ -26,7 +26,29 @@ With `shaderFloat16` Zink passes mediump/lowp on: 40-45 % of the scalar operatio
 - `PCO_F16=1`: groups up to four 16-bit operations in one F16SOP where a simple cost estimate says so. 8 % MORE groups than the new rounding alone, but faster.
   So the number of groups is not a measure of time here. Why isn't examined yet.
 
-Rogue Squadron, perfkit, 60 s, governor performance, shader cache off, two runs each (`game.sh`, `game3.sh`):
+### Pictures (F16SOP was wrong at first; speeds measured before this are not valid)
+
+Errors found and fixed:
+
+1. **Instruction fetch.** A group that starts at byte 6 of an 8-byte word and is 28 bytes long is executed wrongly. The same shader is right or wrong
+   depending on its position in memory only (`PCO_PADTEST`, steps of 2 bytes: period 8 bytes). Assumed rule: offset % 8 + length <= 32, i.e. a group
+   may touch four 8-byte words. Only 28 bytes at offset 6 is proven. The previous group is padded, which always fits. Ordinary groups of Rogue Squadron's shaders never break the rule.
+2. A second F16SOP result that nobody reads got the register of the first (`pco_ra.c`).
+3. **Lost assignment, not caused by 16 bit** (`pco_opt.c`, back propagation): `comp %x, %vec, 1` + `mov sh45, %x` became `comp sh45, %vec, 1`. `comp` generates no
+   instruction, so the shared register was never written and the main part read leftovers: 12 of 100 pictures of `mp-gluni` differed from run to run.
+   The code is in the installed driver, too. Five simple shaders with unpackHalf2x16 of a uniform (`half/`) didn't trigger it there.
+4. `nir_lower_flrp` runs only once per shader; the early call must lower 32 bit, too, else the compiler repeats an error forever.
+5. The order of instructions depended on memory addresses (hash table), so the generated code could differ between runs.
+
+The preamble (once per draw) stays F32: nothing to gain there. A rule that keeps the result away from the register of source s5 was tried and removed: pictures are
+bit-identical without it.
+
+Checked: new rounding, 716 pictures of the usual tests, bit-identical to the installed driver. `rnd/` (120 random mediump shaders, values within +-8): no
+picture wrong; at most 1.3 % of the pixels off, at thresholds (roundEven, comparisons). `mp-*` (usual tests turned into mediump): large differences,
+because those shaders repeat fract(x*3). `soft.py` calculates 150 of them on the computer: in F32 equal to the chip in all, in true F16 as far
+from F32 as the chip is; the chip is clearly worse in none.
+
+OLD numbers, F16SOP still wrong. Rogue Squadron, perfkit, 60 s, governor performance, shader cache off, two runs each (`game.sh`, `game3.sh`):
 
 | | fps |
 |---|---|
@@ -35,4 +57,3 @@ Rogue Squadron, perfkit, 60 s, governor performance, shader cache off, two runs 
 | + rearranged | 42.8 42.8 |
 | + F16SOP | 43.9 44.1 |
 
-No GPU resets. NOT checked yet: pictures with PCO_F16 (values outside 0..1, negative values), other games.

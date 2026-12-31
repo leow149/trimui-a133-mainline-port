@@ -1,0 +1,5 @@
+03:34:03 rogue old 1: rogue        46.9 fps ( 93.8 %)  1% low  9.1  stutters  23.9/min  over 50 ms 23.9/min  longest  236 ms | sound: 1 dropouts, server 0 | CPU 2
+03:36:25 rogue rne 1: rogue        41.4 fps ( 82.8 %)  1% low 16.9  stutters  11.9/min  over 50 ms 11.9/min  longest  118 ms | sound: 36 dropouts, server 0 | CPU 
+03:38:48 rogue none 1: rogue        43.0 fps ( 86.0 %)  1% low 18.2  stutters  11.9/min  over 50 ms 11.9/min  longest  101 ms | sound: 29 dropouts, server 0 | CPU 
+03:41:10 rogue f16 1: rogue        43.7 fps ( 87.4 %)  1% low 18.2  stutters  12.0/min  over 50 ms 12.0/min  longest  101 ms | sound: 28 dropouts, server 0 | CPU 
+resets 0
