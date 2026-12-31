@@ -1,0 +1,13 @@
+23:52:07 mem 792 gpu 696 rogue        40.4 fps ( 80.8 %)  1% low 23.7  stutters   3.0/min  over 50 ms  3.0/min  longe | hot 85 C hangs 0
+23:55:30 mem 792 gpu 696 pdark        44.6 fps ( 89.2 %)  1% low 17.9  stutters  65.7/min  over 50 ms 65.7/min  longe | hot 84 C hangs 0
+23:58:53 mem 792 gpu 696 conker       45.9 fps ( 91.8 %)  1% low 16.8  stutters  17.9/min  over 50 ms 17.9/min  longe | hot 89 C hangs 0
+00:02:12 mem 792 gpu 792 rogue        44.1 fps ( 88.1 %)  1% low 23.3  stutters   6.0/min  over 50 ms  6.0/min  longe | hot 91 C hangs 0
+00:05:35 mem 792 gpu 792 pdark        46.8 fps ( 93.6 %)  1% low 18.4  stutters  23.9/min  over 50 ms 23.9/min  longe | hot 90 C hangs 0
+00:08:58 mem 792 gpu 792 conker       46.5 fps ( 93.1 %)  1% low 19.1  stutters  13.9/min  over 50 ms 13.9/min  longe | hot 92 C hangs 0
+00:12:17 mem 792 gpu 792 rogue        44.1 fps ( 88.2 %)  1% low 24.4  stutters   2.0/min  over 50 ms  2.0/min  longe | hot 89 C hangs 0
+00:15:40 mem 792 gpu 792 pdark        46.4 fps ( 92.7 %)  1% low 16.8  stutters  28.9/min  over 50 ms 28.9/min  longe | hot 90 C hangs 0
+00:18:57 mem 792 gpu 792 conker       45.5 fps ( 91.1 %)  1% low 19.5  stutters  16.9/min  over 50 ms 16.9/min  longe | hot 92 C hangs 0
+00:22:22 mem 792 gpu 696 rogue        40.2 fps ( 80.3 %)  1% low 22.9  stutters   4.0/min  over 50 ms  4.0/min  longe | hot 85 C hangs 0
+00:25:39 mem 792 gpu 696 pdark        44.6 fps ( 89.1 %)  1% low 17.7  stutters  59.8/min  over 50 ms 59.8/min  longe | hot 84 C hangs 0
+00:29:02 mem 792 gpu 696 conker       47.1 fps ( 94.2 %)  1% low 21.8  stutters  12.9/min  over 50 ms 12.9/min  longe | hot 87 C hangs 0
+all done for 792 MHz

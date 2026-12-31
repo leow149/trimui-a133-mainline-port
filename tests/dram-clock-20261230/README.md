@@ -98,3 +98,20 @@ at 792 MHz clean, `dpkg --verify` shows no changed program files.
 So 936 MHz is the highest clock without an error, 948 MHz the lowest with one (972 MHz not started). One handheld, room temperature, stock voltages. Data lines
 9, 10 and 13 are all in byte lane 1: its delays limit the clock first. A 70 s test isn't enough, 960 MHz passed it.
 The original bootloader is back on the Debian card, forced file system check clean.
+
+## Games: DRAM 792 / 864 MHz x GPU 696 / 792 MHz (31 December 2026)
+
+ROCKNIX image 20261230 with the gvtest kernel, schedutil, CPU up to 1.8 GHz, `games.sh`, two runs per cell (fps). All 792 MHz DRAM runs came
+first, then all 864 MHz runs. GPU 696 MHz at 0.90 V, 792 MHz at 1.00 V. No GPU hangs, no kernel errors in any of the 24 runs.
+
+| Game | today (792/696) | DRAM 864 only | GPU 792 only | both |
+|---|---|---|---|---|
+| Rogue Squadron | 40.4 40.2 | 40.5 40.6 (+0.6 %) | 44.1 44.1 (+9.4 %) | 44.0 44.4 (+9.7 %) |
+| Perfect Dark | 44.6 44.6 | 46.4 46.5 (+4.1 %) | 46.8 46.4 (+4.5 %) | 47.0 47.3 (+5.7 %) |
+| Conker | 45.9 47.1 | 47.6 47.5 (+2.3 %) | 46.5 45.5 (-1.1 %) | 47.3 46.1 (+0.4 %) |
+
+On top of the faster GPU, the DRAM clock adds 0.3 to 1.5 %, which is about the spread between runs. Perfect Dark stutters per minute: 66/60 today, 37/32 DRAM,
+24/29 GPU, 23/20 both. Hottest CPU: 84-89 C today, 89-92 C with GPU 792.
+
+Afterwards the original bootloader went back on the ROCKNIX card (read back, 792 MHz confirmed), test kernel removed. KERNEL and SYSTEM equal
+the image; KERNEL.md5 and SYSTEM.md5 on /flash are older files the update doesn't replace, so `md5sum -c` there always fails.

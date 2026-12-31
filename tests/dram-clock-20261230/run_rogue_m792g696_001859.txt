@@ -1,0 +1,1 @@
+rogue        40.2 fps ( 80.3 %)  1% low 22.9  stutters   4.0/min  over 50 ms  4.0/min  longest  135 ms | sound: 335 dropouts, server 0 | CPU 37/32/34/37 %, 1517 MHz, 127 changes/s, max 88 C
