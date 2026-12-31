@@ -7,7 +7,7 @@ The firmware handles ADDBA/DELBA itself but only knows them unprotected, so ther
 management frame protection. This adds a little code (source: patch-xr829-mfp-ba.S) behind the main code
 segment and redirects a few calls to it. The xradio driver detects the patch by the marker at its end.
 A file that is already patched is left alone, any other version is refused."""
-import hashlib, struct, sys
+import hashlib, os, struct, sys
 
 ORIG = "e3962a22ccd586cc4d1d7d2d6839e37b"
 DONE = "b49790c4bb1cda133d512177efeeb7d8"
@@ -48,5 +48,8 @@ d[seg + BASE:seg + BASE] = CODE
 struct.pack_into("<I", d, len(d) - 4, -sum(struct.unpack("<%dI" % (len(d) // 4 - 1), d[:-4])) & 0xFFFFFFFF)
 if hashlib.md5(d).hexdigest() != DONE:
     sys.exit(f + ": unexpected result, not written")
-open(f, "wb").write(d)
+with open(f + ".tmp", "wb") as out:
+    out.write(d)
+    os.fsync(out.fileno())
+os.replace(f + ".tmp", f)
 print(f + ": patched for block ack with MFP")

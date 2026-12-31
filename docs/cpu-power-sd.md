@@ -6,8 +6,8 @@
   logs "using table: c0". The A133 stops at 1464 MHz, the A133P goes to 2 GHz in the vendor table.
 - The CPU supply is a **TCS4838** at address 0x41 of the PMIC bus (register compatible with the SYR828,
   `fan53555` driver), not DCDC1 of the AXP717. Before patch `0103` it stayed at its default of 1 V.
-- `0102` adds the A133P operating points up to **1.8 GHz**. 2 GHz is left out: it needs 1.25 V, above the
-  1.2 V that the A133 datasheet recommends, and wasn't tested for long.
+- `0102` adds the A133P operating points up to **1.8 GHz**, `0156` adds a boost clock of **1992 MHz** at 1.25 V, the voltage
+  the stock system uses for 2 GHz. It is only allowed below 80 °C, ROCKNIX switches it with the slider.
 - Gain over 1464 MHz: about 21 % in short runs, 8-11 % under long CPU + GPU load, where heat is the limit.
 
 ## Supplies

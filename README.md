@@ -4,7 +4,7 @@ Mainline Linux, U-Boot and Trusted Firmware for the **TrimUI Smart Pro** handhel
 Allwinner **A133 Plus**). No vendor kernel or vendor boot loader: upstream code plus a series of
 board and SoC patches, kept small and in upstream style so it can be submitted.
 
-The device: 4x Cortex-A53 at up to 1.8 GHz, 1 GB RAM, a 720x1280 MIPI DSI panel mounted in
+The device: 4x Cortex-A53 at up to 1.8 GHz (2 GHz boost), 1 GB RAM, a 720x1280 MIPI DSI panel mounted in
 landscape, PowerVR GE8300 GPU, Allwinner Cedar video engine, AXP717 PMIC, XR829 Wi-Fi/Bluetooth,
 two analog sticks, RGB LEDs, two USB-C ports.
 

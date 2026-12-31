@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Wed, 30 Dec 2026 20:13:42 +0100
+Subject: [PATCH] arm64: dts: allwinner: a133: trimui-smartpro: Add the CPU
+ boost clock
+
+The stock system runs the CPU at up to 2 GHz at 1.25 V, above the 1.8 GHz
+in the OPP table of the A133P. Add 1992 MHz at the same voltage and let
+the CPU supply go that high.
+
+Only allow this clock below 80 degrees, and move the states of the other
+cooling maps by the new step.
+---
+ .../allwinner/sun50i-a133-trimui-smartpro.dts | 45 ++++++++++++++-----
+ 1 file changed, 34 insertions(+), 11 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+index 497a26ef132f..7f5144571546 100644
+--- a/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
++++ b/arch/arm64/boot/dts/allwinner/sun50i-a133-trimui-smartpro.dts
+@@ -137,6 +137,12 @@ reg_vcc5v: regulator-vcc5v {
+ 	thermal-zones {
+ 		cpu-thermal {
+ 			trips {
++				cpu_boost: cpu-boost {
++					temperature = <80000>;
++					hysteresis = <4000>;
++					type = "passive";
++				};
++
+ 				cpu_hot: cpu-hot {
+ 					temperature = <97000>;
+ 					hysteresis = <2000>;
+@@ -151,25 +157,34 @@ cpu_very_hot: cpu-very-hot {
+ 			};
+ 
+ 			cooling-maps {
++				/* Back to 1.8 GHz */
++				map-boost {
++					trip = <&cpu_boost>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT 1>,
++							 <&cpu1 THERMAL_NO_LIMIT 1>,
++							 <&cpu2 THERMAL_NO_LIMIT 1>,
++							 <&cpu3 THERMAL_NO_LIMIT 1>;
++				};
++
+ 				map0 {
+-					cooling-device = <&cpu0 THERMAL_NO_LIMIT 3>,
+-							 <&cpu1 THERMAL_NO_LIMIT 3>,
+-							 <&cpu2 THERMAL_NO_LIMIT 3>,
+-							 <&cpu3 THERMAL_NO_LIMIT 3>;
++					cooling-device = <&cpu0 THERMAL_NO_LIMIT 4>,
++							 <&cpu1 THERMAL_NO_LIMIT 4>,
++							 <&cpu2 THERMAL_NO_LIMIT 4>,
++							 <&cpu3 THERMAL_NO_LIMIT 4>;
+ 				};
+ 
+ 				map1 {
+ 					trip = <&cpu_hot>;
+-					cooling-device = <&cpu0 4 5>, <&cpu1 4 5>,
+-							 <&cpu2 4 5>, <&cpu3 4 5>;
++					cooling-device = <&cpu0 5 6>, <&cpu1 5 6>,
++							 <&cpu2 5 6>, <&cpu3 5 6>;
+ 				};
+ 
+ 				map2 {
+ 					trip = <&cpu_very_hot>;
+-					cooling-device = <&cpu0 6 THERMAL_NO_LIMIT>,
+-							 <&cpu1 6 THERMAL_NO_LIMIT>,
+-							 <&cpu2 6 THERMAL_NO_LIMIT>,
+-							 <&cpu3 6 THERMAL_NO_LIMIT>;
++					cooling-device = <&cpu0 7 THERMAL_NO_LIMIT>,
++							 <&cpu1 7 THERMAL_NO_LIMIT>,
++							 <&cpu2 7 THERMAL_NO_LIMIT>,
++							 <&cpu3 7 THERMAL_NO_LIMIT>;
+ 				};
+ 			};
+ 		};
+@@ -261,6 +276,14 @@ opp-1608000000 {
+ 	opp-1800000000 {
+ 		clock-latency-ns = <650000>;
+ 	};
++
++	/* Above the 1.8 GHz of the A133P, the stock system goes to 2 GHz at 1.25 V. */
++	opp-1992000000 {
++		clock-latency-ns = <650000>;
++		opp-hz = /bits/ 64 <1992000000>;
++		opp-supported-hw = <0x8>;
++		opp-microvolt-speed3 = <1250000>;
++	};
+ };
+ 
+ &de {
+@@ -740,7 +763,7 @@ reg_vdd_cpu: regulator@41 {
+ 		regulator-always-on;
+ 		regulator-boot-on;
+ 		regulator-min-microvolt = <900000>;
+-		regulator-max-microvolt = <1187500>;
++		regulator-max-microvolt = <1250000>;
+ 		regulator-name = "vdd-cpu";
+ 		regulator-settling-time-up-us = <20>;
+ 	};
