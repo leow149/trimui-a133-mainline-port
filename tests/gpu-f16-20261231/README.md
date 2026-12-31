@@ -13,3 +13,7 @@
 F16SOP: a, b and c can each be read from F16 pairs in s1-s4 (s3/s4 work for b, too; c needs PCO_SOP_X).
 Open: the driver always sets the four saturate bits (`sat0`-`sat3` in pco_map.py), so results are limited to 0..1. General maths needs them off,
 which isn't tested. Conversions F32 -> F16 (one group for four values) and back cost extra. How much of a real shader can use it: not known.
+
+`probe.sh`, `probe.txt`: which source each F16SOP selector reads. Result: a, b and c are alike and reach everything. F16 half: 0/1 = s0, 10/11 = s1,
+3/4 = s2, 5/6 = s3, 12/13 = s4, 0Y/1Y = s5 (plus 1 = second half). F32: 2Y = s0, 2 = s1, 3Y = s2, 4Y = s3, 7 = s4, 8 = s5. X changes nothing here.
+With `shaderFloat16` Zink passes mediump/lowp on: 40-45 % of the scalar operations in Rogue Squadron's big shaders are 16-bit (`rogue/`, not committed).
