@@ -1,0 +1,47 @@
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index f68ef64e..6b167720 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -580,6 +580,42 @@ static nir_def *blend_with_sop(nir_builder *b,
+                    chans[u]->src_factor != PIPE_BLENDFACTOR_ZERO;
+    }
+ 
++   /* PROOF ONLY: PCO_SOP_TEST=f<n>|s<n>: n times c = c * x + x, in F32 or F16. */
++   const char *test = getenv("PCO_SOP_TEST");
++   if (replace && test && atoi(test + 1)) {
++      unsigned n = atoi(test + 1);
++      if (test[0] == 'f') {
++         nir_def *c[4] = { in[0], in[1], in[2], in[3] };
++         for (unsigned i = 0; i < n; ++i)
++            for (unsigned u = 0; u < 4; ++u)
++               c[u] = nir_ffma(b, c[u], in[u], in[u]);
++         nir_def *out[6] = { NULL, c[0], c[1], c[2], c[3], NULL };
++         return build_sop(b, 1, out, &copy);
++      }
++
++      nir_def *x = build_sop(b, 2, in_srcs, &copy);
++      nir_def *c = x;
++      struct sop_ops mad = {
++         .a = { PCO_SOP_S1_F16, PCO_SOP_S1_F16 + 1, PCO_SOP_S2_F16, PCO_SOP_S2_F16 + 1 },
++         .b = { PCO_SOP_S3_F16, PCO_SOP_S3_F16 + 1, PCO_SOP_S4_F16, PCO_SOP_S4_F16 + 1 },
++         .c = { PCO_SOP_S3_F16 | PCO_SOP_X, (PCO_SOP_S3_F16 + 1) | PCO_SOP_X,
++                PCO_SOP_S4_F16 | PCO_SOP_X, (PCO_SOP_S4_F16 + 1) | PCO_SOP_X },
++      };
++      if (test[0] == 'q') /* x in s1 and s2 only: c = c + x * x */
++         mad = (struct sop_ops) {
++            .a = { PCO_SOP_S1_F16, PCO_SOP_S1_F16 + 1, PCO_SOP_S2_F16, PCO_SOP_S2_F16 + 1 },
++            .b = { PCO_SOP_S1_F16, PCO_SOP_S1_F16 + 1, PCO_SOP_S2_F16, PCO_SOP_S2_F16 + 1 },
++            .c = { PCO_SOP_S3_F16 | PCO_SOP_X, (PCO_SOP_S3_F16 + 1) | PCO_SOP_X,
++                   PCO_SOP_S4_F16 | PCO_SOP_X, (PCO_SOP_S4_F16 + 1) | PCO_SOP_X },
++         };
++      for (unsigned i = 0; i < n; ++i) {
++         nir_def *ms[6] = { NULL, nir_channel(b, c, 0), nir_channel(b, c, 1),
++                            nir_channel(b, x, 0), nir_channel(b, x, 1), NULL };
++         c = build_sop(b, i + 1 == n ? 1 : 2, ms, &mad);
++      }
++      return c;
++   }
++
+    if (replace)
+       return build_sop(b, 1, in_srcs, &copy);
+ 
