@@ -96,3 +96,11 @@ Test: raw HCI LE scan (`tests/bt_coex_scan.sh`, passive) while pinging the gatew
 - In practice, use normal BlueZ discovery (bluetoothd, 50% duty) and never leave a 100% scan running.
 - Porting the vendor BT_ACTIVE / BT_INACTIVE handling (fix 2 above) is optional polish for heavy classic-BT use (inquiry), not needed for basic coexistence.
 - Still open: the one xradio hang after a BT rfkill block, which happened while that runaway scan was active.
+
+## Known issue: paired LE controller switched off (2026-12-31)
+
+BlueZ scans passively for a paired, trusted LE device that isn't connected, with the kernel default of 30 ms every
+60 ms. TCP over WPA3, Mbit/s receive / send: 21-24 / 15-20 with the scan, 41 / 44 with the scan paused, 50 / 53 with
+Bluetooth off. Not investigated: why that is below the 79-85 / 64-70 of 2026-12-25.
+Possible fix: a smaller `ScanWindowAutoConnect` / larger `ScanIntervalAutoConnect` in the `[LE]` section of BlueZ's
+`main.conf`; reconnecting could take longer. Not tested.
