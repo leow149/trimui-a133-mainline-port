@@ -48,12 +48,13 @@ picture wrong; at most 1.3 % of the pixels off, at thresholds (roundEven, compar
 because those shaders repeat fract(x*3). `soft.py` calculates 150 of them on the computer: in F32 equal to the chip in all, in true F16 as far
 from F32 as the chip is; the chip is clearly worse in none.
 
-OLD numbers, F16SOP still wrong. Rogue Squadron, perfkit, 60 s, governor performance, shader cache off, two runs each (`game.sh`, `game3.sh`):
+### Speed with right pictures (`games.txt`, `game4.sh`; 60 s, governor performance, shader cache off, two runs each)
 
-| | fps |
-|---|---|
-| old rounding | 39.9 39.9 |
-| new rounding | 42.0 42.0, second series 41.9 41.9 |
-| + rearranged | 42.8 42.8 |
-| + F16SOP | 43.9 44.1 |
+| fps | old rounding | new rounding | + rearranged | + F16SOP |
+|---|---|---|---|---|
+| Rogue Squadron | 39.8 39.9 | 41.9 42.0 | 42.6 42.9 | 43.9 44.0 |
+| Perfect Dark | 43.3 42.1 | 43.5 44.1 | 42.9 43.1 | 44.0 44.0 |
+| Conker | 45.2 43.8 | 45.3 43.9 | 45.0 44.9 | 44.9 44.9 |
 
+Rogue Squadron: clear, +10 % in total, half of it from the rounding. Perfect Dark: at most +2-4 %, about the size of the spread. Conker: no difference.
+No GPU resets. With the cache off, the longest pause in Conker grows from about 1.25 to 1.4 s with the 16-bit passes (compile time is a likely reason, not examined).

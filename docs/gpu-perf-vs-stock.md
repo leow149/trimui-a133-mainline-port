@@ -277,6 +277,7 @@ Shared registers above 255 need an extra group per access. The preamble is there
 
 This GPU's adder truncates, it doesn't round. `a + 2^23 - 2^23` gives floor, not round. roundEven uses `e = 2 floor(a/2 + 1/4)`,
 `e + (a - e > 1/2)`, which is exact because of the truncation (checked with 10 million values).
+Not installed yet, faster: conversion to S32 with rounding to nearest and back (one test shader 149 -> 57 ms, Rogue Squadron +5 %), see `tests/gpu-f16-20261231/`.
 
 A pass must treat the condition of an `if` as a use (back-propagation didn't; it only shows once yes/no values are stored).
 

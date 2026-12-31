@@ -1,0 +1,35 @@
+== old neu
+glcrc      160 pictures, identical 160, max diff <=2: 160, with pixels off by more than 8:
+gldisc      60 pictures, identical  60, max diff <=2:  60, with pixels off by more than 8:
+gldpre     100 pictures, identical 100, max diff <=2: 100, with pixels off by more than 8:
+glmerge    264 pictures, identical 264, max diff <=2: 264, with pixels off by more than 8:
+glops       32 pictures, identical  32, max diff <=2:  32, with pixels off by more than 8:
+gluni      100 pictures, identical 100, max diff <=2: 100, with pixels off by more than 8:
+== old mp0
+04:06:40 rogue old 1: rogue        39.8 fps ( 79.6 %)  1% low 16.8  stutters   5.0/min  over 50 ms  5.0/min  longest  321 ms | sound: 329 dropouts, server 0 | CPU
+04:09:54 rogue rne 1: rogue        41.9 fps ( 83.9 %)  1% low 19.2  stutters   7.0/min  over 50 ms  7.0/min  longest  304 ms | sound: 295 dropouts, server 0 | CPU
+04:13:09 rogue none 1: rogue        42.6 fps ( 85.3 %)  1% low 15.6  stutters   6.0/min  over 50 ms  6.0/min  longest  355 ms | sound: 284 dropouts, server 0 | CPU
+04:16:24 rogue f16 1: rogue        43.9 fps ( 87.8 %)  1% low 17.1  stutters   5.0/min  over 50 ms  5.0/min  longest  355 ms | sound: 259 dropouts, server 0 | CPU
+04:19:39 rogue old 2: rogue        39.9 fps ( 79.8 %)  1% low 18.5  stutters   8.0/min  over 50 ms  8.0/min  longest  321 ms | sound: 325 dropouts, server 0 | CPU
+04:22:55 rogue rne 2: rogue        42.0 fps ( 83.9 %)  1% low 20.3  stutters   3.0/min  over 50 ms  3.0/min  longest  338 ms | sound: 297 dropouts, server 0 | CPU
+04:26:09 rogue none 2: rogue        42.9 fps ( 85.8 %)  1% low 19.7  stutters   4.0/min  over 50 ms  4.0/min  longest  355 ms | sound: 280 dropouts, server 0 | CPU
+04:29:24 rogue f16 2: rogue        44.0 fps ( 88.1 %)  1% low 19.7  stutters   4.0/min  over 50 ms  4.0/min  longest  355 ms | sound: 257 dropouts, server 0 | CPU
+resets 0
+04:32:43 pdark old 1: pdark        43.3 fps ( 86.7 %)  1% low  6.8  stutters  51.8/min  over 50 ms 51.8/min  longest  726 ms | sound: 307 dropouts, server 1 | CPU
+04:35:58 pdark rne 1: pdark        43.5 fps ( 87.1 %)  1% low  7.2  stutters  46.8/min  over 50 ms 46.8/min  longest  675 ms | sound: 295 dropouts, server 0 | CPU
+04:39:13 pdark none 1: pdark        42.9 fps ( 85.8 %)  1% low  6.3  stutters  40.9/min  over 50 ms 40.9/min  longest  760 ms | sound: 311 dropouts, server 0 | CPU
+04:42:32 pdark f16 1: pdark        44.0 fps ( 88.1 %)  1% low  6.3  stutters  26.9/min  over 50 ms 26.9/min  longest  794 ms | sound: 264 dropouts, server 0 | CPU
+04:45:46 pdark old 2: pdark        42.1 fps ( 84.2 %)  1% low  6.8  stutters  91.7/min  over 50 ms 91.7/min  longest  692 ms | sound: 346 dropouts, server 0 | CPU
+04:49:01 pdark rne 2: pdark        44.1 fps ( 88.3 %)  1% low  7.2  stutters  38.9/min  over 50 ms 38.9/min  longest  659 ms | sound: 270 dropouts, server 0 | CPU
+04:52:21 pdark none 2: pdark        43.1 fps ( 86.1 %)  1% low  6.0  stutters  47.8/min  over 50 ms 47.8/min  longest  844 ms | sound: 296 dropouts, server 0 | CPU
+04:55:35 pdark f16 2: pdark        44.0 fps ( 88.1 %)  1% low  6.3  stutters  32.9/min  over 50 ms 32.9/min  longest  777 ms | sound: 258 dropouts, server 0 | CPU
+resets 0
+04:58:56 conker old 1: conker       45.2 fps ( 90.3 %)  1% low  7.0  stutters  12.9/min  over 50 ms 12.9/min  longest 1266 ms | sound: 206 dropouts, server 0 | CPU
+05:02:15 conker rne 1: conker       45.3 fps ( 90.7 %)  1% low  7.3  stutters  12.9/min  over 50 ms 12.9/min  longest 1182 ms | sound: 197 dropouts, server 0 | CPU
+05:05:34 conker none 1: conker       45.0 fps ( 90.0 %)  1% low  6.5  stutters  13.9/min  over 50 ms 13.9/min  longest 1385 ms | sound: 205 dropouts, server 0 | CPU
+05:08:54 conker f16 1: conker       44.9 fps ( 89.9 %)  1% low  6.4  stutters  13.9/min  over 50 ms 13.9/min  longest 1402 ms | sound: 193 dropouts, server 0 | CPU
+05:12:14 conker old 2: conker       43.8 fps ( 87.7 %)  1% low  6.7  stutters  13.9/min  over 50 ms 13.9/min  longest 1250 ms | sound: 233 dropouts, server 0 | CPU
+05:15:29 conker rne 2: conker       43.9 fps ( 87.8 %)  1% low  6.8  stutters  17.9/min  over 50 ms 17.9/min  longest 1199 ms | sound: 235 dropouts, server 0 | CPU
+05:18:44 conker none 2: conker       44.9 fps ( 89.8 %)  1% low  6.5  stutters  11.9/min  over 50 ms 11.9/min  longest 1402 ms | sound: 185 dropouts, server 0 | CPU
+05:22:04 conker f16 2: conker       44.9 fps ( 89.8 %)  1% low  6.5  stutters  12.9/min  over 50 ms 12.9/min  longest 1402 ms | sound: 194 dropouts, server 0 | CPU
+resets 0
