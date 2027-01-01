@@ -1,0 +1,432 @@
+diff --git a/build.sh b/build.sh
+index 0ac1076..e7438e7 100644
+--- a/build.sh
++++ b/build.sh
+@@ -1,7 +1,8 @@
+ #!/bin/bash
+ # build.sh OUT.so: driver from this tree on the running buildbox; the box's own source directory is put back afterwards
+ set -e; cd "$(dirname "$0")"; B=root@192.168.1.118; R=/mnt/ext1/rocknix; D=$R/mesa-263/src/imagination
+-ssh $B "test ! -e $D/vulkan.clean && mv $D/vulkan $D/vulkan.clean"; rsync -rlc vulkan $B:$D/
+-ssh $B "chown -R 1000:1000 $D/vulkan; rm -f $R/mesa-263-build/src/imagination/vulkan/libvulkan_powervr_mesa.so
+-timeout 115 docker run --init --rm --name mesa-dev --memory=10g --user 1000:1000 -v $R:$R -w $R -e HOME=$R ghcr.io/rocknix/rocknix-build:latest $R/mesa-263-cfg/build.sh 2>&1 | grep -E 'error:|warning: unused|FAILED|undefined|ERROR' | cut -c1-220 | head -20; rm -rf $D/vulkan; mv $D/vulkan.clean $D/vulkan; ls $R/mesa-263-build/src/imagination/vulkan/libvulkan_powervr_mesa.so"
++V=$R/mesa-263/src/vulkan
++ssh $B "test ! -e $D/vulkan.clean && mv $D/vulkan $D/vulkan.clean && cp -a $V/wsi $R/wsi.clean && cp -a $V/util/vk_internal_exts.h $R/exts.clean"; rsync -rlc vulkan $B:$D/; rsync -rlc wsi $B:$V/; rsync -lc util/vk_internal_exts.h $B:$V/util/
++ssh $B "chown -R 1000:1000 $D/vulkan $V; rm -f $R/mesa-263-build/src/imagination/vulkan/libvulkan_powervr_mesa.so
++timeout 115 docker run --init --rm --name mesa-dev --memory=10g --user 1000:1000 -v $R:$R -w $R -e HOME=$R ghcr.io/rocknix/rocknix-build:latest $R/mesa-263-cfg/build.sh 2>&1 | grep -E 'error:|warning: unused|FAILED|undefined|ERROR' | cut -c1-220 | head -20; rm -rf $D/vulkan; mv $D/vulkan.clean $D/vulkan; rsync -rlc $R/wsi.clean/ $V/wsi/; cp $R/exts.clean $V/util/vk_internal_exts.h; rm -rf $R/wsi.clean $R/exts.clean; ls $R/mesa-263-build/src/imagination/vulkan/libvulkan_powervr_mesa.so"
+ rsync -a $B:$R/mesa-263-build/src/imagination/vulkan/libvulkan_powervr_mesa.so "$1"; echo built $(strings "$1" | grep -cxE 'PVR_HIC|PVR_NPOT_LINEAR|PVR_MEM_LOG')
+diff --git a/util/vk_internal_exts.h b/util/vk_internal_exts.h
+index fb16443..4f52385 100644
+--- a/util/vk_internal_exts.h
++++ b/util/vk_internal_exts.h
+@@ -39,6 +39,9 @@ struct wsi_image_create_info {
+ 
+     /* if true, the image is a blit source */
+     bool blit_src;
++
++    /* clockwise quarter turns from the image to its memory */
++    unsigned store_rotation;
+ };
+ 
+ struct wsi_memory_allocate_info {
+diff --git a/vulkan/pvr_arch_cmd_buffer.c b/vulkan/pvr_arch_cmd_buffer.c
+index 6180f68..24eb926 100644
+--- a/vulkan/pvr_arch_cmd_buffer.c
++++ b/vulkan/pvr_arch_cmd_buffer.c
+@@ -23,6 +23,7 @@
+ 
+ #include "pvr_cmd_buffer.h"
+ 
++#include <unistd.h>
+ #include <assert.h>
+ #include <limits.h>
+ #include <stdbool.h>
+@@ -861,6 +862,11 @@ pvr_load_op_constants_create_and_upload(struct pvr_cmd_buffer *cmd_buffer,
+       assert((load_op->clears_loads_state.rt_load_mask &
+               load_op->clears_loads_state.rt_clear_mask) == 0);
+       if (load_op->clears_loads_state.rt_load_mask & BITFIELD_BIT(i)) {
++         pvr_rot_log(pvr_image_view_get_image(image_view), "load");
++         if (!access("/tmp/rot/trace", F_OK))
++            fprintf(stderr, "TR L %ux%u %lx\n", image_view->vk.extent.width,
++                    image_view->vk.extent.height,
++                    (long)pvr_image_view_get_image(image_view)->dev_addr.addr >> 12);
+          result = pvr_setup_texture_state_words(cmd_buffer->device,
+                                                 &texture_states[texture_count],
+                                                 image_view,
+@@ -1308,6 +1314,39 @@ static void pvr_setup_pbe_state(
+ 
+    render_params.mrt_index = mrt_index;
+ 
++   if (!access("/tmp/rot/trace", F_OK))
++      fprintf(stderr, "TR S %ux%u f%u lin%u %lx\n", image->vk.extent.width,
++              image->vk.extent.height, iview->vk.format,
++              image->memlayout == PVR_MEMLAYOUT_LINEAR,
++              (long)image->dev_addr.addr >> 12);
++
++   if (image->store_rotation) {
++      pvr_rot_log(image, "render");
++      if (render_area->offset.x || render_area->offset.y ||
++          render_area->extent.width < image->vk.extent.width ||
++          render_area->extent.height < image->vk.extent.height)
++         pvr_rot_log(image, "partial area");
++      /* The PBE counts the turned axes from the far edge of the clip area. */
++      const uint32_t right = image->vk.extent.width - 1 - render_params.max_x_clip;
++      const uint32_t below = image->vk.extent.height - 1 - render_params.max_y_clip;
++      const uint32_t cpp = vk_format_get_blocksize(iview->vk.format);
++      uint64_t offset = 0;
++
++      switch (image->store_rotation) {
++      case 1:
++         offset = (uint64_t)below * cpp;
++         break;
++      case 2:
++         offset = (uint64_t)below * level_pitch + (uint64_t)right * cpp;
++         break;
++      case 3:
++         offset = (uint64_t)right * level_pitch;
++         break;
++      }
++      surface_params.addr = PVR_DEV_ADDR_OFFSET(surface_params.addr, offset);
++      PVR_PER_ARCH(pbe_set_test_rotation)(image->store_rotation);
++   }
++
+    const char *test_rot = getenv("PVR_TEST_ROT");
+    if (test_rot) {
+       const char *off = getenv("PVR_TEST_ROT_OFFSET");
+diff --git a/vulkan/pvr_arch_image.c b/vulkan/pvr_arch_image.c
+index 565f436..19e069e 100644
+--- a/vulkan/pvr_arch_image.c
++++ b/vulkan/pvr_arch_image.c
+@@ -108,6 +108,8 @@ VkResult PVR_PER_ARCH(CreateImageView)(VkDevice _device,
+    info.base_level = iview->vk.base_mip_level;
+    info.mip_levels = iview->vk.level_count;
+    info.extent = image->vk.extent;
++   if (image->store_rotation & 1)
++      SWAP(info.extent.width, info.extent.height);
+    info.aspect_mask = iview->vk.aspects;
+    info.is_cube = (info.type == VK_IMAGE_VIEW_TYPE_CUBE ||
+                    info.type == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY);
+@@ -232,6 +234,8 @@ VkResult PVR_PER_ARCH(CreateImageView)(VkDevice _device,
+        */
+       /* TODO: Investigate and document the reason for above approach. */
+       info.extent = iview->vk.extent;
++      if (image->store_rotation & 1)
++         SWAP(info.extent.width, info.extent.height);
+ 
+       info.mip_levels = 1;
+       info.mipmaps_present = false;
+diff --git a/vulkan/pvr_arch_mrt.c b/vulkan/pvr_arch_mrt.c
+index 3b34ef0..19692a6 100644
+--- a/vulkan/pvr_arch_mrt.c
++++ b/vulkan/pvr_arch_mrt.c
+@@ -329,12 +329,15 @@ static uint32_t pvr_load_op_cache_key(const struct pvr_load_op *load_op,
+       key[n++] = res->intermediate_size;
+       key[n++] = reg ? res->reg.output_reg : res->mem.tile_buffer;
+       key[n++] = reg ? res->reg.offset : res->mem.offset_dw;
++      key[n++] = load_op->clears_loads_state.rt_store[rt_idx].rotation;
++      key[n++] = load_op->clears_loads_state.rt_store[rt_idx].width << 16 |
++                 load_op->clears_loads_state.rt_store[rt_idx].height;
+    }
+ 
+    return n * sizeof(*key);
+ }
+ 
+-#define PVR_LOAD_OP_CACHE_KEY_MAX_DWORDS (5U + 6U * 32U)
++#define PVR_LOAD_OP_CACHE_KEY_MAX_DWORDS (5U + 8U * 32U)
+ 
+ static void pvr_load_op_progs_get(struct pvr_load_op *load_op,
+                                   struct pvr_load_op_progs *progs)
+@@ -450,6 +453,14 @@ static VkResult pvr_mrt_load_op_init(struct pvr_device *device,
+       if (image->vk.samples > VK_SAMPLE_COUNT_1_BIT)
+          load_op->clears_loads_state.unresolved_msaa_mask |= BITFIELD_BIT(i);
+ 
++      if (image->store_rotation) {
++         load_op->clears_loads_state.rt_store[i].rotation =
++            image->store_rotation;
++         load_op->clears_loads_state.rt_store[i].width = image->vk.extent.width;
++         load_op->clears_loads_state.rt_store[i].height =
++            image->vk.extent.height;
++      }
++
+       if (rp_info->attachments[color_init->index]->vk.view_type ==
+              VK_IMAGE_VIEW_TYPE_2D &&
+           image->vk.image_type == VK_IMAGE_TYPE_3D) {
+diff --git a/vulkan/pvr_image.c b/vulkan/pvr_image.c
+index 693e532..be95f68 100644
+--- a/vulkan/pvr_image.c
++++ b/vulkan/pvr_image.c
+@@ -46,6 +46,24 @@
+ #include "vk_util.h"
+ #include "wsi_common.h"
+ 
++void pvr_rot_log(const struct pvr_image *image, const char *what)
++{
++   static struct { const char *what; unsigned n; } seen[16];
++
++   if (!image->store_rotation)
++      return;
++
++   for (unsigned i = 0; i < ARRAY_SIZE(seen); i++) {
++      if (!seen[i].what)
++         seen[i].what = what;
++      if (seen[i].what == what) {
++         if (util_is_power_of_two_nonzero(++seen[i].n))
++            fprintf(stderr, "ROT %s x%u\n", what, seen[i].n);
++         return;
++      }
++   }
++}
++
+ static bool pvr_image_twiddled_wastes_memory(const struct pvr_image *image)
+ {
+    const struct vk_image *vk = &image->vk;
+@@ -119,6 +137,8 @@ static void pvr_image_plane_init_physical_extent(
+    } else {
+       assert(image->memlayout == PVR_MEMLAYOUT_LINEAR);
+       plane->physical_extent = image->vk.extent;
++      if (image->store_rotation & 1)
++         SWAP(plane->physical_extent.width, plane->physical_extent.height);
+ 
+       /* Align the image for being rendered to (written by the PBE). */
+       plane->physical_extent.width =
+@@ -351,6 +371,10 @@ void pvr_image_init(struct pvr_device *device,
+          image->import_offset = explicit_mod->pPlaneLayouts[0].offset;
+    }
+ 
++   const struct wsi_image_create_info *wsi_info =
++      vk_find_struct_const(pCreateInfo->pNext, WSI_IMAGE_CREATE_INFO_MESA);
++   image->store_rotation = wsi_info ? wsi_info->store_rotation : 0;
++
+    pvr_image_init_memlayout(image);
+    pvr_image_init_physical_extent(image, pCreateInfo, pbe_stride_align);
+    pvr_image_setup_mip_levels(image);
+diff --git a/vulkan/pvr_image.h b/vulkan/pvr_image.h
+index 14a6fc0..9869113 100644
+--- a/vulkan/pvr_image.h
++++ b/vulkan/pvr_image.h
+@@ -74,10 +74,15 @@ struct pvr_image {
+     */
+    VkDeviceSize import_offset;
+ 
++   /* clockwise quarter turns from the image to its memory */
++   unsigned store_rotation;
++
+    uint8_t plane_count;
+    struct pvr_image_plane planes[PVR_MAX_PLANE_COUNT];
+ };
+ 
++void pvr_rot_log(const struct pvr_image *image, const char *what);
++
+ /* Gets the first plane and asserts we only have one plane. For use in areas
+  * where we never want to deal with multiplanar images.
+  */
+diff --git a/vulkan/pvr_mrt.h b/vulkan/pvr_mrt.h
+index 707110b..fc1a2e9 100644
+--- a/vulkan/pvr_mrt.h
++++ b/vulkan/pvr_mrt.h
+@@ -134,6 +134,13 @@ struct pvr_load_op {
+ 
+       uint16_t unresolved_msaa_mask;
+ 
++      /* For images stored turned: pvr_image::store_rotation and their size. */
++      struct {
++         uint8_t rotation;
++         uint16_t width;
++         uint16_t height;
++      } rt_store[PVR_LOAD_OP_CLEARS_LOADS_MAX_RTS];
++
+       /* The format to write to the output regs. */
+       VkFormat dest_vk_format[PVR_LOAD_OP_CLEARS_LOADS_MAX_RTS];
+ 
+diff --git a/vulkan/pvr_usc.c b/vulkan/pvr_usc.c
+index 7c86d01..562315b 100644
+--- a/vulkan/pvr_usc.c
++++ b/vulkan/pvr_usc.c
+@@ -1218,6 +1218,27 @@ pco_shader *pvr_uscgen_loadop(pco_ctx *ctx, struct pvr_load_op *load_op)
+          assert(var);
+          unsigned chans = glsl_get_vector_elements(var->type);
+ 
++         const float width = load_op->clears_loads_state.rt_store[rt_idx].width;
++         const float height =
++            load_op->clears_loads_state.rt_store[rt_idx].height;
++         nir_def *x = nir_channel(&b, coords, 0);
++         nir_def *y = nir_channel(&b, coords, 1);
++         nir_def *rt_coords = coords;
++
++         switch (load_op->clears_loads_state.rt_store[rt_idx].rotation) {
++         case 1:
++            rt_coords = nir_vec2(&b, nir_fsub_imm(&b, height, y), x);
++            break;
++         case 2:
++            rt_coords = nir_vec2(&b,
++                                 nir_fsub_imm(&b, width, x),
++                                 nir_fsub_imm(&b, height, y));
++            break;
++         case 3:
++            rt_coords = nir_vec2(&b, y, nir_fsub_imm(&b, width, x));
++            break;
++         }
++
+          pco_smp_params params = {
+             .tex_state = tex_state,
+             .smp_state = smp_state,
+@@ -1225,7 +1246,7 @@ pco_shader *pvr_uscgen_loadop(pco_ctx *ctx, struct pvr_load_op *load_op)
+             .dest_type = nir_get_nir_type_for_glsl_type(var->type),
+ 
+             .nncoords = true,
+-            .coords = coords,
++            .coords = rt_coords,
+ 
+             .sampler_dim = msaa ? GLSL_SAMPLER_DIM_MS : GLSL_SAMPLER_DIM_2D,
+ 
+diff --git a/vulkan/pvr_wsi.c b/vulkan/pvr_wsi.c
+index 55132ab..b068213 100644
+--- a/vulkan/pvr_wsi.c
++++ b/vulkan/pvr_wsi.c
+@@ -80,6 +80,7 @@ VkResult pvr_wsi_init(struct pvr_physical_device *pdevice)
+       return result;
+ 
+    pdevice->wsi_device.supports_modifiers = true;
++   pdevice->wsi_device.supports_store_rotation = true;
+    pdevice->wsi_device.can_present_on_device = pvr_can_present_on_device;
+    pdevice->vk.wsi_device = &pdevice->wsi_device;
+ 
+diff --git a/vulkan/rogue/pvr_blit.c b/vulkan/rogue/pvr_blit.c
+index 6948b4b..03ea92d 100644
+--- a/vulkan/rogue/pvr_blit.c
++++ b/vulkan/rogue/pvr_blit.c
+@@ -21,6 +21,7 @@
+  * SOFTWARE.
+  */
+ 
++#include <unistd.h>
+ #include <assert.h>
+ #include <stdbool.h>
+ #include <stddef.h>
+@@ -221,6 +222,10 @@ static void pvr_setup_transfer_surface(struct pvr_device *device,
+ 
+    surface->vk_format = format;
+    surface->mem_layout = image->memlayout;
++   pvr_rot_log(image, "transfer");
++   if (!access("/tmp/rot/trace", F_OK))
++      fprintf(stderr, "TR T %ux%u %lx\n", image->vk.extent.width,
++              image->vk.extent.height, (long)image->dev_addr.addr >> 12);
+    surface->sample_count = image->vk.samples;
+ 
+    if (image->memlayout == PVR_MEMLAYOUT_3DTWIDDLED)
+diff --git a/wsi/wsi_common.h b/wsi/wsi_common.h
+index cfb921d..399d437 100644
+--- a/wsi/wsi_common.h
++++ b/wsi/wsi_common.h
+@@ -93,6 +93,7 @@ struct wsi_device {
+    bool supports_protected[VK_ICD_WSI_PLATFORM_MAX];
+ 
+    bool supports_modifiers;
++   bool supports_store_rotation;
+    uint32_t maxImageDimension2D;
+    uint32_t optimalBufferCopyRowPitchAlignment;
+    VkPresentModeKHR override_present_mode;
+diff --git a/wsi/wsi_common_drm.c b/wsi/wsi_common_drm.c
+index dbf65b2..02824c6 100644
+--- a/wsi/wsi_common_drm.c
++++ b/wsi/wsi_common_drm.c
+@@ -591,6 +591,7 @@ wsi_configure_native_image(const struct wsi_swapchain *chain,
+       return result;
+ 
+    info->explicit_sync = params->explicit_sync;
++   info->wsi.store_rotation = params->store_rotation;
+ 
+    if (params->num_modifier_lists == 0) {
+       /* If we don't have modifiers, fall back to the legacy "scanout" flag */
+diff --git a/wsi/wsi_common_private.h b/wsi/wsi_common_private.h
+index 3d2cd7d..7d88d38 100644
+--- a/wsi/wsi_common_private.h
++++ b/wsi/wsi_common_private.h
+@@ -68,6 +68,8 @@ struct wsi_drm_image_params {
+    /* See wsi_image_info.explicit_sync. */
+    bool explicit_sync;
+ 
++   unsigned store_rotation;
++
+    uint32_t num_modifier_lists;
+    const uint32_t *num_modifiers;
+    const uint64_t *const *modifiers;
+diff --git a/wsi/wsi_common_wayland.c b/wsi/wsi_common_wayland.c
+index 7f1c46a..667be2b 100644
+--- a/wsi/wsi_common_wayland.c
++++ b/wsi/wsi_common_wayland.c
+@@ -208,6 +208,7 @@ struct wsi_wl_swapchain {
+    enum wsi_wl_buffer_type buffer_type;
+ 
+    enum wl_output_transform buffer_transform;
++   unsigned store_rotation;
+    uint32_t drm_format;
+    enum wl_shm_format shm_format;
+ 
+@@ -1520,7 +1521,8 @@ registry_handle_global(void *data, struct wl_registry *registry,
+                              MIN2(version, ZWP_LINUX_BUFFER_PARAMS_V1_SET_SAMPLING_DEVICE_SINCE_VERSION));
+          zwp_linux_dmabuf_v1_add_listener(display->wl_dmabuf,
+                                           &dmabuf_listener, display);
+-      } else if (strcmp(interface, wp_linux_drm_syncobj_manager_v1_interface.name) == 0) {
++      } else if (strcmp(interface, wp_linux_drm_syncobj_manager_v1_interface.name) == 0 &&
++       !debug_get_bool_option("WSI_TEST_IMPLICIT", false)) {
+          display->wl_syncobj =
+             wl_registry_bind(registry, name, &wp_linux_drm_syncobj_manager_v1_interface, 1);
+ #ifdef MESA_WL_FIXES_VERSION
+@@ -3754,8 +3756,8 @@ wsi_wl_image_init(struct wsi_wl_swapchain *chain,
+ 
+       struct wl_buffer *buffer =
+          zwp_linux_buffer_params_v1_create_immed(params,
+-                                                 chain->extent.width,
+-                                                 chain->extent.height,
++                                                 chain->store_rotation & 1 ? chain->extent.height : chain->extent.width,
++                                                 chain->store_rotation & 1 ? chain->extent.width : chain->extent.height,
+                                                  chain->drm_format,
+                                                  0);
+       zwp_linux_buffer_params_v1_destroy(params);
+@@ -3920,7 +3922,7 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+    /* We need to allocate the chain handle early, since display initialization code relies on it.
+     * We do not know the actual image count until we have initialized the display handle,
+     * so allocate conservatively in case we need to bump the image count. */
+-   size_t size = sizeof(*chain) + MAX2(WSI_WL_BUMPED_NUM_IMAGES, pCreateInfo->minImageCount) * sizeof(chain->images[0]);
++   size_t size = sizeof(*chain) + (MAX2(WSI_WL_BUMPED_NUM_IMAGES, pCreateInfo->minImageCount) + 8) * sizeof(chain->images[0]);
+    chain = vk_zalloc(pAllocator, size, 8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+    if (chain == NULL)
+       return VK_ERROR_OUT_OF_HOST_MEMORY;
+@@ -3998,6 +4000,8 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+          num_images = MAX2(min_images, num_images);
+    }
+ 
++   num_images += debug_get_num_option("WSI_TEST_MORE_IMAGES", 0);
++
+    VkPresentModeKHR present_mode = wsi_swapchain_get_present_mode(wsi_device, pCreateInfo);
+ 
+    chain->color.colorspace = pCreateInfo->imageColorSpace;
+@@ -4054,6 +4058,28 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+       }
+       buffer_type = WSI_WL_BUFFER_NATIVE;
+       image_params = &drm_image_params.base;
++
++      if (wsi_device->supports_store_rotation &&
++          drm_image_params.same_gpu &&
++          pCreateInfo->preTransform == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR &&
++          wl_proxy_get_version((struct wl_proxy *)wsi_wl_surface->wayland_surface.wrapper) >=
++          WL_SURFACE_SET_BUFFER_TRANSFORM_SINCE_VERSION) {
++         switch (debug_get_num_option("MESA_VK_WSI_WL_STORE_ROTATION", 0)) {
++         case 90:
++            chain->store_rotation = 3;
++            chain->buffer_transform = WL_OUTPUT_TRANSFORM_90;
++            break;
++         case 180:
++            chain->store_rotation = 2;
++            chain->buffer_transform = WL_OUTPUT_TRANSFORM_180;
++            break;
++         case 270:
++            chain->store_rotation = 1;
++            chain->buffer_transform = WL_OUTPUT_TRANSFORM_270;
++            break;
++         }
++         drm_image_params.store_rotation = chain->store_rotation;
++      }
+    }
+ 
+    result = wsi_swapchain_init(wsi_device, &chain->base, device,
