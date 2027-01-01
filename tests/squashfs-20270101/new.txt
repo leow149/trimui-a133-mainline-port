@@ -1,0 +1,21 @@
+files /usr/lib/libgallium-26.3.3.so /usr/bin/retroarch /usr/lib/libavcodec.so /usr/lib/libQt6Gui.so.6
+#1 SMP PREEMPT Fri Jan  1 14:39:44 UTC 2027
+squashfs
+1 threads:    213 pages/s, ms median   1.87  95%  10.63  max  20.38
+4 threads:    278 pages/s, ms median   9.98  95%  26.92  max  81.58
+squashfs
+1 threads:    213 pages/s, ms median   1.88  95%  10.57  max  20.34
+4 threads:    278 pages/s, ms median  10.16  95%  24.23  max  46.05
+ext4
+1 threads:    428 pages/s, ms median   2.21  95%   2.86  max   4.61
+4 threads:    438 pages/s, ms median   8.94  95%   9.88  max  20.54
+read all at once (ms)
+1151
+1166
+MemFree:          589144 kB
+Slab:              52992 kB
+[    0.000000] Kernel command line: boot=LABEL=ROCKNIX disk=LABEL=STORAGE quiet console=ttyS0,115200 console=tty0 systemd.debug_shell=ttyS0 powervr.exp_hw_support=1
+[    0.075757] squashfs: version 4.0 (2009/01/31) Phillip Lougher
+[    3.504110] systemd[1]: Mounting sys-kernel-debug.mount...
+[    3.531843] systemd[1]: Started debug-shell.service.
+[    3.687304] systemd[1]: Mounted sys-kernel-debug.mount.

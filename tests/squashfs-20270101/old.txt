@@ -1,0 +1,16 @@
+files /usr/lib/libgallium-26.3.3.so /usr/bin/retroarch /usr/lib/libavcodec.so /usr/lib/libQt6Gui.so.6
+#1 SMP PREEMPT Thu Dec 31 17:41:55 UTC 2026
+squashfs
+1 threads:    104 pages/s, ms median   7.30  95%  29.27  max  59.08
+4 threads:    100 pages/s, ms median  36.88  95%  86.08  max 246.53
+squashfs
+1 threads:    106 pages/s, ms median   6.89  95%  28.93  max  58.88
+4 threads:    100 pages/s, ms median  39.67  95%  77.27  max 209.14
+ext4
+1 threads:    423 pages/s, ms median   2.21  95%   2.86  max   4.97
+4 threads:    435 pages/s, ms median   8.95  95%  10.05  max  22.29
+read all at once (ms)
+1698
+1719
+MemFree:          660700 kB
+Slab:              62448 kB
