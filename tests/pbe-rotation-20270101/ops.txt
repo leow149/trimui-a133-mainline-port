@@ -1,0 +1,154 @@
+# 333 211
+  rot 1 draw everything                    ok
+  rot 1 continue, render pass              ok
+  rot 1 continue, dynamic                  ok
+  rot 1 continue, part, render pass        ok
+  rot 1 continue, part, dynamic            ok
+  rot 1 clear part in a pass               ok
+  rot 1 read back                          ok
+  rot 1 read back, part, odd row length    ok
+  rot 1 upload                             ok
+  rot 1 upload, part, odd row length       ok
+  rot 1 copy to texture                    ok
+  rot 1 copy to texture, part              ok
+  rot 1 copy from texture, part            ok
+  rot 1 copy between turned, part          ok
+  rot 1 copy to normal linear, part        ok
+  rot 1 blit from, nearest, smaller        ok
+  rot 1 blit to, nearest, smaller          ok
+  rot 1 blit from, nearest, larger, mirrored x ok
+  rot 1 blit to, nearest, larger, mirrored x ok
+  rot 1 blit from, mirrored y              ok
+  rot 1 blit to, mirrored y                ok
+  rot 1 blit from, smooth, larger          ok
+  rot 1 blit to, smooth, larger            ok
+  rot 1 blit from, smooth, smaller, both mirrored WRONG 233 of 70263, largest difference 1, first at 30,142
+  rot 1 blit to, smooth, smaller, both mirrored ok
+  rot 2 draw everything                    ok
+  rot 2 continue, render pass              ok
+  rot 2 continue, dynamic                  ok
+  rot 2 continue, part, render pass        ok
+  rot 2 continue, part, dynamic            ok
+  rot 2 clear part in a pass               ok
+  rot 2 read back                          ok
+  rot 2 read back, part, odd row length    ok
+  rot 2 upload                             ok
+  rot 2 upload, part, odd row length       ok
+  rot 2 copy to texture                    ok
+  rot 2 copy to texture, part              ok
+  rot 2 copy from texture, part            ok
+  rot 2 copy between turned, part          ok
+  rot 2 copy to normal linear, part        ok
+  rot 2 blit from, nearest, smaller        ok
+  rot 2 blit to, nearest, smaller          ok
+  rot 2 blit from, nearest, larger, mirrored x ok
+  rot 2 blit to, nearest, larger, mirrored x ok
+  rot 2 blit from, mirrored y              ok
+  rot 2 blit to, mirrored y                ok
+  rot 2 blit from, smooth, larger          WRONG 123 of 70263, largest difference 1, first at 195,40
+  rot 2 blit to, smooth, larger            ok
+  rot 2 blit from, smooth, smaller, both mirrored WRONG 477 of 70263, largest difference 1, first at 174,40
+  rot 2 blit to, smooth, smaller, both mirrored ok
+  rot 3 draw everything                    ok
+  rot 3 continue, render pass              ok
+  rot 3 continue, dynamic                  ok
+  rot 3 continue, part, render pass        ok
+  rot 3 continue, part, dynamic            ok
+  rot 3 clear part in a pass               ok
+  rot 3 read back                          ok
+  rot 3 read back, part, odd row length    ok
+  rot 3 upload                             ok
+  rot 3 upload, part, odd row length       ok
+  rot 3 copy to texture                    ok
+  rot 3 copy to texture, part              ok
+  rot 3 copy from texture, part            ok
+  rot 3 copy between turned, part          ok
+  rot 3 copy to normal linear, part        ok
+  rot 3 blit from, nearest, smaller        ok
+  rot 3 blit to, nearest, smaller          ok
+  rot 3 blit from, nearest, larger, mirrored x ok
+  rot 3 blit to, nearest, larger, mirrored x ok
+  rot 3 blit from, mirrored y              ok
+  rot 3 blit to, mirrored y                ok
+  rot 3 blit from, smooth, larger          WRONG 123 of 70263, largest difference 1, first at 195,40
+  rot 3 blit to, smooth, larger            ok
+  rot 3 blit from, smooth, smaller, both mirrored WRONG 246 of 70263, largest difference 1, first at 174,40
+  rot 3 blit to, smooth, smaller, both mirrored ok
+25 checks per angle, 5 wrong in total
+# 1280 720
+  rot 1 draw everything                    ok
+  rot 1 continue, render pass              ok
+  rot 1 continue, dynamic                  ok
+  rot 1 continue, part, render pass        ok
+  rot 1 continue, part, dynamic            ok
+  rot 1 clear part in a pass               ok
+  rot 1 read back                          ok
+  rot 1 read back, part, odd row length    ok
+  rot 1 upload                             ok
+  rot 1 upload, part, odd row length       ok
+  rot 1 copy to texture                    ok
+  rot 1 copy to texture, part              ok
+  rot 1 copy from texture, part            ok
+  rot 1 copy between turned, part          ok
+  rot 1 copy to normal linear, part        ok
+  rot 1 blit from, nearest, smaller        ok
+  rot 1 blit to, nearest, smaller          ok
+  rot 1 blit from, nearest, larger, mirrored x ok
+  rot 1 blit to, nearest, larger, mirrored x ok
+  rot 1 blit from, mirrored y              ok
+  rot 1 blit to, mirrored y                ok
+  rot 1 blit from, smooth, larger          ok
+  rot 1 blit to, smooth, larger            ok
+  rot 1 blit from, smooth, smaller, both mirrored WRONG 233 of 921600, largest difference 1, first at 30,142
+  rot 1 blit to, smooth, smaller, both mirrored ok
+  rot 2 draw everything                    ok
+  rot 2 continue, render pass              ok
+  rot 2 continue, dynamic                  ok
+  rot 2 continue, part, render pass        ok
+  rot 2 continue, part, dynamic            ok
+  rot 2 clear part in a pass               ok
+  rot 2 read back                          ok
+  rot 2 read back, part, odd row length    ok
+  rot 2 upload                             ok
+  rot 2 upload, part, odd row length       ok
+  rot 2 copy to texture                    ok
+  rot 2 copy to texture, part              ok
+  rot 2 copy from texture, part            ok
+  rot 2 copy between turned, part          ok
+  rot 2 copy to normal linear, part        ok
+  rot 2 blit from, nearest, smaller        ok
+  rot 2 blit to, nearest, smaller          ok
+  rot 2 blit from, nearest, larger, mirrored x ok
+  rot 2 blit to, nearest, larger, mirrored x ok
+  rot 2 blit from, mirrored y              ok
+  rot 2 blit to, mirrored y                ok
+  rot 2 blit from, smooth, larger          WRONG 123 of 921600, largest difference 1, first at 195,40
+  rot 2 blit to, smooth, larger            ok
+  rot 2 blit from, smooth, smaller, both mirrored WRONG 477 of 921600, largest difference 1, first at 174,40
+  rot 2 blit to, smooth, smaller, both mirrored ok
+  rot 3 draw everything                    ok
+  rot 3 continue, render pass              ok
+  rot 3 continue, dynamic                  ok
+  rot 3 continue, part, render pass        ok
+  rot 3 continue, part, dynamic            ok
+  rot 3 clear part in a pass               ok
+  rot 3 read back                          ok
+  rot 3 read back, part, odd row length    ok
+  rot 3 upload                             ok
+  rot 3 upload, part, odd row length       ok
+  rot 3 copy to texture                    ok
+  rot 3 copy to texture, part              ok
+  rot 3 copy from texture, part            ok
+  rot 3 copy between turned, part          ok
+  rot 3 copy to normal linear, part        ok
+  rot 3 blit from, nearest, smaller        ok
+  rot 3 blit to, nearest, smaller          ok
+  rot 3 blit from, nearest, larger, mirrored x ok
+  rot 3 blit to, nearest, larger, mirrored x ok
+  rot 3 blit from, mirrored y              ok
+  rot 3 blit to, mirrored y                ok
+  rot 3 blit from, smooth, larger          WRONG 123 of 921600, largest difference 1, first at 195,40
+  rot 3 blit to, smooth, larger            ok
+  rot 3 blit from, smooth, smaller, both mirrored WRONG 246 of 921600, largest difference 1, first at 174,40
+  rot 3 blit to, smooth, smaller, both mirrored ok
+25 checks per angle, 5 wrong in total

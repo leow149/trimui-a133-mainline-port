@@ -29,7 +29,7 @@ index fb16443..4f52385 100644
  
  struct wsi_memory_allocate_info {
 diff --git a/vulkan/pvr_arch_cmd_buffer.c b/vulkan/pvr_arch_cmd_buffer.c
-index 6180f68..24eb926 100644
+index 6180f68..2c0a7fc 100644
 --- a/vulkan/pvr_arch_cmd_buffer.c
 +++ b/vulkan/pvr_arch_cmd_buffer.c
 @@ -23,6 +23,7 @@
@@ -52,7 +52,31 @@ index 6180f68..24eb926 100644
           result = pvr_setup_texture_state_words(cmd_buffer->device,
                                                  &texture_states[texture_count],
                                                  image_view,
-@@ -1308,6 +1314,39 @@ static void pvr_setup_pbe_state(
+@@ -1114,8 +1120,15 @@ static inline VkResult pvr_load_op_state_data_create_and_upload_for_view(
+    uint64_t pds_reg_values[static const ROGUE_NUM_CR_PDS_BGRND_WORDS])
+ {
+    struct pvr_pds_upload load_op_program;
++   struct pvr_load_op turned_load_op;
+    VkResult result;
+ 
++   result = pvr_arch_mrt_load_op_for_attachments(cmd_buffer,
++                                                 &load_op,
++                                                 &turned_load_op);
++   if (result != VK_SUCCESS)
++      return result;
++
+    /* FIXME: Should we free the PDS pixel event data or let it be freed
+     * when the pool gets emptied?
+     */
+@@ -1181,7 +1194,6 @@ static inline uint32_t pvr_stride_from_pitch(uint32_t pitch, VkFormat vk_format)
+    return pitch / cpp;
+ }
+ 
+-void PVR_PER_ARCH(pbe_set_test_rotation)(unsigned rotation);
+ 
+ static void pvr_setup_pbe_state(
+    const struct pvr_device_info *dev_info,
+@@ -1308,13 +1320,37 @@ static void pvr_setup_pbe_state(
  
     render_params.mrt_index = mrt_index;
  
@@ -68,30 +92,84 @@ index 6180f68..24eb926 100644
 +          render_area->extent.width < image->vk.extent.width ||
 +          render_area->extent.height < image->vk.extent.height)
 +         pvr_rot_log(image, "partial area");
-+      /* The PBE counts the turned axes from the far edge of the clip area. */
-+      const uint32_t right = image->vk.extent.width - 1 - render_params.max_x_clip;
-+      const uint32_t below = image->vk.extent.height - 1 - render_params.max_y_clip;
-+      const uint32_t cpp = vk_format_get_blocksize(iview->vk.format);
-+      uint64_t offset = 0;
-+
-+      switch (image->store_rotation) {
-+      case 1:
-+         offset = (uint64_t)below * cpp;
-+         break;
-+      case 2:
-+         offset = (uint64_t)below * level_pitch + (uint64_t)right * cpp;
-+         break;
-+      case 3:
-+         offset = (uint64_t)right * level_pitch;
-+         break;
-+      }
-+      surface_params.addr = PVR_DEV_ADDR_OFFSET(surface_params.addr, offset);
-+      PVR_PER_ARCH(pbe_set_test_rotation)(image->store_rotation);
 +   }
++
++   surface_params.rotation = image->store_rotation;
++   surface_params.addr = PVR_DEV_ADDR_OFFSET(
++      surface_params.addr,
++      pvr_pbe_rotation_offset(image->store_rotation,
++                              image->vk.extent.width,
++                              image->vk.extent.height,
++                              level_pitch,
++                              vk_format_get_blocksize(iview->vk.format),
++                              &render_params));
 +
     const char *test_rot = getenv("PVR_TEST_ROT");
     if (test_rot) {
        const char *off = getenv("PVR_TEST_ROT_OFFSET");
+       if (off)
+          surface_params.addr =
+             PVR_DEV_ADDR_OFFSET(surface_params.addr, strtoull(off, NULL, 0));
+-      PVR_PER_ARCH(pbe_set_test_rotation)(strtoul(test_rot, NULL, 0));
++      surface_params.rotation = strtoul(test_rot, NULL, 0) & 3;
+    }
+ 
+    pvr_arch_pbe_pack_state(dev_info,
+@@ -1322,8 +1358,6 @@ static void pvr_setup_pbe_state(
+                            &render_params,
+                            pbe_cs_words,
+                            pbe_reg_words);
+-
+-   PVR_PER_ARCH(pbe_set_test_rotation)(0);
+ }
+ 
+ static struct pvr_render_target *
+@@ -3907,7 +3941,7 @@ static void pvr_emit_clear_words(struct pvr_cmd_buffer *const cmd_buffer,
+ 
+ static VkResult pvr_cs_write_load_op_for_view(struct pvr_cmd_buffer *cmd_buffer,
+                                               struct pvr_sub_cmd_gfx *sub_cmd,
+-                                              struct pvr_load_op *load_op,
++                                              const struct pvr_load_op *load_op,
+                                               uint32_t view_index,
+                                               uint32_t isp_userpass)
+ {
+@@ -3916,9 +3950,16 @@ static VkResult pvr_cs_write_load_op_for_view(struct pvr_cmd_buffer *cmd_buffer,
+       device->static_clear_state->ppp_templates[VK_IMAGE_ASPECT_COLOR_BIT];
+    uint32_t pds_state[PVR_PDS_STATE_LENGTH];
+    struct pvr_pds_upload shareds_update_program;
++   struct pvr_load_op turned_load_op;
+    struct pvr_suballoc_bo *pvr_bo;
+    VkResult result;
+ 
++   result = pvr_arch_mrt_load_op_for_attachments(cmd_buffer,
++                                                 &load_op,
++                                                 &turned_load_op);
++   if (result != VK_SUCCESS)
++      return result;
++
+    result = pvr_load_op_data_create_and_upload(cmd_buffer,
+                                                load_op,
+                                                view_index,
+diff --git a/vulkan/pvr_arch_descriptor_set.c b/vulkan/pvr_arch_descriptor_set.c
+index aefad5d..9336dd4 100644
+--- a/vulkan/pvr_arch_descriptor_set.c
++++ b/vulkan/pvr_arch_descriptor_set.c
+@@ -171,6 +171,7 @@ write_image_sampler(const struct pvr_descriptor_set *set,
+       VK_FROM_HANDLE(pvr_image_view, image_view, image_info->imageView);
+       image_sampler_desc.image =
+          image_view->image_state[PVR_TEXTURE_STATE_SAMPLE];
++   pvr_rot_log(pvr_image_view_get_image(image_view), "sampled");
+ 
+       bool sampler_words_present = false;
+       for (unsigned i = 0; i < ROGUE_NUM_TEXSTATE_SAMPLER_WORDS; i++) {
+@@ -233,6 +234,7 @@ write_sampled_image(const struct pvr_descriptor_set *set,
+ 
+    struct pvr_image_descriptor sampled_image_desc =
+       image_view->image_state[PVR_TEXTURE_STATE_SAMPLE];
++   pvr_rot_log(pvr_image_view_get_image(image_view), "sampled");
+ 
+    /* YCbCr must use combined image smapler */
+    assert(!image_view->sampler_words[0] && !image_view->sampler_words[1]);
 diff --git a/vulkan/pvr_arch_image.c b/vulkan/pvr_arch_image.c
 index 565f436..19e069e 100644
 --- a/vulkan/pvr_arch_image.c
@@ -114,8 +192,200 @@ index 565f436..19e069e 100644
  
        info.mip_levels = 1;
        info.mipmaps_present = false;
+diff --git a/vulkan/pvr_arch_job_common.c b/vulkan/pvr_arch_job_common.c
+index 1c8dbff..57b9f49 100644
+--- a/vulkan/pvr_arch_job_common.c
++++ b/vulkan/pvr_arch_job_common.c
+@@ -79,14 +79,6 @@ void pvr_arch_pbe_get_src_format_and_gamma(VkFormat vk_format,
+    }
+ }
+ 
+-static __thread unsigned pvr_test_rotation;
+-
+-void PVR_PER_ARCH(pbe_set_test_rotation)(unsigned rotation);
+-void PVR_PER_ARCH(pbe_set_test_rotation)(unsigned rotation)
+-{
+-   pvr_test_rotation = rotation;
+-}
+-
+ void pvr_arch_pbe_pack_state(
+    const struct pvr_device_info *dev_info,
+    const struct pvr_pbe_surf_params *surface_params,
+@@ -165,8 +157,8 @@ void pvr_arch_pbe_pack_state(
+       }
+ 
+       /* FIXME: Remove rotation and y_flip hardcoding if needed. */
+-      reg.rotation = pvr_test_rotation & 3;
+-      reg.y_flip = pvr_test_rotation >> 2;
++      reg.rotation = surface_params->rotation;
++      reg.y_flip = false;
+ 
+       /* Note: Due to gamma being overridden above, anything other than
+        * ENABLED/NONE is ignored.
+diff --git a/vulkan/pvr_arch_job_transfer.c b/vulkan/pvr_arch_job_transfer.c
+index 6438017..40a9a09 100644
+--- a/vulkan/pvr_arch_job_transfer.c
++++ b/vulkan/pvr_arch_job_transfer.c
+@@ -651,9 +651,13 @@ pvr_mem_layout_spec(const struct pvr_transfer_cmd_surface *surface,
+       if (!pvr_is_surface_aligned(*dev_addr_out, is_input, bpp))
+          return vk_error(NULL, VK_ERROR_FORMAT_NOT_SUPPORTED);
+ 
+-      if (unsigned_stride < *width_out)
++      if (unsigned_stride <
++          (surface->rotation & 1 ? surface->height : surface->width))
+          return vk_error(NULL, VK_ERROR_FORMAT_NOT_SUPPORTED);
+ 
++      if (is_input && (surface->rotation & 1))
++         SWAP(*width_out, *height_out);
++
+       if (!is_input) {
+          if (unsigned_stride == 1U) {
+             /* Change the setup to twiddling as that doesn't hit the stride
+@@ -732,6 +736,7 @@ pvr_pbe_setup_codegen_defaults(const struct pvr_device_info *dev_info,
+ 
+    surface_params->z_only_render = false;
+    surface_params->depth = dst->depth;
++   surface_params->rotation = dst->rotation;
+    surface_params->down_scale = state->down_scale;
+ 
+    if (surface_params->mem_layout == PVR_MEMLAYOUT_3DTWIDDLED)
+@@ -1147,6 +1152,7 @@ static VkResult pvr_pbe_setup(const struct pvr_transfer_cmd *transfer_cmd,
+                             ROGUE_NUM_PBESTATE_STATE_WORDS];
+    struct pvr_pbe_render_params render_params;
+    struct pvr_pbe_surf_params surf_params;
++   pvr_dev_addr_t base_addr;
+    VkResult result;
+ 
+    if (state->custom_mapping.pass_count > 0U)
+@@ -1193,6 +1199,22 @@ static VkResult pvr_pbe_setup(const struct pvr_transfer_cmd *transfer_cmd,
+ 
+       pvr_pbe_setup_swizzle(transfer_cmd, state, &surf_params);
+ 
++      if (i == 0U)
++         base_addr = surf_params.addr;
++
++      if (!state->empty_dst) {
++         const uint32_t cpp = vk_format_get_blocksize(dst->vk_format);
++
++         surf_params.addr = PVR_DEV_ADDR_OFFSET(
++            base_addr,
++            pvr_pbe_rotation_offset(dst->rotation,
++                                    dst->width,
++                                    dst->height,
++                                    dst->stride * cpp,
++                                    cpp,
++                                    &render_params));
++      }
++
+       pvr_arch_pbe_pack_state(dev_info,
+                               &surf_params,
+                               &render_params,
+@@ -1431,6 +1453,12 @@ static void pvr_uv_space(const struct pvr_device_info *dev_info,
+             layer->layer_floats = PVR_INT_COORD_SET_FLOATS_0;
+          }
+ 
++         if (transfer_cmd->sources[0U].surface.rotation &&
++             src_rect->extent.width && src_rect->extent.height)
++            layer->layer_floats = PVR_INT_COORD_SET_FLOATS_4;
++         layer->swap_xy = layer->layer_floats != PVR_INT_COORD_SET_FLOATS_0 &&
++                          (transfer_cmd->sources[0U].surface.rotation & 1);
++
+          /* We have to adjust the rate. */
+          if (layer->layer_floats != PVR_INT_COORD_SET_FLOATS_0 &&
+              pvr_int_pbe_pixel_changes_dst_rate(dev_info, layer->pbe_format)) {
+@@ -1809,7 +1837,6 @@ pvr_dma_texture_floats(const struct pvr_transfer_cmd *transfer_cmd,
+          int32_t nums[2U] = { 0U, 0U };
+          int32_t src_x, dst_x;
+          int32_t src_y, dst_y;
+-         float offset = 0.0f;
+          float tmp;
+ 
+          dst_x = mapping->flip_x ? -(int32_t)dst_rect.extent.width
+@@ -1834,15 +1861,39 @@ pvr_dma_texture_floats(const struct pvr_transfer_cmd *transfer_cmd,
+                     src_y * (dst_rect.offset.y + dst_rect.extent.height)
+                : src_rect.offset.y * dst_y - src_y * dst_rect.offset.y;
+ 
++         const struct pvr_transfer_cmd_surface *surface =
++            &transfer_cmd->sources[0].surface;
++         /* Positions between two texels round up, also from the other side. */
++         const float tie = state->filter[0U] < PVR_FILTER_LINEAR ? 1 / 64.0f
++                                                                 : 0.0f;
++         float scale[2U];
++         float add[2U];
++
+          for (uint32_t i = 0U; i < 2U; i++) {
+-            tmp = (float)(nums[i]) / (float)(denom[i]);
+-            mem_ptr[pvr_dynamic_const_reg_advance(sh_reg_layout, state)] =
+-               fui(tmp);
++            scale[i] = (float)(nums[i]) / (float)(denom[i]);
++            add[i] = (float)(consts[i]) / (float)(denom[i]);
++         }
+ 
+-            tmp = ((float)(consts[i]) + (i == 1U ? offset : 0.0f)) /
+-                  (float)(denom[i]);
++         if (surface->rotation == 2 || surface->rotation == 3) {
++            scale[0U] = -scale[0U];
++            add[0U] = (float)surface->width - add[0U] - tie;
++         }
++
++         if (surface->rotation == 1 || surface->rotation == 2) {
++            scale[1U] = -scale[1U];
++            add[1U] = (float)surface->height - add[1U] - tie;
++         }
++
++         if (surface->rotation & 1) {
++            SWAP(scale[0U], scale[1U]);
++            SWAP(add[0U], add[1U]);
++         }
++
++         for (uint32_t i = 0U; i < 2U; i++) {
+             mem_ptr[pvr_dynamic_const_reg_advance(sh_reg_layout, state)] =
+-               fui(tmp);
++               fui(scale[i]);
++            mem_ptr[pvr_dynamic_const_reg_advance(sh_reg_layout, state)] =
++               fui(add[i]);
+          }
+ 
+          if (layer->layer_floats == PVR_INT_COORD_SET_FLOATS_6) {
+@@ -3053,6 +3104,7 @@ pvr_pds_coeff_task(struct pvr_transfer_ctx *ctx,
+ static void pvr_tsp_floats(const struct pvr_device_info *dev_info,
+                            VkRect2D *rect,
+                            const float recips[3U],
++                           unsigned rotation,
+                            bool custom_filter,
+                            bool z_present,
+                            float z_value,
+@@ -3105,6 +3157,11 @@ static void pvr_tsp_floats(const struct pvr_device_info *dev_info,
+       ftmp = (float)non_normalized[i] + delta[i >> 1U];
+       ftmp *= recips[i >> 1U];
+ 
++      if (i >> 1U == X && (rotation == 2 || rotation == 3))
++         ftmp = 1.0f - ftmp;
++      if (i >> 1U == Y && (rotation == 1 || rotation == 2))
++         ftmp = 1.0f - ftmp;
++
+       tmp = fui(ftmp);
+       if (!PVR_HAS_FEATURE(dev_info, simple_internal_parameter_format))
+          tmp = XXH_rotl32(tmp, 1U);
+@@ -3114,7 +3171,7 @@ static void pvr_tsp_floats(const struct pvr_device_info *dev_info,
+ 
+    /* Apply indices. */
+    for (uint32_t i = 0U; i < 8U; i++)
+-      layer->texture_coords[i] = normalized[indices[i]];
++      layer->texture_coords[rotation & 1 ? i ^ 1U : i] = normalized[indices[i]];
+ 
+    if (z_present) {
+       uint32_t tmp = fui(z_value * recips[2U]);
+@@ -3170,6 +3227,7 @@ pvr_isp_prim_block_tsp_vertex_block(const struct pvr_device_info *dev_info,
+       pvr_tsp_floats(dev_info,
+                      &mappings[i].src_rect,
+                      recips,
++                     src->surface.rotation,
+                      custom_filter,
+                      z_present,
+                      z_pos,
 diff --git a/vulkan/pvr_arch_mrt.c b/vulkan/pvr_arch_mrt.c
-index 3b34ef0..19692a6 100644
+index 3b34ef0..15a6e8f 100644
 --- a/vulkan/pvr_arch_mrt.c
 +++ b/vulkan/pvr_arch_mrt.c
 @@ -329,12 +329,15 @@ static uint32_t pvr_load_op_cache_key(const struct pvr_load_op *load_op,
@@ -135,21 +405,109 @@ index 3b34ef0..19692a6 100644
  
  static void pvr_load_op_progs_get(struct pvr_load_op *load_op,
                                    struct pvr_load_op_progs *progs)
-@@ -450,6 +453,14 @@ static VkResult pvr_mrt_load_op_init(struct pvr_device *device,
+@@ -424,6 +427,10 @@ static VkResult pvr_load_op_shader_get(struct pvr_device *device,
+    return VK_SUCCESS;
+ }
+ 
++static void pvr_load_op_set_rt_store(struct pvr_load_op *load_op,
++                                     uint32_t idx,
++                                     const struct pvr_image *image);
++
+ static VkResult pvr_mrt_load_op_init(struct pvr_device *device,
+                                      const VkAllocationCallbacks *alloc,
+                                      const struct pvr_render_pass_info *rp_info,
+@@ -450,6 +457,8 @@ static VkResult pvr_mrt_load_op_init(struct pvr_device *device,
        if (image->vk.samples > VK_SAMPLE_COUNT_1_BIT)
           load_op->clears_loads_state.unresolved_msaa_mask |= BITFIELD_BIT(i);
  
-+      if (image->store_rotation) {
-+         load_op->clears_loads_state.rt_store[i].rotation =
-+            image->store_rotation;
-+         load_op->clears_loads_state.rt_store[i].width = image->vk.extent.width;
-+         load_op->clears_loads_state.rt_store[i].height =
-+            image->vk.extent.height;
-+      }
++      pvr_load_op_set_rt_store(load_op, i, image);
 +
        if (rp_info->attachments[color_init->index]->vk.view_type ==
               VK_IMAGE_VIEW_TYPE_2D &&
            image->vk.image_type == VK_IMAGE_TYPE_3D) {
+@@ -488,6 +497,68 @@ static VkResult pvr_mrt_load_op_init(struct pvr_device *device,
+    return VK_SUCCESS;
+ }
+ 
++static void pvr_load_op_set_rt_store(struct pvr_load_op *load_op,
++                                     uint32_t idx,
++                                     const struct pvr_image *image)
++{
++   if (!image->store_rotation)
++      return;
++
++   load_op->clears_loads_state.rt_store[idx].rotation = image->store_rotation;
++   load_op->clears_loads_state.rt_store[idx].width = image->vk.extent.width;
++   load_op->clears_loads_state.rt_store[idx].height = image->vk.extent.height;
++}
++
++/* The load ops of a render pass are made before its attachments are known. If
++ * one to load is stored turned, replace the load op by one that fits, made in
++ * storage.
++ */
++VkResult
++pvr_arch_mrt_load_op_for_attachments(struct pvr_cmd_buffer *cmd_buffer,
++                                     const struct pvr_load_op **load_op,
++                                     struct pvr_load_op *storage)
++{
++   const struct pvr_load_op *const orig = *load_op;
++   bool turned = false;
++   VkResult result;
++
++   u_foreach_bit (i, orig->clears_loads_state.rt_load_mask) {
++      const uint32_t index = orig->is_hw_object
++                                ? orig->hw_render->color_init[i].index
++                                : orig->subpass->color_attachments[i];
++      const struct pvr_image *image = pvr_image_view_get_image(
++         cmd_buffer->state.render_pass_info.attachments[index]);
++
++      if (image->store_rotation ==
++          orig->clears_loads_state.rt_store[i].rotation)
++         continue;
++
++      if (!turned)
++         *storage = *orig;
++      turned = true;
++      pvr_load_op_set_rt_store(storage, i, image);
++   }
++
++   if (!turned)
++      return VK_SUCCESS;
++
++   storage->progs_cache_ref = NULL;
++   result = pvr_load_op_shader_get(cmd_buffer->device, NULL, storage);
++   if (result != VK_SUCCESS)
++      return result;
++
++   if (!storage->progs_cache_ref) {
++      pvr_load_op_progs_free(storage);
++      return vk_error(cmd_buffer, VK_ERROR_OUT_OF_HOST_MEMORY);
++   }
++
++   util_dynarray_append(&cmd_buffer->device_cache_refs,
++                        storage->progs_cache_ref);
++   *load_op = storage;
++
++   return VK_SUCCESS;
++}
++
+ static void pvr_load_op_fini(struct pvr_device *device,
+                              struct pvr_load_op *load_op)
+ {
+diff --git a/vulkan/pvr_cmd_buffer.h b/vulkan/pvr_cmd_buffer.h
+index 03353a5..af12dea 100644
+--- a/vulkan/pvr_cmd_buffer.h
++++ b/vulkan/pvr_cmd_buffer.h
+@@ -62,6 +62,9 @@ struct pvr_transfer_cmd_surface {
+ 
+    enum pvr_memlayout mem_layout;
+ 
++   /* pvr_image::store_rotation; width and height are those before turning. */
++   unsigned rotation;
++
+    uint32_t sample_count;
+ };
+ 
 diff --git a/vulkan/pvr_image.c b/vulkan/pvr_image.c
 index 693e532..be95f68 100644
 --- a/vulkan/pvr_image.c
@@ -219,8 +577,55 @@ index 14a6fc0..9869113 100644
  /* Gets the first plane and asserts we only have one plane. For use in areas
   * where we never want to deal with multiplanar images.
   */
+diff --git a/vulkan/pvr_job_common.h b/vulkan/pvr_job_common.h
+index 977aa3d..bfff2c4 100644
+--- a/vulkan/pvr_job_common.h
++++ b/vulkan/pvr_job_common.h
+@@ -77,6 +77,8 @@ struct pvr_pbe_surf_params {
+ 
+    pvr_dev_addr_t addr;
+    enum pvr_memlayout mem_layout;
++   /* Clockwise quarter turns from the render to memory, linear only. */
++   unsigned rotation;
+    uint32_t stride;
+ 
+    /* Depth size for renders */
+@@ -112,6 +114,33 @@ struct pvr_pbe_render_params {
+    uint32_t mrt_index;
+ };
+ 
++/* With a rotation, the PBE counts the turned axes from the far edge of the clip
++ * area and not from the one of the surface. width and height are those of the
++ * render, pitch is the one in memory, in bytes.
++ */
++static inline uint64_t
++pvr_pbe_rotation_offset(unsigned rotation,
++                        uint32_t width,
++                        uint32_t height,
++                        uint32_t pitch,
++                        uint32_t cpp,
++                        const struct pvr_pbe_render_params *render_params)
++{
++   const uint64_t right = width - 1 - render_params->max_x_clip;
++   const uint64_t below = height - 1 - render_params->max_y_clip;
++
++   switch (rotation) {
++   case 1:
++      return below * cpp;
++   case 2:
++      return below * pitch + right * cpp;
++   case 3:
++      return right * pitch;
++   default:
++      return 0;
++   }
++}
++
+ #ifdef PVR_PER_ARCH
+ 
+ void PVR_PER_ARCH(pbe_pack_state)(
 diff --git a/vulkan/pvr_mrt.h b/vulkan/pvr_mrt.h
-index 707110b..fc1a2e9 100644
+index 707110b..4db8e23 100644
 --- a/vulkan/pvr_mrt.h
 +++ b/vulkan/pvr_mrt.h
 @@ -134,6 +134,13 @@ struct pvr_load_op {
@@ -237,11 +642,48 @@ index 707110b..fc1a2e9 100644
        /* The format to write to the output regs. */
        VkFormat dest_vk_format[PVR_LOAD_OP_CLEARS_LOADS_MAX_RTS];
  
+@@ -226,6 +233,14 @@ VkResult PVR_PER_ARCH(mrt_load_ops_setup)(struct pvr_cmd_buffer *cmd_buffer,
+ 
+ #   define pvr_arch_mrt_load_ops_setup PVR_PER_ARCH(mrt_load_ops_setup)
+ 
++VkResult PVR_PER_ARCH(mrt_load_op_for_attachments)(
++   struct pvr_cmd_buffer *cmd_buffer,
++   const struct pvr_load_op **load_op,
++   struct pvr_load_op *storage);
++
++#   define pvr_arch_mrt_load_op_for_attachments \
++      PVR_PER_ARCH(mrt_load_op_for_attachments)
++
+ void PVR_PER_ARCH(mrt_load_op_state_cleanup)(struct pvr_device *device,
+                                              const VkAllocationCallbacks *alloc,
+                                              struct pvr_load_op_state *state);
+diff --git a/vulkan/pvr_transfer_frag_store.c b/vulkan/pvr_transfer_frag_store.c
+index 89dc066..3951c77 100644
+--- a/vulkan/pvr_transfer_frag_store.c
++++ b/vulkan/pvr_transfer_frag_store.c
+@@ -124,7 +124,7 @@ static uint32_t pvr_transfer_frag_shader_key(
+    hash |= layer->sample;
+ 
+    shift_hash(hash, 1U);
+-   hash |= (uint32_t)false;
++   hash |= (uint32_t)layer->swap_xy;
+ 
+    shift_hash(hash, 1U);
+    hash |= (uint32_t)false;
 diff --git a/vulkan/pvr_usc.c b/vulkan/pvr_usc.c
-index 7c86d01..562315b 100644
+index 7c86d01..aed7efe 100644
 --- a/vulkan/pvr_usc.c
 +++ b/vulkan/pvr_usc.c
-@@ -1218,6 +1218,27 @@ pco_shader *pvr_uscgen_loadop(pco_ctx *ctx, struct pvr_load_op *load_op)
+@@ -867,6 +867,8 @@ pvr_uscgen_tq_frag_coords(nir_builder *b,
+          nir_vec2(b,
+                   nir_load_preamble(b, 1, 32, .base = *next_sh + base_sh + 1),
+                   nir_load_preamble(b, 1, 32, .base = *next_sh + base_sh + 3));
++      if (layer_props->swap_xy)
++         coords = nir_vec2(b, nir_channel(b, coords, 1), nir_channel(b, coords, 0));
+       coords = nir_ffma_weak(b, coords, mult, add);
+       *next_sh += 4;
+    }
+@@ -1218,6 +1220,27 @@ pco_shader *pvr_uscgen_loadop(pco_ctx *ctx, struct pvr_load_op *load_op)
           assert(var);
           unsigned chans = glsl_get_vector_elements(var->type);
  
@@ -269,7 +711,7 @@ index 7c86d01..562315b 100644
           pco_smp_params params = {
              .tex_state = tex_state,
              .smp_state = smp_state,
-@@ -1225,7 +1246,7 @@ pco_shader *pvr_uscgen_loadop(pco_ctx *ctx, struct pvr_load_op *load_op)
+@@ -1225,7 +1248,7 @@ pco_shader *pvr_uscgen_loadop(pco_ctx *ctx, struct pvr_load_op *load_op)
              .dest_type = nir_get_nir_type_for_glsl_type(var->type),
  
              .nncoords = true,
@@ -277,6 +719,20 @@ index 7c86d01..562315b 100644
 +            .coords = rt_coords,
  
              .sampler_dim = msaa ? GLSL_SAMPLER_DIM_MS : GLSL_SAMPLER_DIM_2D,
+ 
+diff --git a/vulkan/pvr_usc.h b/vulkan/pvr_usc.h
+index 67b3ccd..7cbdb1d 100644
+--- a/vulkan/pvr_usc.h
++++ b/vulkan/pvr_usc.h
+@@ -88,6 +88,9 @@ struct pvr_tq_shader_properties {
+        */
+       enum pvr_int_coord_set_floats layer_floats;
+ 
++      /* Texture x comes from screen y and the other way round. */
++      bool swap_xy;
++
+       /* Unaligned texture address in bytes. */
+       uint32_t byte_unwind;
  
 diff --git a/vulkan/pvr_wsi.c b/vulkan/pvr_wsi.c
 index 55132ab..b068213 100644
@@ -291,7 +747,7 @@ index 55132ab..b068213 100644
     pdevice->vk.wsi_device = &pdevice->wsi_device;
  
 diff --git a/vulkan/rogue/pvr_blit.c b/vulkan/rogue/pvr_blit.c
-index 6948b4b..03ea92d 100644
+index 6948b4b..14e4042 100644
 --- a/vulkan/rogue/pvr_blit.c
 +++ b/vulkan/rogue/pvr_blit.c
 @@ -21,6 +21,7 @@
@@ -302,10 +758,11 @@ index 6948b4b..03ea92d 100644
  #include <assert.h>
  #include <stdbool.h>
  #include <stddef.h>
-@@ -221,6 +222,10 @@ static void pvr_setup_transfer_surface(struct pvr_device *device,
+@@ -221,6 +222,11 @@ static void pvr_setup_transfer_surface(struct pvr_device *device,
  
     surface->vk_format = format;
     surface->mem_layout = image->memlayout;
++   surface->rotation = image->store_rotation;
 +   pvr_rot_log(image, "transfer");
 +   if (!access("/tmp/rot/trace", F_OK))
 +      fprintf(stderr, "TR T %ux%u %lx\n", image->vk.extent.width,
@@ -351,7 +808,7 @@ index 3d2cd7d..7d88d38 100644
     const uint32_t *num_modifiers;
     const uint64_t *const *modifiers;
 diff --git a/wsi/wsi_common_wayland.c b/wsi/wsi_common_wayland.c
-index 7f1c46a..667be2b 100644
+index 7f1c46a..2832293 100644
 --- a/wsi/wsi_common_wayland.c
 +++ b/wsi/wsi_common_wayland.c
 @@ -208,6 +208,7 @@ struct wsi_wl_swapchain {
@@ -362,7 +819,101 @@ index 7f1c46a..667be2b 100644
     uint32_t drm_format;
     enum wl_shm_format shm_format;
  
-@@ -1520,7 +1521,8 @@ registry_handle_global(void *data, struct wl_registry *registry,
+@@ -1502,6 +1503,93 @@ static const struct wp_presentation_listener presentation_listener = {
+ #define MESA_WL_FIXES_VERSION 1
+ #endif
+ 
++struct wsi_wl_output_query {
++   struct wl_output *output;
++   unsigned count;
++   int32_t transform;
++};
++
++static void
++output_query_geometry(void *data, struct wl_output *output, int32_t x,
++                      int32_t y, int32_t physical_width,
++                      int32_t physical_height, int32_t subpixel,
++                      const char *make, const char *model, int32_t transform)
++{
++   struct wsi_wl_output_query *query = data;
++
++   query->transform = transform;
++}
++
++static void
++output_query_mode(void *data, struct wl_output *output, uint32_t flags,
++                  int32_t width, int32_t height, int32_t refresh)
++{
++}
++
++static const struct wl_output_listener output_query_listener = {
++   .geometry = output_query_geometry,
++   .mode = output_query_mode,
++};
++
++static void
++output_query_global(void *data, struct wl_registry *registry, uint32_t name,
++                    const char *interface, uint32_t version)
++{
++   struct wsi_wl_output_query *query = data;
++
++   if (strcmp(interface, wl_output_interface.name) || query->count++)
++      return;
++
++   query->output = wl_registry_bind(registry, name, &wl_output_interface, 1);
++   if (query->output)
++      wl_output_add_listener(query->output, &output_query_listener, query);
++}
++
++static void
++output_query_global_remove(void *data, struct wl_registry *registry,
++                           uint32_t name)
++{
++}
++
++static const struct wl_registry_listener output_query_registry_listener = {
++   output_query_global,
++   output_query_global_remove,
++};
++
++/* Returns the transform of the only output. Binding a wl_output on the
++ * application's connection would put it in the wl_surface.enter events the
++ * application gets, so ask on a connection of our own.
++ */
++static enum wl_output_transform
++wsi_wl_query_output_transform(void)
++{
++   struct wsi_wl_output_query query = { .transform = WL_OUTPUT_TRANSFORM_NORMAL };
++   struct wl_registry *registry;
++   struct wl_display *display;
++
++   /* wl_display_connect() would take over the socket. */
++   if (os_get_option("WAYLAND_SOCKET"))
++      return WL_OUTPUT_TRANSFORM_NORMAL;
++
++   display = wl_display_connect(NULL);
++   if (!display)
++      return WL_OUTPUT_TRANSFORM_NORMAL;
++
++   registry = wl_display_get_registry(display);
++   if (registry) {
++      wl_registry_add_listener(registry, &output_query_registry_listener,
++                               &query);
++      wl_display_roundtrip(display);
++      wl_display_roundtrip(display);
++      if (query.output)
++         wl_output_destroy(query.output);
++      wl_registry_destroy(registry);
++   }
++   wl_display_disconnect(display);
++
++   return query.count == 1 ? query.transform : WL_OUTPUT_TRANSFORM_NORMAL;
++}
++
+ static void
+ registry_handle_global(void *data, struct wl_registry *registry,
+                        uint32_t name, const char *interface, uint32_t version)
+@@ -1520,7 +1608,8 @@ registry_handle_global(void *data, struct wl_registry *registry,
                               MIN2(version, ZWP_LINUX_BUFFER_PARAMS_V1_SET_SAMPLING_DEVICE_SINCE_VERSION));
           zwp_linux_dmabuf_v1_add_listener(display->wl_dmabuf,
                                            &dmabuf_listener, display);
@@ -372,7 +923,7 @@ index 7f1c46a..667be2b 100644
           display->wl_syncobj =
              wl_registry_bind(registry, name, &wp_linux_drm_syncobj_manager_v1_interface, 1);
  #ifdef MESA_WL_FIXES_VERSION
-@@ -3754,8 +3756,8 @@ wsi_wl_image_init(struct wsi_wl_swapchain *chain,
+@@ -3754,8 +3843,8 @@ wsi_wl_image_init(struct wsi_wl_swapchain *chain,
  
        struct wl_buffer *buffer =
           zwp_linux_buffer_params_v1_create_immed(params,
@@ -383,7 +934,7 @@ index 7f1c46a..667be2b 100644
                                                   chain->drm_format,
                                                   0);
        zwp_linux_buffer_params_v1_destroy(params);
-@@ -3920,7 +3922,7 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+@@ -3920,7 +4009,7 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
     /* We need to allocate the chain handle early, since display initialization code relies on it.
      * We do not know the actual image count until we have initialized the display handle,
      * so allocate conservatively in case we need to bump the image count. */
@@ -392,7 +943,7 @@ index 7f1c46a..667be2b 100644
     chain = vk_zalloc(pAllocator, size, 8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
     if (chain == NULL)
        return VK_ERROR_OUT_OF_HOST_MEMORY;
-@@ -3998,6 +4000,8 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+@@ -3998,6 +4087,8 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
           num_images = MAX2(min_images, num_images);
     }
  
@@ -401,7 +952,7 @@ index 7f1c46a..667be2b 100644
     VkPresentModeKHR present_mode = wsi_swapchain_get_present_mode(wsi_device, pCreateInfo);
  
     chain->color.colorspace = pCreateInfo->imageColorSpace;
-@@ -4054,6 +4058,28 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
+@@ -4054,6 +4145,47 @@ wsi_wl_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
        }
        buffer_type = WSI_WL_BUFFER_NATIVE;
        image_params = &drm_image_params.base;
@@ -411,18 +962,37 @@ index 7f1c46a..667be2b 100644
 +          pCreateInfo->preTransform == VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR &&
 +          wl_proxy_get_version((struct wl_proxy *)wsi_wl_surface->wayland_surface.wrapper) >=
 +          WL_SURFACE_SET_BUFFER_TRANSFORM_SINCE_VERSION) {
-+         switch (debug_get_num_option("MESA_VK_WSI_WL_STORE_ROTATION", 0)) {
++         enum wl_output_transform transform = WL_OUTPUT_TRANSFORM_NORMAL;
++
++         switch (debug_get_num_option("MESA_VK_WSI_WL_STORE_ROTATION", -1)) {
++         case 0:
++            transform = WL_OUTPUT_TRANSFORM_NORMAL;
++            break;
 +         case 90:
-+            chain->store_rotation = 3;
-+            chain->buffer_transform = WL_OUTPUT_TRANSFORM_90;
++            transform = WL_OUTPUT_TRANSFORM_90;
 +            break;
 +         case 180:
-+            chain->store_rotation = 2;
-+            chain->buffer_transform = WL_OUTPUT_TRANSFORM_180;
++            transform = WL_OUTPUT_TRANSFORM_180;
 +            break;
 +         case 270:
-+            chain->store_rotation = 1;
-+            chain->buffer_transform = WL_OUTPUT_TRANSFORM_270;
++            transform = WL_OUTPUT_TRANSFORM_270;
++            break;
++         default: {
++            int64_t t = os_time_get_nano();
++            transform = wsi_wl_query_output_transform();
++            fprintf(stderr, "ROT angle %d, asked in %.2f ms\n", transform * 90, (os_time_get_nano() - t) / 1e6);
++            break;
++         }
++         }
++
++         switch (transform) {
++         case WL_OUTPUT_TRANSFORM_90:
++         case WL_OUTPUT_TRANSFORM_180:
++         case WL_OUTPUT_TRANSFORM_270:
++            chain->buffer_transform = transform;
++            chain->store_rotation = 4 - transform;
++            break;
++         default:
 +            break;
 +         }
 +         drm_image_params.store_rotation = chain->store_rotation;

@@ -20,7 +20,7 @@ coordinates when it loads it back. GL programs get there with `MESA_LOADER_DRIVE
 Scripts: `gl.sh`, `brot.sh` (Brotato's title screen without sound), `fb.py` (which picture the display shows), `jobs.py`.
 
 Smaller render areas: the turned picture moves, because the hardware counts from the far edge of the area (pbe.c with `AREA=`); corrected with an
-offset on the start address, calculated but not run on a partial area yet.
+offset on the start address, checked with `ops.c`.
 
 | | fps |
 |---|---|
@@ -35,4 +35,17 @@ offset on the start address, calculated but not run on a partial area yet.
   mailbox/immediate and a fifth picture changed nothing; hiding the explicit sync protocol in the driver did. Suspected reason: KWin patch 0005 skips the
   wait only for implicit fences.
 - Brotato loads the window picture back every frame, on both routes. Its main pass takes about 24 ms of GPU time per frame.
-- Not tested: whether a turned load gives the right picture (Brotato draws over it), readback, blits to the window, other programs, KWin popups/overlays.
+
+### All kinds of access, and the angle
+
+`ops.c`/`ops.sh` (results: `ops.txt`) ask for the turned storage directly, without a window, and compare every pixel with the same operation on a normal
+picture: 25 operations at 3 angles and 2 sizes. Continuing a picture (whole/part, render pass/dynamic), clearing, reading back, uploading, copying and
+unsmoothed scaling are exact. Smoothly scaled copies differ by one colour step in under 0.7 % of the pixels they cover.
+
+- Copies into a turned picture use the PBE rotation as well, copies out of one swap the axes in the copy shader (`coords * scale + offset`).
+- Render passes make their load programs before the picture is known; a fitting one is taken from the device's cache when the pass starts.
+- Binding a second `wl_output` on the program's connection crashes SDL (KWin reports `wl_surface.enter` with it), so the driver asks for the angle on a
+  connection of its own: 1.4-1.6 ms per swapchain. Only used if there is exactly one display. An outdated angle costs speed, not the right picture.
+  Probably not acceptable upstream like this; `wl_surface.preferred_buffer_transform` only reaches the program itself.
+- Without any angle setting: glmark2 352 fps (275 unturned), Brotato title 32 fps (implicit sync).
+- Open: a program that uses its window picture as a texture gets it turned. The driver logs this ("ROT sampled"); neither program did it.
