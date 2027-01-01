@@ -49,3 +49,17 @@ unsmoothed scaling are exact. Smoothly scaled copies differ by one colour step i
   Probably not acceptable upstream like this; `wl_surface.preferred_buffer_transform` only reaches the program itself.
 - Without any angle setting: glmark2 352 fps (275 unturned), Brotato title 32 fps (implicit sync).
 - Open: a program that uses its window picture as a texture gets it turned. The driver logs this ("ROT sampled"); neither program did it.
+
+### Menu, RetroArch, KWin
+
+`kwin-attach-explicit-fences.patch`: KWIN_NO_IMPLICIT_FENCE_WAIT for explicit sync. `99-zink.conf`: in /usr/share/drirc.d it sends all OpenGL programs through the Vulkan
+window code, no switch per program (glmark2 253 -> 323 fps, menu).
+
+- Menu: turned picture identical, scanned out directly, KWin CPU 12 -> 4 %.
+- Brotato title: 32 fps with the KWin patch, 24 without (29 on the old window route).
+- Rogue Squadron (seconds 60-90, N64 = OpenGL), unpatched KWin: turned by the driver 36.5-36.6 fps, by RetroArch 36.8-37.1; by KWin 33.5 (patched KWin).
+- **Patched KWin + N64 through the Vulkan window code: 54-245 stutters per minute**, 2-12 with either one alone. Cause not known. These programs use mailbox and
+  wait for the frame callback in EGL, not wp_fifo, so the fifo exception in the patch does not help. Do not use the KWin patch like this.
+- Super Mario World (Vulkan in RetroArch), turned by the driver: 50.1 fps, no stutters, one 15 s run.
+- Trap: the menu start runs `systemctl import-environment`, so a variable in a test drop-in of essway leaks into KWin and every game until
+  `systemctl unset-environment`. It was set in the runs 221305-225634 and the "+m" ones; those N64 runs used the new window route.

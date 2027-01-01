@@ -1,0 +1,61 @@
+From: Leonard Widler <leow149@lucidmail.xyz>
+Date: Fri, 1 Jan 2027 22:30:00 +0100
+Subject: [PATCH] transaction: attach explicit fences to the buffer
+
+KWIN_NO_IMPLICIT_FENCE_WAIT=1 does not cover explicitly synced buffers.
+Attach the fence of the acquire point to the dma-buf, scanout and the GPU
+wait for it there. Wait like before if there is no fence yet, or if the
+client queues its frames with wp_fifo: those would stutter.
+---
+--- a/src/wayland/transaction.cpp
++++ b/src/wayland/transaction.cpp
+@@ -206,6 +206,37 @@
+     apply(presentationTimestamp);
+ }
+ 
++// Attaches the fence of the acquire point to the buffer, as if the client had
++// used implicit sync. Fails if the client has not submitted its rendering yet.
++static bool attachAcquireFence(const TransactionEntry &entry)
++{
++#if defined(Q_OS_LINUX)
++    const DmaBufAttributes *attributes = entry.buffer->dmabufAttributes();
++    if (!attributes) {
++        return false;
++    }
++
++    const auto &acquirePoint = entry.state->acquirePoint;
++    const FileDescriptor syncFile = acquirePoint.timeline->exportSyncFile(acquirePoint.point);
++    if (!syncFile.isValid()) {
++        return false;
++    }
++
++    for (int i = 0; i < attributes->planeCount; ++i) {
++        dma_buf_import_sync_file request{
++            .flags = DMA_BUF_SYNC_WRITE,
++            .fd = syncFile.get(),
++        };
++        if (drmIoctl(attributes->fd[i].get(), DMA_BUF_IOCTL_IMPORT_SYNC_FILE, &request) != 0) {
++            return false;
++        }
++    }
++    return true;
++#else
++    return false;
++#endif
++}
++
+ void Transaction::commit()
+ {
+     for (TransactionEntry &entry : m_entries) {
+@@ -216,7 +247,10 @@
+         if ((entry.state->committed & SurfaceState::Field::Buffer) && entry.state->buffer) {
+             // Avoid applying the transaction until all graphics buffers have become idle.
+             if (entry.state->acquirePoint.timeline) {
+-                watchSyncObj(&entry);
++                // Frames in a fifo queue are paced by the barrier, show those when they are done.
++                if (s_waitForImplicitFences || entry.state->hasFifoWaitCondition || !attachAcquireFence(entry)) {
++                    watchSyncObj(&entry);
++                }
+             } else if (s_waitForImplicitFences) {
+                 watchDmaBuf(&entry);
+             }
