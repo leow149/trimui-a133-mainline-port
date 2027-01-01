@@ -1,0 +1,243 @@
+diff --git a/gl/src/egl/drivers/dri2/egl_dri2.h b/gl/src/egl/drivers/dri2/egl_dri2.h
+index bf997b1..8a23b4c 100644
+--- a/gl/src/egl/drivers/dri2/egl_dri2.h
++++ b/gl/src/egl/drivers/dri2/egl_dri2.h
+@@ -321,6 +321,7 @@ struct dri2_egl_surface {
+    struct wl_display *wl_dpy_wrapper;
+    struct wl_drm *wl_drm_wrapper;
+    struct wl_callback *throttle_callback;
++   int store_transform; /* enum wl_output_transform, buffers are stored with it */
+    struct zwp_linux_dmabuf_feedback_v1 *wl_dmabuf_feedback;
+    struct dmabuf_feedback dmabuf_feedback, pending_dmabuf_feedback;
+    struct loader_wayland_presentation wayland_presentation;
+diff --git a/gl/src/egl/drivers/dri2/platform_wayland.c b/gl/src/egl/drivers/dri2/platform_wayland.c
+index 30f9ca1..49f5083 100644
+--- a/gl/src/egl/drivers/dri2/platform_wayland.c
++++ b/gl/src/egl/drivers/dri2/platform_wayland.c
+@@ -688,6 +688,113 @@ dri2_wl_modifiers_have_common(struct u_vector *modifiers1,
+ /**
+  * Called via eglCreateWindowSurface(), drv->CreateWindowSurface().
+  */
++struct dri2_wl_output_query {
++   struct wl_output *output;
++   unsigned count;
++   int32_t transform;
++};
++
++static void
++output_query_geometry(void *data, struct wl_output *output, int32_t x,
++                      int32_t y, int32_t physical_width,
++                      int32_t physical_height, int32_t subpixel,
++                      const char *make, const char *model, int32_t transform)
++{
++   struct dri2_wl_output_query *query = data;
++
++   query->transform = transform;
++}
++
++static void
++output_query_mode(void *data, struct wl_output *output, uint32_t flags,
++                  int32_t width, int32_t height, int32_t refresh)
++{
++}
++
++static const struct wl_output_listener output_query_listener = {
++   .geometry = output_query_geometry,
++   .mode = output_query_mode,
++};
++
++static void
++output_query_global(void *data, struct wl_registry *registry, uint32_t name,
++                    const char *interface, uint32_t version)
++{
++   struct dri2_wl_output_query *query = data;
++
++   if (strcmp(interface, wl_output_interface.name) || query->count++)
++      return;
++
++   query->output = wl_registry_bind(registry, name, &wl_output_interface, 1);
++   if (query->output)
++      wl_output_add_listener(query->output, &output_query_listener, query);
++}
++
++static void
++output_query_global_remove(void *data, struct wl_registry *registry,
++                           uint32_t name)
++{
++}
++
++static const struct wl_registry_listener output_query_registry_listener = {
++   output_query_global,
++   output_query_global_remove,
++};
++
++/* Returns the transform of the only output. Binding a wl_output on the
++ * application's connection would put it in the wl_surface.enter events the
++ * application gets, so ask on a connection of our own.
++ */
++static enum wl_output_transform
++dri2_wl_query_output_transform(void)
++{
++   struct dri2_wl_output_query query = { .transform = WL_OUTPUT_TRANSFORM_NORMAL };
++   struct wl_registry *registry;
++   struct wl_display *display;
++
++   /* wl_display_connect() would take over the socket. */
++   if (os_get_option("WAYLAND_SOCKET"))
++      return WL_OUTPUT_TRANSFORM_NORMAL;
++
++   display = wl_display_connect(NULL);
++   if (!display)
++      return WL_OUTPUT_TRANSFORM_NORMAL;
++
++   registry = wl_display_get_registry(display);
++   if (registry) {
++      wl_registry_add_listener(registry, &output_query_registry_listener,
++                               &query);
++      wl_display_roundtrip(display);
++      wl_display_roundtrip(display);
++      if (query.output)
++         wl_output_destroy(query.output);
++      wl_registry_destroy(registry);
++   }
++   wl_display_disconnect(display);
++
++   return query.count == 1 ? query.transform : WL_OUTPUT_TRANSFORM_NORMAL;
++}
++
++static int
++dri2_wl_store_transform(void)
++{
++   switch (debug_get_num_option("MESA_EGL_WL_STORE_ROTATION", -1)) {
++   case 0:
++      return WL_OUTPUT_TRANSFORM_NORMAL;
++   case 90:
++      return WL_OUTPUT_TRANSFORM_90;
++   case 180:
++      return WL_OUTPUT_TRANSFORM_180;
++   case 270:
++      return WL_OUTPUT_TRANSFORM_270;
++   default: {
++      int transform = dri2_wl_query_output_transform();
++
++      return transform <= WL_OUTPUT_TRANSFORM_270 ? transform : WL_OUTPUT_TRANSFORM_NORMAL;
++   }
++   }
++}
++
+ static _EGLSurface *
+ dri2_wl_create_window_surface(_EGLDisplay *disp, _EGLConfig *conf,
+                               void *native_window, const EGLint *attrib_list)
+@@ -835,6 +942,11 @@ dri2_wl_create_window_surface(_EGLDisplay *disp, _EGLConfig *conf,
+    }
+ 
+    dri2_surf->wl_win = window;
++   if (!dri2_dpy->kopper && !dri2_dpy->swrast &&
++       dri2_dpy->fd_render_gpu == dri2_dpy->fd_display_gpu) {
++      dri2_surf->store_transform = dri2_wl_store_transform();
++      fprintf(stderr, "ROT egl transform %d\n", dri2_surf->store_transform);
++   }
+    dri2_surf->wl_win->driver_private = dri2_surf;
+    dri2_surf->wl_win->destroy_window_callback = destroy_window_callback;
+    if (!dri2_dpy->swrast_not_kms)
+@@ -1329,7 +1441,8 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
+    if (dri2_surf->back == NULL)
+       return -1;
+ 
+-   use_flags = __DRI_IMAGE_USE_SHARE | __DRI_IMAGE_USE_BACKBUFFER;
++   use_flags = __DRI_IMAGE_USE_SHARE | __DRI_IMAGE_USE_BACKBUFFER |
++               ((4 - dri2_surf->store_transform) & 3) << __DRI_IMAGE_USE_ROTATION_SHIFT;
+ 
+    if (dri2_surf->base.ProtectedContent) {
+       /* Protected buffers can't be read from another GPU */
+@@ -1644,6 +1757,9 @@ create_wl_buffer(struct dri2_egl_display *dri2_dpy,
+    if (!query)
+       return NULL;
+ 
++   if (dri2_surf && (dri2_surf->store_transform & 1))
++      SWAP(width, height);
++
+    query = dri2_query_image(image, __DRI_IMAGE_ATTRIB_NUM_PLANES,
+                                        &num_planes);
+    if (!query)
+@@ -1783,7 +1899,7 @@ try_damage_buffer(struct dri2_egl_surface *dri2_surf, const EGLint *rects,
+        WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION)
+       return EGL_FALSE;
+ 
+-   if (n_rects == 0) {
++   if (n_rects == 0 || dri2_surf->store_transform) {
+       wl_surface_damage_buffer(dri2_surf->wayland_surface.wrapper, 0, 0,
+                                INT32_MAX, INT32_MAX);
+    } else {
+@@ -1902,6 +2018,10 @@ dri2_wl_swap_buffers(_EGLDisplay *disp, _EGLSurface *draw,
+    dri2_surf->dx = 0;
+    dri2_surf->dy = 0;
+ 
++   if (dri2_surf->store_transform)
++      wl_surface_set_buffer_transform(dri2_surf->wayland_surface.wrapper,
++                                      dri2_surf->store_transform);
++
+    /* If the compositor doesn't support damage_buffer, we deliberately
+     * ignore the damage region and post maximum damage, due to
+     * https://bugs.freedesktop.org/78190 */
+diff --git a/gl/src/gallium/drivers/zink/zink_resource.c b/gl/src/gallium/drivers/zink/zink_resource.c
+index 94777b8..fe0877b 100644
+--- a/gl/src/gallium/drivers/zink/zink_resource.c
++++ b/gl/src/gallium/drivers/zink/zink_resource.c
+@@ -38,6 +38,7 @@
+ #endif
+ 
+ #include "vk_format.h"
++#include "vk_internal_exts.h"
+ #include "util/u_blitter.h"
+ #include "util/u_debug.h"
+ #include "util/format/u_format.h"
+@@ -1481,6 +1482,7 @@ filter_external_image_export_types(struct zink_screen *screen,
+ }
+  
+ struct image_pnext_state {
++   struct wsi_image_create_info wici;
+    VkExternalMemoryImageCreateInfo emici;
+    VkImageDrmFormatModifierExplicitCreateInfoEXT idfmeci;
+    VkImageDrmFormatModifierListCreateInfoEXT idfmlci;
+@@ -1510,6 +1512,15 @@ setup_image_pnext(struct zink_screen *screen, const struct pipe_resource *templ,
+ 
+    filter_external_image_export_types(screen, ici, mod, alloc_info);
+ 
++   if ((templ->flags >> 24) & 3) {
++      s->wici = (struct wsi_image_create_info) {
++         .sType = VK_STRUCTURE_TYPE_WSI_IMAGE_CREATE_INFO_MESA,
++         .pNext = ici->pNext,
++         .store_rotation = (templ->flags >> 24) & 3,
++      };
++      ici->pNext = &s->wici;
++   }
++
+    if (alloc_info->shared || alloc_info->external) {
+       s->emici.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
+       s->emici.pNext = ici->pNext;
+diff --git a/gl/src/gallium/frontends/dri/dri2.c b/gl/src/gallium/frontends/dri/dri2.c
+index b8b732c..d891319 100644
+--- a/gl/src/gallium/frontends/dri/dri2.c
++++ b/gl/src/gallium/frontends/dri/dri2.c
+@@ -909,6 +909,7 @@ dri_create_image(struct dri_screen *screen,
+    templ.height0 = height;
+    templ.depth0 = 1;
+    templ.array_size = 1;
++   templ.flags = ((use >> __DRI_IMAGE_USE_ROTATION_SHIFT) & 3) << 24;
+ 
+    if (modifiers)
+       img->texture =
+diff --git a/gl/src/gallium/include/mesa_interface.h b/gl/src/gallium/include/mesa_interface.h
+index c55024f..ce12886 100644
+--- a/gl/src/gallium/include/mesa_interface.h
++++ b/gl/src/gallium/include/mesa_interface.h
+@@ -434,6 +434,8 @@ enum dri_loader_cap {
+ #define __DRI_IMAGE_USE_PROTECTED       0x0020
+ #define __DRI_IMAGE_USE_PRIME_BUFFER    0x0040
+ #define __DRI_IMAGE_USE_FRONT_RENDERING 0x0080
++/* Two bits: clockwise quarter turns from the image to its memory */
++#define __DRI_IMAGE_USE_ROTATION_SHIFT  16
+ 
+ 
+ #define __DRI_IMAGE_TRANSFER_READ            0x1

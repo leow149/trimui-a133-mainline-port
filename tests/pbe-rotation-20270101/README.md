@@ -85,3 +85,19 @@ window code, no switch per program (glmark2 253 -> 323 fps, menu).
 - KWin cannot tell Brotato (gains from not waiting) and N64 (loses) apart: both use mailbox and wait for the frame callback.
 
 So: no KWin patch, and OpenGL stays on the old route. To turn OpenGL pictures, the old route (EGL dri2 on Wayland) needs the turned storage itself.
+
+## OpenGL on its normal route (EGL dri2), 2 January
+
+`egl-pictures.diff`: EGL asks for the angle when a window is created (own connection as above), passes it as two bits with the picture's use flags, Zink chains it to
+the image (`wsi_image_create_info::store_rotation`), the PowerVR driver does the rest as before. Original KWin, no setting per program, no change of route.
+
+| | today | turned |
+|---|---|---|
+| glmark2 texture, fullscreen | 257 fps | 388 fps |
+| Brotato title | 29 fps | 32 fps |
+| Rogue Squadron, two 30 s runs | 37.3 / 36.7 fps, 4 / 4 stutters per min (RetroArch turns) | 38.9 / 36.4 fps, 6 / 6 (RetroArch's turning switched off) |
+| Menu | KWin 12 % CPU | 5 %, 50 pixels differ from before |
+
+No GPU faults. Open: no check that the Vulkan driver knows the angle (an older one would show a wrong picture); damage is always the whole window; a program that
+sets a buffer transform itself (DraStic's and PPSSPP's setting) must not get a second one, today the output is unrotated for those; sampling the window
+picture; only tried with fullscreen windows; the angle is read once per window.
