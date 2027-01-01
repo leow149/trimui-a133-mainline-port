@@ -63,3 +63,7 @@ Run by hand with the 3D settings off: below 5 fps in 130 of 986 samples, partly 
 handheld during the game. In one freeze (`where.c`, 28 samples) the main thread waited for driver code: 25 in libgallium, 3 in
 libGLdispatch, wchan `squashfs_decompress`, more system (331 s) than user time (257 s) in total. The system image uses 1 MiB zstd blocks, the
 kernel SQUASHFS_FILE_CACHE and SQUASHFS_DECOMP_SINGLE. Test: uncompressed copies of engine and libraries in `plain/` on ext4.
+
+Same with engine and 43 of 50 libraries uncompressed on ext4 (`plain/`), 25 min, no connection during the game: below 5 fps in 1.2 %
+of the samples (13.2 % before), 20 fps or more in 91 % (65 %), fps counter standing still for 10 s or longer 33 s in total (512 s).
+The run before had ssh connections and a search in it, so part of the difference comes from those.
