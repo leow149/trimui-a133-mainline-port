@@ -90,10 +90,10 @@ index 55997db..b3329bb 100644
           break;
 diff --git a/vulkan/pvr_host_image_copy.c b/vulkan/pvr_host_image_copy.c
 new file mode 100644
-index 0000000..79ac733
+index 0000000..a765848
 --- /dev/null
 +++ b/vulkan/pvr_host_image_copy.c
-@@ -0,0 +1,545 @@
+@@ -0,0 +1,567 @@
 +/* SPDX-License-Identifier: MIT */
 +
 +#include <stdint.h>
@@ -121,6 +121,7 @@ index 0000000..79ac733
 +#endif
 +
 +#define PVR_HIC_TILE_DIM 8U
++#define PVR_HIC_STRIP_STRIDE 1024U
 +
 +struct pvr_hic_level {
 +   uint8_t *map;
@@ -297,7 +298,9 @@ index 0000000..79ac733
 +   const bool can_tile = bits >= util_logbase2(dim);
 +   const uint32_t x1 = x0 + width;
 +   const uint32_t y1 = y0 + height;
++   const uint32_t strip_width = ROUND_DOWN_TO(PVR_HIC_STRIP_STRIDE / cpp, dim);
 +   uint8_t order[PVR_HIC_TILE_DIM][PVR_HIC_TILE_DIM];
++   uint8_t strip[PVR_HIC_TILE_DIM * PVR_HIC_STRIP_STRIDE];
 +
 +   for (uint32_t y = 0; y < dim; y++) {
 +      for (uint32_t x = 0; x < dim; x++)
@@ -307,6 +310,8 @@ index 0000000..79ac733
 +   for (uint32_t ty = ROUND_DOWN_TO(y0, dim); ty < y1; ty += dim) {
 +      const uint32_t ys = MAX2(ty, y0);
 +      const uint32_t ye = MIN2(ty + dim, y1);
++      uint32_t strip_x0 = 0;
++      uint32_t strip_x1 = 0;
 +
 +      for (uint32_t tx = ROUND_DOWN_TO(x0, dim); tx < x1; tx += dim) {
 +         const uint32_t xs = MAX2(tx, x0);
@@ -320,15 +325,32 @@ index 0000000..79ac733
 +            uint8_t *row = host + (uint64_t)(ty - y0) * host_stride +
 +                           (uint64_t)(tx - x0) * cpp;
 +
-+            if (to_image && pvr_hic_twiddle_tile(tile, row, host_stride, cpp)) {
-+               memcpy(img, tile, dim * dim * cpp);
-+               continue;
++            uint64_t row_stride = host_stride;
++
++            if (to_image) {
++               if (tx >= strip_x1) {
++                  strip_x0 = tx;
++                  strip_x1 = MIN2(tx + strip_width, x1);
++
++                  for (uint32_t y = 0; y < dim; y++) {
++                     memcpy(&strip[y * PVR_HIC_STRIP_STRIDE],
++                            row + y * host_stride,
++                            (strip_x1 - strip_x0) * cpp);
++                  }
++               }
++
++               row = &strip[(tx - strip_x0) * cpp];
++               row_stride = PVR_HIC_STRIP_STRIDE;
++
++               if (pvr_hic_twiddle_tile(tile, row, row_stride, cpp)) {
++                  memcpy(img, tile, dim * dim * cpp);
++                  continue;
++               }
++            } else {
++               memcpy(tile, img, dim * dim * cpp);
 +            }
 +
-+            if (!to_image)
-+               memcpy(tile, img, dim * dim * cpp);
-+
-+            for (uint32_t y = 0; y < dim; y++, row += host_stride) {
++            for (uint32_t y = 0; y < dim; y++, row += row_stride) {
 +               for (uint32_t x = 0; x < dim; x++) {
 +                  if (to_image)
 +                     memcpy(&tile[order[y][x] * cpp], &row[x * cpp], cpp);
@@ -640,7 +662,7 @@ index 0000000..79ac733
 +   return VK_SUCCESS;
 +}
 diff --git a/vulkan/pvr_image.c b/vulkan/pvr_image.c
-index c3d9de6..467da8c 100644
+index c3d9de6..693e532 100644
 --- a/vulkan/pvr_image.c
 +++ b/vulkan/pvr_image.c
 @@ -46,6 +46,30 @@
@@ -668,7 +690,7 @@ index c3d9de6..467da8c 100644
 +      util_next_power_of_two(vk->extent.height) *
 +      vk_format_get_blocksize(vk->format);
 +
-+   return twiddled > 64 * 1024 && twiddled * 4 > linear * 5;
++   return twiddled > 64 * 1024 && twiddled > linear * 2;
 +}
 +
  static void pvr_image_init_memlayout(struct pvr_image *image)

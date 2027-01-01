@@ -80,4 +80,14 @@ The run before had ssh connections and a search in it, so part of the difference
 - **Games, 60 s, installed / new, two runs each:** Rogue Squadron 42.1, 42.2 / 42.3, 42.2 fps; Perfect Dark 44.2, 44.4 / 44.2, 44.8 fps. No GPU faults.
 - **Brotato, title screen, previous test driver / clean driver:** 28 / 28 fps, 412 / 412 MB graphics memory, same engine messages. The Brotato
   entry on the handheld uses the clean driver now.
-- Open before an image: 1024x1024 uploads were slower (501 -> 324 MB/s), drawing large pictures straight up to 21 % slower.
+
+## Speed of uploads and large pictures (`speed.c`, `twiddle.c`, CPU at 1.8 GHz)
+
+- **Upload, new RGBA8 texture until drawn, installed / before / now, ms:** 256x256 4.65 / 5.09 / 4.66, 512x512 5.91 / 6.92 / 5.59, 1024x1024
+  10.5 / 18.8 / 9.6, 2048x2048 29.3 / 65.9 / 25.0, 1280x720 10.2 / 6.9 / 6.9, 1920x1080 17.2 / 10.5 / 10.6.
+  Reading 8 rows at a 4096 or 8192 byte pitch lands in the same few cache sets. The source is now copied in strips of 1 KiB x 8 rows first:
+  reading side 340-590 -> 940-1200 MB/s at any pitch.
+- **Drawing large pictures, twiddled -> linear:** 1:1 about +0.35 ms per 1280x720 layer (four layers 3.0 -> 4.5 ms), shrunk upright up to 6 times faster
+  (1920x1080 on 320x180 26.7 -> 4.3 ms, nearest), turned by 90 degrees and shrunk up to 2.8 times slower. 640x360: no difference.
+- **Rule:** linear only if padding at least doubles the picture (was 25 % more). Keeps 394 of 415 MB in Brotato's list.
+- `npot pic`, `npot more` without ETC2, `mips`, `store`: all correct with both changes.
