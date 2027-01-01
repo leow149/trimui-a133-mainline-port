@@ -58,3 +58,8 @@ about 85 s. Graphics memory 494-521 MB, can't be swapped. The fps column keeps i
 `account.py LOG` lists what the memory is used for (test driver, `PVR_MEM_LOG=1`). Title screen: 479 MB requested, 299 MB of it
 pictures; about 90 MB were shadow maps, reflections and depth buffers the engine reserves for 3D. Switched off in `override.cfg`:
 graphics memory 520 -> 412 MB, game swapped out 190 -> 5 MB, picture unchanged. Padding left: 43 MB (depth, RGBA16F, mipmaps).
+
+Run by hand with the 3D settings off: below 5 fps in 130 of 986 samples, partly caused by ssh connections and a search running on the
+handheld during the game. In one freeze (`where.c`, 28 samples) the main thread waited for driver code: 25 in libgallium, 3 in
+libGLdispatch, wchan `squashfs_decompress`, more system (331 s) than user time (257 s) in total. The system image uses 1 MiB zstd blocks, the
+kernel SQUASHFS_FILE_CACHE and SQUASHFS_DECOMP_SINGLE. Test: uncompressed copies of engine and libraries in `plain/` on ext4.

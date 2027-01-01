@@ -11,7 +11,7 @@ gptokeyb frt_3.7 -c ${D}/brotato.gptk >/dev/null 2>&1 &
 GP=$!
 (
   export VK_DRIVER_FILES=${D}/driver/icd.json VK_ICD_FILENAMES=${D}/driver/icd.json PVR_HIC=1 PVR_NPOT_LINEAR=1
-  LD_PRELOAD=${D}/hacksdl.aarch64.so HACKSDL_DEVICE_DISABLE_0=2 exec stdbuf -oL /tmp/frt37/frt_3.7 ${BROTATO_OPTS} --print-fps --main-pack ${D}/brotato.pck >${L}.txt 2>&1
+  LD_LIBRARY_PATH=${D}/plain LD_PRELOAD=${D}/hacksdl.aarch64.so HACKSDL_DEVICE_DISABLE_0=2 exec stdbuf -oL ${D}/plain/frt_3.7 ${BROTATO_OPTS} --print-fps --main-pack ${D}/brotato.pck >${L}.txt 2>&1
 ) &
 G=$!
 ${D}/record.sh ${L} &
