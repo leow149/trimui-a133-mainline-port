@@ -77,3 +77,7 @@ The run before had ssh connections and a search in it, so part of the difference
   two. Wrong for non-square textures such as 257x129 or 139x77. `mips.c` (13 sizes, every level compared with the uploaded data): installed 0
   wrong, before the fix half of each affected level, now 0.
 - `npot pic` (165) and `npot more` without ETC2 (522 lines): same as the installed driver.
+- **Games, 60 s, installed / new, two runs each:** Rogue Squadron 42.1, 42.2 / 42.3, 42.2 fps; Perfect Dark 44.2, 44.4 / 44.2, 44.8 fps. No GPU faults.
+- **Brotato, title screen, previous test driver / clean driver:** 28 / 28 fps, 412 / 412 MB graphics memory, same engine messages. The Brotato
+  entry on the handheld uses the clean driver now.
+- Open before an image: 1024x1024 uploads were slower (501 -> 324 MB/s), drawing large pictures straight up to 21 % slower.
