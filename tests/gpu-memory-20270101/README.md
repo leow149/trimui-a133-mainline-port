@@ -50,3 +50,7 @@ engine doesn't have and crashes. `override.cfg` next to the pck selects the game
 Started next to the menu without a memory limit it froze the system by swapping (about 40 MB available after 30 s, restart needed).
 `Brotato.sh` now runs `brotato-game.sh` as its own service (680 MB + 300 MB swap at most) and closes the menu meanwhile: title
 screen at 28-29 fps, about 100 MB available, peak 641 MB. `brotato-record.sh` writes one line per second. Gameplay not tested.
+
+Runs by hand (1280x720, 2d stretch, artwork made for 1920x1080). 680 MB limit, 17 min: below 5 fps in 32 % of the samples, 45 fps or
+more in 4 %, over 1000 major faults/s in 59 %. 750 MB limit: stopped drawing when the run started, CPU up to 87 %, 90 C, killed after
+about 85 s. Graphics memory 494-521 MB, can't be swapped. The fps column keeps its last value while the game stands still.
