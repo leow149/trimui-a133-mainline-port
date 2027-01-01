@@ -30,3 +30,10 @@ min watermark raised from 16 to 53 MB by `vm.watermark_boost_factor` (default 15
   Brotato reached its own 680 MB limit in three of the boost 0 starts, which adds reclaim of its own.
 - Games with enough memory, 60 s, boost 15000 / 0 alternating: Rogue Squadron 42.5, 42.5 / 42.5, 42.5 fps; Perfect Dark 46.0, 45.6 / 46.6,
   46.3 fps, stutters within the usual spread. ROCKNIX already sets 0 for RK3326 and RK3566 (1 GiB); A133 does now too.
+
+## Smaller squashfs blocks: no gain under memory pressure
+
+Whole image (4.5 GB unpacked), zstd 19: 1 MiB 1391 MB, 256 KiB 1450 MB (+4.2 %), 128 KiB 1482 MB (+6.5 %). `blocks.sh`: Brotato with /usr
+from either image, boost 0, 125 MB taken away, 5 starts each (`blocks.txt`), longest pause in s: 1 MiB 1, 15+, 3, 1, 9; 128 KiB 15+, 1, 13, 9,
+15+. Not used. Parts of the system are in memory twice in this setup, so the values can't be compared with the series above.
+Boost 0 doesn't rule out long freezes either when only 20-30 MB are left.

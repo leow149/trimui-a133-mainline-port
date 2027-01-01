@@ -1,0 +1,13 @@
+#1 SMP PREEMPT Thu Dec 31 17:41:55 UTC 2026
+S1M dev 07:01:    125   27.4      1.1       40       41      22 | code refaults 63041 boost 0
+S128K dev 07:02:    125    4.3     15.0      201       27      18 | code refaults 259065 boost 0
+S128K dev 07:02:    125   26.3      1.0       52       52      22 | code refaults 34974 boost 0
+S1M dev 07:01:    125    2.6     15.0      161       32      17 | code refaults 292354 boost 0
+S1M dev 07:01:    125    7.9      3.2      312       37      22 | code refaults 218255 boost 0
+S128K dev 07:02:    125    4.6     13.1      369       35      22 | code refaults 410951 boost 0
+S128K dev 07:02:    125    4.4      9.1      317       32      22 | code refaults 239673 boost 0
+S1M dev 07:01:    125   27.4      1.1       27       39      22 | code refaults 93129 boost 0
+S1M dev 07:01:    125    5.4      8.7      340       34      22 | code refaults 326378 boost 0
+S128K dev 07:02:    125    3.7     15.0      279       28      18 | code refaults 320133 boost 0
+FINISHED
+0
