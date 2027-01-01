@@ -18,3 +18,4 @@ Question: can the 2D unit turn frames for the portrait panel instead of the GPU?
 - The GPU needs about 2.8 ms per turned frame; the G2D still costs 1.3-1.8 ms, presumably because both share the memory. Saving 1.0-1.6 ms per frame.
 - Programs that draw turned themselves and go straight to the display (RetroArch, PPSSPP, DraStic) save the whole 2.8 ms and the copy.
 - Not tested: buffers shared between GPU, G2D and display; other G2D clock rates; KWin.
+- **Superseded:** the GPU can write its tiles turned at no cost, see `../pbe-rotation-20270101/`.
