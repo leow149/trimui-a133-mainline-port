@@ -40,7 +40,7 @@ offset on the start address, checked with `ops.c`.
 
 `ops.c`/`ops.sh` (results: `ops.txt`) ask for the turned storage directly, without a window, and compare every pixel with the same operation on a normal
 picture: 25 operations at 3 angles and 2 sizes. Continuing a picture (whole/part, render pass/dynamic), clearing, reading back, uploading, copying and
-unsmoothed scaling are exact. Smoothly scaled copies differ by one colour step in under 0.7 % of the pixels they cover.
+unsmoothed scaling are exact. Smoothly scaled copies differ by one colour step in 0.4-1.7 % of the pixels they cover.
 
 - Copies into a turned picture use the PBE rotation as well, copies out of one swap the axes in the copy shader (`coords * scale + offset`).
 - Render passes make their load programs before the picture is known; a fitting one is taken from the device's cache when the pass starts.
