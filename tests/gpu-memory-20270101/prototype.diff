@@ -1,0 +1,59 @@
+--- /root/pi.orig.c	2026-12-31 01:51:34.538450674 +0100
++++ /mnt/ext1/rocknix/mesa-263/src/imagination/vulkan/pvr_image.c	2027-01-01 02:24:41.824345513 +0100
+@@ -46,6 +46,36 @@
+ #include "vk_util.h"
+ #include "wsi_common.h"
+ 
++static bool pvr_image_twiddled_wastes_memory(const struct pvr_image *image)
++{
++   const struct vk_image *vk = &image->vk;
++
++   if (!getenv("PVR_NPOT_LINEAR"))
++      return false;
++
++   if (vk->image_type != VK_IMAGE_TYPE_2D || vk->mip_levels > 1 ||
++       vk->array_layers > 1 || vk->samples > 1 ||
++       (vk->create_flags & ~(VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT |
++                             VK_IMAGE_CREATE_EXTENDED_USAGE_BIT)) ||
++       !vk_format_is_color(vk->format) ||
++       vk_format_is_block_compressed(vk->format))
++      return false;
++
++   const uint64_t linear = (uint64_t)align(vk->extent.width, 8) *
++                           vk->extent.height *
++                           vk_format_get_blocksize(vk->format);
++   const uint64_t twiddled =
++      (uint64_t)util_next_power_of_two(vk->extent.width) *
++      util_next_power_of_two(vk->extent.height) *
++      vk_format_get_blocksize(vk->format);
++
++   const bool r = twiddled > 64 * 1024 && twiddled * 4 > linear * 5;
++   static int cnt;
++   if (getenv("PVR_IMG_LOG") && cnt++ < 4000)
++      fprintf(stderr, "IMG %ux%u fmt %d use %lx flags %lx lin %d\n", vk->extent.width, vk->extent.height, vk->format, vk->usage, vk->create_flags, r);
++   return r;
++}
++
+ static void pvr_image_init_memlayout(struct pvr_image *image)
+ {
+    switch (image->vk.tiling) {
+@@ -57,6 +87,8 @@
+          image->memlayout = PVR_MEMLAYOUT_LINEAR;
+       else if (image->vk.image_type == VK_IMAGE_TYPE_3D)
+          image->memlayout = PVR_MEMLAYOUT_3DTWIDDLED;
++      else if (pvr_image_twiddled_wastes_memory(image))
++         image->memlayout = PVR_MEMLAYOUT_LINEAR;
+       else
+          image->memlayout = PVR_MEMLAYOUT_TWIDDLED;
+       break;
+--- /root/ppd.orig.c	2026-12-31 13:47:05.957576699 +0100
++++ /mnt/ext1/rocknix/mesa-263/src/imagination/vulkan/pvr_physical_device.c	2027-01-01 02:18:06.860999452 +0100
+@@ -1167,6 +1167,8 @@
+ {
+    uint64_t available_ram =
+       os_get_gpu_heap_size(instance->drirc.misc.heap_memory_percent, NULL);
++   if (getenv("PVR_HEAP_MB"))
++      return strtoull(getenv("PVR_HEAP_MB"), NULL, 10) << 20;
+    return MAX2(available_ram, PVR_MAX_MEMORY_ALLOCATION_SIZE);
+ }
+ 
