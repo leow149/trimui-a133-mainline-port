@@ -58,8 +58,30 @@ window code, no switch per program (glmark2 253 -> 323 fps, menu).
 - Menu: turned picture identical, scanned out directly, KWin CPU 12 -> 4 %.
 - Brotato title: 32 fps with the KWin patch, 24 without (29 on the old window route).
 - Rogue Squadron (seconds 60-90, N64 = OpenGL), unpatched KWin: turned by the driver 36.5-36.6 fps, by RetroArch 36.8-37.1; by KWin 33.5 (patched KWin).
-- **Patched KWin + N64 through the Vulkan window code: 54-245 stutters per minute**, 2-12 with either one alone. Cause not known. These programs use mailbox and
+- **Patched KWin + N64 through the Vulkan window code: 54-245 stutters per minute**, 2-12 with either one alone. See below. These programs use mailbox and
   wait for the frame callback in EGL, not wp_fifo, so the fifo exception in the patch does not help. Do not use the KWin patch like this.
 - Super Mario World (Vulkan in RetroArch), turned by the driver: 50.1 fps, no stutters, one 15 s run.
 - Trap: the menu start runs `systemctl import-environment`, so a variable in a test drop-in of essway leaks into KWin and every game until
   `systemctl unset-environment`. It was set in the runs 221305-225634 and the "+m" ones; those N64 runs used the new window route.
+
+### Where the N64 stutters come from (Rogue Squadron, one 20 s run per case)
+
+`timeline.sh` records the Wayland messages, `timeline*.py` evaluates them. All cases reach 36.5-38.1 fps.
+
+| KWin | OpenGL route | stutters/min |
+|---|---|---|
+| patched | old (dri2) | 6 |
+| patched | Vulkan window code | 197 |
+| patched | same, two more pictures (6) | 128 |
+| patched | same, implicit sync | 75 |
+| patched | same, GPU gets its work before the wait (`kopper-flush-first.diff`) | 176 |
+| original | Vulkan window code | 9 |
+| original | same, GPU gets its work before the wait | 287 |
+
+- Kopper waits for the frame callback before it flushes, dri2 flushes first. Changing that removes a delay of up to 20 ms before the commit, not the stutters.
+- There are two patterns with the same rate, 1-2-2 and 1-1-3 refreshes, and a run switches between them. The Vulkan window code falls into 1-1-3 as soon as
+  it does not wait for the finished picture; the old route stayed in 1-2-2. What makes it switch is not known.
+- The stutter counter overstates it: the game draws something new for about every second picture, so new pictures come after about 2-4-4 instead of 3-3-4.
+- KWin cannot tell Brotato (gains from not waiting) and N64 (loses) apart: both use mailbox and wait for the frame callback.
+
+So: no KWin patch, and OpenGL stays on the old route. To turn OpenGL pictures, the old route (EGL dri2 on Wayland) needs the turned storage itself.

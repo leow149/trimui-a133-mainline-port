@@ -1,0 +1,43 @@
+--- ../mesa-263/src/egl/drivers/dri2/platform_wayland.c.orig0	2027-01-02 00:02:49.547618893 +0100
++++ ../mesa-263/src/egl/drivers/dri2/platform_wayland.c	2027-01-02 00:02:49.548618891 +0100
+@@ -2418,10 +2418,17 @@
+    if (!dri2_surf->wl_win)
+       return _eglError(EGL_BAD_NATIVE_WINDOW, "dri2_swap_buffers");
+ 
++   const uint32_t flags = __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY;
++   const bool flush_first = debug_get_bool_option("KOPPER_TEST_FLUSH_FIRST", false);
++
++   /* Give the GPU its work before waiting for the compositor. */
++   if (flush_first)
++      kopperSwapBuffers(dri2_surf->dri_drawable, flags | 0x1000, 0, NULL);
++
+    if (!dri2_wl_surface_throttle(dri2_surf))
+       return EGL_FALSE;
+ 
+-   kopperSwapBuffers(dri2_surf->dri_drawable, __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY, n_rects, rects);
++   kopperSwapBuffers(dri2_surf->dri_drawable, flags | (flush_first ? 0x2000 : 0), n_rects, rects);
+ 
+    dri2_surf->current = dri2_surf->back;
+    dri2_surf->back = NULL;
+--- ../mesa-263/src/gallium/frontends/dri/kopper.c.orig0	2027-01-02 00:02:49.549618889 +0100
++++ ../mesa-263/src/gallium/frontends/dri/kopper.c	2027-01-02 00:02:49.550926097 +0100
+@@ -470,11 +470,15 @@
+    if (flush_flags & __DRI2_FLUSH_INVALIDATE_ANCILLARY)
+       _mesa_glthread_invalidate_zsbuf(ctx->st->ctx);
+ 
+-   drawable->texture_stamp = drawable->lastStamp - 1;
++   if (!(flush_flags & 0x1000))
++      drawable->texture_stamp = drawable->lastStamp - 1;
+ 
+-   dri_flush(ctx, drawable,
+-             __DRI2_FLUSH_DRAWABLE | flush_flags,
+-             __DRI2_THROTTLE_SWAPBUFFER);
++   if (!(flush_flags & 0x2000))
++      dri_flush(ctx, drawable,
++                __DRI2_FLUSH_DRAWABLE | (flush_flags & 0xfff),
++                __DRI2_THROTTLE_SWAPBUFFER);
++   if (flush_flags & 0x1000)
++      return 0;
+ 
+    struct pipe_box stack_boxes[64];
+    if (nrects > ARRAY_SIZE(stack_boxes))
