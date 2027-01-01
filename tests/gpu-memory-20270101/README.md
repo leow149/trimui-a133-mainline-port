@@ -54,3 +54,7 @@ screen at 28-29 fps, about 100 MB available, peak 641 MB. `brotato-record.sh` wr
 Runs by hand (1280x720, 2d stretch, artwork made for 1920x1080). 680 MB limit, 17 min: below 5 fps in 32 % of the samples, 45 fps or
 more in 4 %, over 1000 major faults/s in 59 %. 750 MB limit: stopped drawing when the run started, CPU up to 87 %, 90 C, killed after
 about 85 s. Graphics memory 494-521 MB, can't be swapped. The fps column keeps its last value while the game stands still.
+
+`account.py LOG` lists what the memory is used for (test driver, `PVR_MEM_LOG=1`). Title screen: 479 MB requested, 299 MB of it
+pictures; about 90 MB were shadow maps, reflections and depth buffers the engine reserves for 3D. Switched off in `override.cfg`:
+graphics memory 520 -> 412 MB, game swapped out 190 -> 5 MB, picture unchanged. Padding left: 43 MB (depth, RGBA16F, mipmaps).
