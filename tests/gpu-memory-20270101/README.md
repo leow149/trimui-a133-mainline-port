@@ -34,7 +34,7 @@ engine doesn't have and crashes. `override.cfg` next to the pck selects the game
 - **Brotato:** reaches the menu at 29 fps with `PVR_HIC=1 PVR_NPOT_LINEAR=1` (466 MB requested by Zink + 35 MB driver, about 200 MB swapped).
   With `PVR_HIC=1` alone it fills up as before (586 MB). Gameplay not tested.
 - **Pictures:** `npot pic` (165) and `npot more` (546: mip levels, updates between draws, recycled textures, cube maps,
-  generated mip levels, ETC2) equal to the normal upload. The 26 ETC2 lines prove nothing, see below.
+  generated mip levels, ETC2) equal to the normal upload. The 26 ETC2 lines prove nothing, see below. **Wrong, see "Clean driver": 257x129 with mip levels differed.**
 - **Upload, MB/s, steady clock, normal -> HIC + linear:** 96x96 115 -> 420, 250x250 436 -> 612, 1024x1024 501 -> 324, 1920x1080
   160 -> 683 (HIC alone 287). 64x64 blocks didn't help 1024x1024; page faults on the new image memory are a guess.
 - **Games, 60 s, normal / both:** Rogue Squadron 42.2, 42.3 / 42.2, 42.2 fps; Perfect Dark 44.4, 43.8 / 43.7, 44.1 fps. No GPU resets.
@@ -67,3 +67,13 @@ kernel SQUASHFS_FILE_CACHE and SQUASHFS_DECOMP_SINGLE. Test: uncompressed copies
 Same with engine and 43 of 50 libraries uncompressed on ext4 (`plain/`), 25 min, no connection during the game: below 5 fps in 1.2 %
 of the samples (13.2 % before), 20 fps or more in 91 % (65 %), fps counter standing still for 10 s or longer 33 s in total (512 s).
 The run before had ssh connections and a search in it, so part of the difference comes from those.
+
+## Clean driver without switches (`driver-clean.diff`)
+
+- **Storage images:** images with `VK_IMAGE_USAGE_STORAGE_BIT` stay twiddled. Zink only asks for it once a shader really writes to an image
+  and then makes a new image, so ordinary textures keep the linear layout. `store.c` (12 sizes: part written, uploaded again, copied by a
+  shader, all written, drawn into, r32f): installed 0 wrong pixels, new 0, without the rule 22 million.
+- **Mip levels:** the direct upload twiddled small levels by the padded size; the hardware goes by the level's own size rounded up to a power of
+  two. Wrong for non-square textures such as 257x129 or 139x77. `mips.c` (13 sizes, every level compared with the uploaded data): installed 0
+  wrong, before the fix half of each affected level, now 0.
+- `npot pic` (165) and `npot more` without ETC2 (522 lines): same as the installed driver.
