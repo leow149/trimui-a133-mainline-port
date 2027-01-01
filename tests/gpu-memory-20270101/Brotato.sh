@@ -1,14 +1,8 @@
 #!/bin/bash
-# Test start script, no PortMaster needed
-. /etc/profile
+# Test entry: runs the game as its own service with a memory limit, the menu is closed meanwhile.
 D=/storage/roms/ports/brotato
-cd ${D}; mkdir -p conf /tmp/frt37
-mountpoint -q /tmp/frt37 || mount -t squashfs -o loop,ro ${D}/frt_3.7.squashfs /tmp/frt37
-export XDG_CONFIG_HOME=${D}/conf XDG_DATA_HOME=${D}/conf FRT_NO_EXIT_SHORTCUTS=FRT_NO_EXIT_SHORTCUTS
-export SDL_GAMECONTROLLERCONFIG_FILE=/storage/.config/SDL-GameControllerDB/gamecontrollerdb.txt
-gptokeyb frt_3.7 -c ${D}/brotato.gptk &
-GP=$!
-LD_PRELOAD=${D}/hacksdl.aarch64.so HACKSDL_DEVICE_DISABLE_0=2 /tmp/frt37/frt_3.7 ${BROTATO_OPTS} --main-pack ${D}/brotato.pck >${D}/log.txt 2>&1
-echo "exit $?" >>${D}/log.txt
-kill ${GP}
-umount /tmp/frt37
+exec systemd-run -q --collect --unit=brotato -p MemoryMax=680M -p MemorySwapMax=300M -p OOMPolicy=kill -p TimeoutStopSec=8 \
+  ${BROTATO_MAX:+-p RuntimeMaxSec=${BROTATO_MAX}} -p "ExecStopPost=-/usr/bin/umount -l /tmp/frt37" -p "ExecStopPost=/usr/bin/systemctl start --no-block essway" \
+  -E HOME=/storage -E XDG_RUNTIME_DIR=/var/run/0-runtime-dir -E WAYLAND_DISPLAY=wayland-1 \
+  -E DBUS_SESSION_BUS_ADDRESS=unix:path=/var/run/0-runtime-dir/bus -E "BROTATO_OPTS=${BROTATO_OPTS}" \
+  /bin/bash -c "sleep 2; systemctl stop essway; exec ${D}/game.sh"

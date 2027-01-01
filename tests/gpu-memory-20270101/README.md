@@ -45,3 +45,8 @@ engine doesn't have and crashes. `override.cfg` next to the pck selects the game
   lockup" of the fragment job (`who.py stock X=2`: 25 in 26 draws). Cause open.
 - **Linear layout and storage images:** pco_nir_tex.c writes RGBA8 and 32-bit storage images itself and expects the twiddled layout
   (`usclib_tex_state_is_twiddled_2d`), the TPU path drops writes on GE8300. Has to be solved before the linear layout can be used.
+
+## Brotato from the menu
+Started next to the menu without a memory limit it froze the system by swapping (about 40 MB available after 30 s, restart needed).
+`Brotato.sh` now runs `brotato-game.sh` as its own service (680 MB + 300 MB swap at most) and closes the menu meanwhile: title
+screen at 28-29 fps, about 100 MB available, peak 641 MB. `brotato-record.sh` writes one line per second. Gameplay not tested.
