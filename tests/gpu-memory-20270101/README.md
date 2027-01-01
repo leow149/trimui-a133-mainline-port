@@ -91,3 +91,7 @@ The run before had ssh connections and a search in it, so part of the difference
   (1920x1080 on 320x180 26.7 -> 4.3 ms, nearest), turned by 90 degrees and shrunk up to 2.8 times slower. 640x360: no difference.
 - **Rule:** linear only if padding at least doubles the picture (was 25 % more). Keeps 394 of 415 MB in Brotato's list.
 - `npot pic`, `npot more` without ETC2, `mips`, `store`: all correct with both changes.
+- **Games, installed / new:** Need for Speed 59.0 / 59.0, Super Mario World 50.2 / 50.2 fps. Conker, shader cache off: 44.0, 44.4, 44.3 / 42.8, 44.6, 42.8;
+  normal settings with a warm cache: 47.4, 46.5, 47.4 / 47.4, 46.4, 46.3 fps (cold: 42.9 / 44.2). Runs fall on two levels about 1 fps apart with
+  either driver; a loss of up to 1 % can't be excluded. Free memory in Conker, lowest: 226-235 -> 287-299 MB. No GPU faults in any game.
+- **Brotato, title screen:** 28 fps, 427 MB graphics memory (412 MB with the 25 % rule).
