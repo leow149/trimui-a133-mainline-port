@@ -1,6 +1,6 @@
 # adds allocation counters (PVR_MEM_LOG=1) to the driver test tree given as argument
 import sys
-D=sys.argv[1]+'/src/imagination/vulkan/'
+D=sys.argv[1]+'/'  # the driver's vulkan directory
 def ed(f,rs):
     s=open(D+f).read()
     for a,b in rs:
@@ -41,7 +41,7 @@ ed('pvr_device.c',[('VkResult pvr_AllocateMemory(',cnt+'VkResult pvr_AllocateMem
    pvr_memlog_add(0, mem->bo->size);
 
    *pMem'''),
- ('   if (mem->bo->map)\n      device->ws->ops->buffer_unmap(mem->bo, false);\n\n   device->ws','   if (mem->bo->map)\n      device->ws->ops->buffer_unmap(mem->bo, false);\n\n   pvr_memlog_add(0, -(int64_t)mem->bo->size);\n   device->ws')])
+ ('   device->ws->ops->buffer_destroy(mem->bo);\n\n   vk_device_memory_destroy','   pvr_memlog_add(0, -(int64_t)mem->bo->size);\n   device->ws->ops->buffer_destroy(mem->bo);\n\n   vk_device_memory_destroy')])
 ed('pvr_bo.c',[('''                                           &pvr_bo->bo);
    if (result != VK_SUCCESS)
       goto err_free_bo;

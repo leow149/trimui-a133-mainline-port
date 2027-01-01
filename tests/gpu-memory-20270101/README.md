@@ -25,3 +25,23 @@ Found with Brotato (Godot 3.7, 1261 textures, 292 MB as RGBA8), which runs out o
 Brotato on the Steam file: the file has the feature tag "steam", so the game calls Steam functions that the FRT
 engine doesn't have and crashes. `override.cfg` next to the pck selects the game's own "local" platform
 (`platform_local.gd`). Loading then works until the memory runs out; the menu was never reached.
+
+## Direct picture upload, VK_EXT_host_image_copy (`PVR_HIC=1`, test driver only)
+
+`hic.diff` is against the clean image driver, `test-driver.diff` also has the linear layout and the counters; the sources are in
+`rocknix_a133_port/mesa-hic` (`build.sh OUT.so`, buildbox running). Not for 3D, multisampled, depth/stencil and planar images.
+
+- **Brotato:** reaches the menu at 29 fps with `PVR_HIC=1 PVR_NPOT_LINEAR=1` (466 MB requested by Zink + 35 MB driver, about 200 MB swapped).
+  With `PVR_HIC=1` alone it fills up as before (586 MB). Gameplay not tested.
+- **Pictures:** `npot pic` (165) and `npot more` (546: mip levels, updates between draws, recycled textures, cube maps,
+  generated mip levels, ETC2) equal to the normal upload. The 26 ETC2 lines prove nothing, see below.
+- **Upload, MB/s, steady clock, normal -> HIC + linear:** 96x96 115 -> 420, 250x250 436 -> 612, 1024x1024 501 -> 324, 1920x1080
+  160 -> 683 (HIC alone 287). 64x64 blocks didn't help 1024x1024; page faults on the new image memory are a guess.
+- **Games, 60 s, normal / both:** Rogue Squadron 42.2, 42.3 / 42.2, 42.2 fps; Perfect Dark 44.4, 43.8 / 43.7, 44.1 fps. No GPU resets.
+
+## Found on the way
+
+- **ETC2 faults, installed driver too:** every draw that samples an ETC2 texture (RGB8, RGBA8) ends in a page fault and "Guilty
+  lockup" of the fragment job (`who.py stock X=2`: 25 in 26 draws). Cause open.
+- **Linear layout and storage images:** pco_nir_tex.c writes RGBA8 and 32-bit storage images itself and expects the twiddled layout
+  (`usclib_tex_state_is_twiddled_2d`), the TPU path drops writes on GE8300. Has to be solved before the linear layout can be used.
