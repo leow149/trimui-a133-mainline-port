@@ -1,0 +1,66 @@
+diff --git a/vulkan/pvr_arch_cmd_buffer.c b/vulkan/pvr_arch_cmd_buffer.c
+index 804fd14..6180f68 100644
+--- a/vulkan/pvr_arch_cmd_buffer.c
++++ b/vulkan/pvr_arch_cmd_buffer.c
+@@ -1181,6 +1181,8 @@ static inline uint32_t pvr_stride_from_pitch(uint32_t pitch, VkFormat vk_format)
+    return pitch / cpp;
+ }
+ 
++void PVR_PER_ARCH(pbe_set_test_rotation)(unsigned rotation);
++
+ static void pvr_setup_pbe_state(
+    const struct pvr_device_info *dev_info,
+    const struct pvr_render_state *rstate,
+@@ -1306,11 +1308,22 @@ static void pvr_setup_pbe_state(
+ 
+    render_params.mrt_index = mrt_index;
+ 
++   const char *test_rot = getenv("PVR_TEST_ROT");
++   if (test_rot) {
++      const char *off = getenv("PVR_TEST_ROT_OFFSET");
++      if (off)
++         surface_params.addr =
++            PVR_DEV_ADDR_OFFSET(surface_params.addr, strtoull(off, NULL, 0));
++      PVR_PER_ARCH(pbe_set_test_rotation)(strtoul(test_rot, NULL, 0));
++   }
++
+    pvr_arch_pbe_pack_state(dev_info,
+                            &surface_params,
+                            &render_params,
+                            pbe_cs_words,
+                            pbe_reg_words);
++
++   PVR_PER_ARCH(pbe_set_test_rotation)(0);
+ }
+ 
+ static struct pvr_render_target *
+diff --git a/vulkan/pvr_arch_job_common.c b/vulkan/pvr_arch_job_common.c
+index f420deb..1c8dbff 100644
+--- a/vulkan/pvr_arch_job_common.c
++++ b/vulkan/pvr_arch_job_common.c
+@@ -79,6 +79,14 @@ void pvr_arch_pbe_get_src_format_and_gamma(VkFormat vk_format,
+    }
+ }
+ 
++static __thread unsigned pvr_test_rotation;
++
++void PVR_PER_ARCH(pbe_set_test_rotation)(unsigned rotation);
++void PVR_PER_ARCH(pbe_set_test_rotation)(unsigned rotation)
++{
++   pvr_test_rotation = rotation;
++}
++
+ void pvr_arch_pbe_pack_state(
+    const struct pvr_device_info *dev_info,
+    const struct pvr_pbe_surf_params *surface_params,
+@@ -157,8 +165,8 @@ void pvr_arch_pbe_pack_state(
+       }
+ 
+       /* FIXME: Remove rotation and y_flip hardcoding if needed. */
+-      reg.rotation = ROGUE_PBESTATE_ROTATION_TYPE_0_DEG;
+-      reg.y_flip = false;
++      reg.rotation = pvr_test_rotation & 3;
++      reg.y_flip = pvr_test_rotation >> 2;
+ 
+       /* Note: Due to gamma being overridden above, anything other than
+        * ENABLED/NONE is ignored.
