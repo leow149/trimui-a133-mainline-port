@@ -25,3 +25,6 @@ min watermark raised from 16 to 53 MB by `vm.watermark_boost_factor` (default 15
 - 0: 0 of 5, longest pause 6.4 s, three starts with 3-6 s
 - A first series without the reset can't be used (the boost stays), nor does `vm.swappiness` 100 instead of 1 help (2 of 3 against 1 of 3).
 - 128 KiB blocks instead of 1 MiB, normal kernel, `refault`: 464 instead of 109 pages/s, files 7 % larger.
+- Kernel with FILE_DIRECT + DECOMP_MULTI_PERCPU, same test (`boost_new.txt`, 7 starts, then the OOM killer ended `press`): boost 0 paused
+  1, 12, 3, 15+ s, 15000 paused 7, 15+, 15+ s. No gain under real shortage although single pages come back faster; not recommended so far.
+  Brotato reached its own 680 MB limit in three of the boost 0 starts, which adds reclaim of its own.
