@@ -28,3 +28,5 @@ min watermark raised from 16 to 53 MB by `vm.watermark_boost_factor` (default 15
 - Kernel with FILE_DIRECT + DECOMP_MULTI_PERCPU, same test (`boost_new.txt`, 7 starts, then the OOM killer ended `press`): boost 0 paused
   1, 12, 3, 15+ s, 15000 paused 7, 15+, 15+ s. No gain under real shortage although single pages come back faster; not recommended so far.
   Brotato reached its own 680 MB limit in three of the boost 0 starts, which adds reclaim of its own.
+- Games with enough memory, 60 s, boost 15000 / 0 alternating: Rogue Squadron 42.5, 42.5 / 42.5, 42.5 fps; Perfect Dark 46.0, 45.6 / 46.6,
+  46.3 fps, stutters within the usual spread. ROCKNIX already sets 0 for RK3326 and RK3566 (1 GiB); A133 does now too.
