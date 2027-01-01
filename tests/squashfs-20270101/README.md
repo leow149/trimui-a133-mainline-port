@@ -14,3 +14,14 @@ costs a whole block. Brotato stood still for minutes in `squashfs_decompress`, s
 | all four files in one go, ms | 1698, 1719 | 1151, 1166 |
 
 Only the kernel differs, started once. Not separated: which of the two settings brings how much. Block size still 1 MiB.
+
+## The long freezes: watermark boost
+
+`page allocation stall for 10 secs: order:0, GFP_NOIO` in `squashfs_bio_read`: about 95 MB free, but 47 MB of it CMA (not usable here) and the
+min watermark raised from 16 to 53 MB by `vm.watermark_boost_factor` (default 15000, avoids fragmentation). `knob.sh`: fresh Brotato start,
+155 MB taken away at once, 22 s, boost taken back before every start (writing min_free_kbytes), alternating, `boost_old.txt`:
+
+- 15000: stood still for 15 s or more (helper gives up) in 3 of 5 starts, each with a logged stall
+- 0: 0 of 5, longest pause 6.4 s, three starts with 3-6 s
+- A first series without the reset can't be used (the boost stays), nor does `vm.swappiness` 100 instead of 1 help (2 of 3 against 1 of 3).
+- 128 KiB blocks instead of 1 MiB, normal kernel, `refault`: 464 instead of 109 pages/s, files 7 % larger.

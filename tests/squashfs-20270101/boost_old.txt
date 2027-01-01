@@ -1,0 +1,17 @@
+#1 SMP PREEMPT Thu Dec 31 17:41:55 UTC 2026
+/proc/sys/vm/watermark_boost_factor was 15000, swappiness 1
+0:    155   16.3      6.4      219       43      22 | boost pages 0 -> 0 direct reclaim 6481 stalls logged 0
+15000:    155    2.9     15.0       46       85      17 | boost pages 0 -> 0 direct reclaim 18747 stalls logged 1
+0:    155   27.6      1.1       15       35      22 | boost pages 0 -> 0 direct reclaim 3 stalls logged 0
+15000:    155   27.4      1.1       20       29      22 | boost pages 0 -> 1024 direct reclaim 1294 stalls logged 0
+0:    155   19.3      4.4      145       40      22 | boost pages 0 -> 0 direct reclaim 5433 stalls logged 0
+15000:    155   27.9      1.1       26       36      22 | boost pages 0 -> 0 direct reclaim 271 stalls logged 0
+0:    155   15.5      3.0      184       34      22 | boost pages 0 -> 0 direct reclaim 3002 stalls logged 0
+15000:    155    4.7     15.0       97       81      19 | boost pages 0 -> 9216 direct reclaim 24884 stalls logged 1
+0:    155   27.1      1.1       58       56      22 | boost pages 0 -> 0 direct reclaim 4502 stalls logged 0
+15000:    155    4.1     15.0       82       78      19 | boost pages 0 -> 9216 direct reclaim 25285 stalls logged 1
+ 1
+active
+15000
+
+[exited with code 0]
