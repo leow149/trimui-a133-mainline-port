@@ -95,3 +95,9 @@ The run before had ssh connections and a search in it, so part of the difference
   normal settings with a warm cache: 47.4, 46.5, 47.4 / 47.4, 46.4, 46.3 fps (cold: 42.9 / 44.2). Runs fall on two levels about 1 fps apart with
   either driver; a loss of up to 1 % can't be excluded. Free memory in Conker, lowest: 226-235 -> 287-299 MB. No GPU faults in any game.
 - **Brotato, title screen:** 28 fps, 427 MB graphics memory (412 MB with the 25 % rule).
+
+## In the image (local build 2027-01-01, distribution 1a86f11cf0)
+
+Patches 0054 (host image copy) and 0055 (linear layout), plus `vm.watermark_boost_factor=0`. Checked on the handheld with the installed driver:
+`npot pic` and `npot more` without ETC2 same as the previous image's driver (689 lines), `mips` and `store` 0 wrong pixels, Brotato title screen
+28 fps with the system driver, WPA3, one deep sleep.
