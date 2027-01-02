@@ -1,0 +1,240 @@
+diff --git a/src/imagination/vulkan/pvr_arch_descriptor_set.c b/src/imagination/vulkan/pvr_arch_descriptor_set.c
+index d227777..aefad5d 100644
+--- a/src/imagination/vulkan/pvr_arch_descriptor_set.c
++++ b/src/imagination/vulkan/pvr_arch_descriptor_set.c
+@@ -203,6 +203,11 @@ write_input_attachment(const struct pvr_descriptor_set *set,
+    const unsigned desc_offset = binding->offset + (elem * binding->stride);
+    void *desc_mapping = (uint8_t *)set->mapping + desc_offset;
+ 
++   if (!image_view) {
++      memset(desc_mapping, 0, sizeof(struct pvr_image_descriptor));
++      return;
++   }
++
+    struct pvr_image_descriptor image_desc =
+       image_view->image_state[PVR_TEXTURE_STATE_ATTACHMENT];
+ 
+diff --git a/src/imagination/vulkan/pvr_arch_mrt.c b/src/imagination/vulkan/pvr_arch_mrt.c
+index 4811368..3b34ef0 100644
+--- a/src/imagination/vulkan/pvr_arch_mrt.c
++++ b/src/imagination/vulkan/pvr_arch_mrt.c
+@@ -267,7 +267,7 @@ early_exit:
+    setup->num_tile_buffers = alloc.tile_buffers_count;
+    return VK_SUCCESS;
+ fail:
+-   vk_free(&device->vk.alloc, setup->mrt_resources);
++   pvr_arch_destroy_mrt_setup(device, setup);
+    return result;
+ }
+ 
+@@ -278,6 +278,7 @@ void pvr_arch_destroy_mrt_setup(const struct pvr_device *device,
+       return;
+ 
+    vk_free(&device->vk.alloc, setup->mrt_resources);
++   setup->mrt_resources = NULL;
+ }
+ 
+ static bool
+diff --git a/src/imagination/vulkan/pvr_arch_pipeline.c b/src/imagination/vulkan/pvr_arch_pipeline.c
+index fb9eb1c..f655367 100644
+--- a/src/imagination/vulkan/pvr_arch_pipeline.c
++++ b/src/imagination/vulkan/pvr_arch_pipeline.c
+@@ -1376,6 +1376,11 @@ pvr_graphics_pipeline_destroy(struct pvr_device *const device,
+ 
+    pvr_pipeline_finish(device, &gfx_pipeline->base);
+ 
++   if (gfx_pipeline->shader_cache_object) {
++      vk_pipeline_cache_object_unref(&device->vk,
++                                     gfx_pipeline->shader_cache_object);
++   }
++
+    pvr_pipeline_destroy_shader_data(&gfx_pipeline->vs_data, true);
+    pvr_pipeline_destroy_shader_data(&gfx_pipeline->fs_data, false);
+ 
+@@ -3526,14 +3531,20 @@ static void pvr_compiled_stage_read(struct blob_reader *blob,
+ 
+    blob_copy_bytes(blob, &stage->data, sizeof(stage->data));
+    const uint32_t set_mask = blob_read_uint32(blob);
+-   if (blob->overrun) {
++   if (blob->overrun ||
++       set_mask & ~BITFIELD_MASK(ARRAY_SIZE(stage->data.common.desc_sets))) {
+       memset(&stage->data, 0, sizeof(stage->data));
++      blob->overrun = true;
+       return;
+    }
+ 
++   /* The cached data has no valid pointers. */
++   for (unsigned u = 0; u < ARRAY_SIZE(stage->data.common.desc_sets); ++u)
++      stage->data.common.desc_sets[u].bindings = NULL;
++
+    u_foreach_bit (u, set_mask) {
+       pco_descriptor_set_data *set = &stage->data.common.desc_sets[u];
+-      const size_t size = set->binding_count * sizeof(*set->bindings);
++      const size_t size = (size_t)set->binding_count * sizeof(*set->bindings);
+       const void *bindings = blob_read_bytes(blob, size);
+ 
+       if (blob->overrun)
+@@ -3554,6 +3565,7 @@ static void pvr_compiled_stage_read(struct blob_reader *blob,
+ static bool pvr_compiled_shaders_load(struct vk_pipeline_cache *cache,
+                                       const blake3_hash key,
+                                       struct pvr_compiled_shaders *shaders,
++                                      struct vk_pipeline_cache_object **out,
+                                       void *mem_ctx)
+ {
+    struct vk_pipeline_cache_object *object =
+@@ -3576,14 +3588,16 @@ static bool pvr_compiled_shaders_load(struct vk_pipeline_cache *cache,
+                    sizeof(shaders->fs_interpolation));
+    shaders->fs_passthrough = blob_read_uint32(&blob);
+    pvr_compiled_stage_read(&blob, &shaders->vs, mem_ctx);
++   shaders->vs.data.vs.xfb_info = NULL;
+    pvr_compiled_stage_read(&blob, &shaders->fs, mem_ctx);
+ 
+    const bool valid = !blob.overrun && blob.current == blob.end &&
+                       shaders->vs.present;
+ 
+-   vk_pipeline_cache_object_unref(cache->base.device, object);
+-
+-   if (!valid) {
++   if (valid) {
++      *out = object;
++   } else {
++      vk_pipeline_cache_object_unref(cache->base.device, object);
+       pvr_pipeline_destroy_shader_data(&shaders->vs.data, false);
+       pvr_pipeline_destroy_shader_data(&shaders->fs.data, false);
+       memset(shaders, 0, sizeof(*shaders));
+@@ -3592,15 +3606,16 @@ static bool pvr_compiled_shaders_load(struct vk_pipeline_cache *cache,
+    return valid;
+ }
+ 
+-static void
++static struct vk_pipeline_cache_object *
+ pvr_compiled_shaders_store(struct vk_pipeline_cache *cache,
+                            const blake3_hash key,
+                            const struct pvr_compiled_shaders *shaders)
+ {
++   struct vk_pipeline_cache_object *object = NULL;
+    struct blob blob;
+ 
+    if (shaders->vs.data.vs.xfb_info)
+-      return;
++      return NULL;
+ 
+    blob_init(&blob);
+    blob_write_uint64(&blob, shaders->fs_inputs_read);
+@@ -3618,14 +3633,13 @@ pvr_compiled_shaders_store(struct vk_pipeline_cache *cache,
+                                          sizeof(blake3_hash),
+                                          blob.data,
+                                          blob.size);
+-      if (raw) {
+-         struct vk_pipeline_cache_object *object =
+-            vk_pipeline_cache_add_object(cache, &raw->base);
+-         vk_pipeline_cache_object_unref(cache->base.device, object);
+-      }
++      if (raw)
++         object = vk_pipeline_cache_add_object(cache, &raw->base);
+    }
+ 
+    blob_finish(&blob);
++
++   return object;
+ }
+ 
+ static void pvr_compiled_stage_init(struct pvr_compiled_stage *stage,
+@@ -3744,6 +3758,7 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+       if (pvr_compiled_shaders_load(cache,
+                                     cache_key,
+                                     shaders,
++                                    &gfx_pipeline->shader_cache_object,
+                                     shader_mem_ctx)) {
+          if (!pCreateInfo->renderPass)
+             pvr_arch_destroy_mrt_setup(device, &mrt_setup);
+@@ -3880,8 +3895,10 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
+    }
+    shaders->fs_passthrough = build_fs_passthrough;
+ 
+-   if (use_cache)
+-      pvr_compiled_shaders_store(cache, cache_key, shaders);
++   if (use_cache) {
++      gfx_pipeline->shader_cache_object =
++         pvr_compiled_shaders_store(cache, cache_key, shaders);
++   }
+ 
+ shaders_ready:
+    pvr_vertex_state_save(gfx_pipeline, &shaders->vs.data);
+@@ -4058,6 +4075,13 @@ err_free_pipeline_xfb_state:
+ err_free_vertex_bo:
+    pvr_bo_suballoc_free(vertex_state->shader_bo);
+ err_free_build_context:
++   if (gfx_pipeline->shader_cache_object) {
++      vk_pipeline_cache_object_unref(&device->vk,
++                                     gfx_pipeline->shader_cache_object);
++      gfx_pipeline->shader_cache_object = NULL;
++   }
++   pvr_pipeline_destroy_shader_data(&shaders->vs.data, true);
++   pvr_pipeline_destroy_shader_data(&shaders->fs.data, false);
+    ralloc_free(shader_mem_ctx);
+    if (!pCreateInfo->renderPass)
+       pvr_arch_destroy_mrt_setup(device, &mrt_setup);
+diff --git a/src/imagination/vulkan/pvr_arch_queue.c b/src/imagination/vulkan/pvr_arch_queue.c
+index b868c54..dce05ff 100644
+--- a/src/imagination/vulkan/pvr_arch_queue.c
++++ b/src/imagination/vulkan/pvr_arch_queue.c
+@@ -1160,7 +1160,7 @@ static VkResult pvr_process_queue_waits(struct pvr_queue *queue,
+    VkResult result;
+ 
+    for (uint32_t wait_idx = 0; wait_idx < wait_count; wait_idx++) {
+-      const uint32_t dst_mask = pvr_stage_mask_dst(waits[wait_idx].stage_mask);
++      uint32_t dst_mask = pvr_stage_mask_dst(waits[wait_idx].stage_mask);
+       struct vk_sync_wait wait = {
+          .sync = waits[wait_idx].sync,
+          .stage_mask = ~(VkPipelineStageFlags2)0,
+@@ -1168,6 +1168,12 @@ static VkResult pvr_process_queue_waits(struct pvr_queue *queue,
+       };
+       struct pvr_queue_sync *qsync;
+ 
++      /* Stages without a job type (e.g. bottom of pipe) still order the
++       * signals of this submission after the wait.
++       */
++      if (!dst_mask)
++         dst_mask = PVR_PIPELINE_STAGE_ALL_BITS;
++
+       result = pvr_queue_sync_merge(device, &wait, 1, &qsync);
+       if (result != VK_SUCCESS)
+          return result;
+diff --git a/src/imagination/vulkan/pvr_image.c b/src/imagination/vulkan/pvr_image.c
+index 0ab2e99..c3d9de6 100644
+--- a/src/imagination/vulkan/pvr_image.c
++++ b/src/imagination/vulkan/pvr_image.c
+@@ -429,7 +429,7 @@ void pvr_get_image_subresource_layout(const struct pvr_image *image,
+    const struct pvr_mip_level *mip_level =
+       &plane->mip_levels[subresource->mipLevel];
+ 
+-   layout->offset = image->import_offset + plane->offset +
++   layout->offset = plane->offset +
+                     subresource->arrayLayer * plane->layer_size +
+                     mip_level->offset;
+    layout->rowPitch = mip_level->pitch;
+@@ -448,6 +448,9 @@ void pvr_GetImageSubresourceLayout2(VkDevice device,
+    pvr_get_image_subresource_layout(image,
+                                     &pSubresource->imageSubresource,
+                                     &pLayout->subresourceLayout);
++
++   /* The image's device address already includes this offset. */
++   pLayout->subresourceLayout.offset += image->import_offset;
+ }
+ 
+ void pvr_GetDeviceImageSubresourceLayout(
+diff --git a/src/imagination/vulkan/pvr_pipeline.h b/src/imagination/vulkan/pvr_pipeline.h
+index 2709838..eeddd68 100644
+--- a/src/imagination/vulkan/pvr_pipeline.h
++++ b/src/imagination/vulkan/pvr_pipeline.h
+@@ -150,6 +150,9 @@ struct pvr_graphics_pipeline {
+    pco_data vs_data;
+    pco_data fs_data;
+ 
++   /* Keeps the shaders in the device's cache while the pipeline exists. */
++   struct vk_pipeline_cache_object *shader_cache_object;
++
+    struct {
+       struct pvr_vertex_shader_state vertex;
+       struct pvr_fragment_shader_state fragment;

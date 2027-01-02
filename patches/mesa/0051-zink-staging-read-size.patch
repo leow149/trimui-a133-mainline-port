@@ -1,0 +1,46 @@
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index eaf1d4a..94777b8 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -2658,12 +2658,16 @@ destroy_transfer(struct zink_context *ctx, struct zink_transfer *trans)
+    }
+ }
+ 
++/* Uncached reads of at least this size are slower than a staging copy. */
++#define ZINK_STAGING_READ_MIN_SIZE (128 * 1024)
++
+ /* Whether a buffer can be read back by mapping it directly, rather than through a staging
+  * copy in cached memory: reading uncached memory is slow, but the staging copy has to
+  * wait for the GPU. Without cached memory, the staging buffer would be no faster to read.
++ * If the only cached memory isn't coherent, the faster way depends on the size.
+  */
+ static bool
+-buffer_read_is_direct(struct zink_screen *screen, struct zink_resource *res)
++buffer_read_is_direct(struct zink_screen *screen, struct zink_resource *res, unsigned size)
+ {
+    VkMemoryPropertyFlags flags =
+       screen->info.mem_props.memoryTypes[res->obj->bo->base.placement].propertyFlags;
+@@ -2671,7 +2675,13 @@ buffer_read_is_direct(struct zink_screen *screen, struct zink_resource *res)
+    if (flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)
+       return true;
+ 
+-   return screen->no_cached_host_mem && (flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
++   if (!screen->no_cached_host_mem || !(flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
++      return false;
++
++   const unsigned staging = screen->heap_map[ZINK_HEAP_HOST_VISIBLE_COHERENT_CACHED][0];
++   return size < ZINK_STAGING_READ_MIN_SIZE ||
++          !(screen->info.mem_props.memoryTypes[staging].propertyFlags &
++            VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+ }
+ 
+ static void *
+@@ -2817,7 +2827,7 @@ zink_buffer_map(struct pipe_context *pctx,
+          goto success;
+       usage |= PIPE_MAP_UNSYNCHRONIZED;
+    } else if (((usage & PIPE_MAP_READ) && !(usage & PIPE_MAP_PERSISTENT) &&
+-               !buffer_read_is_direct(screen, res)) ||
++               !buffer_read_is_direct(screen, res, box->width)) ||
+               !res->obj->host_visible || force_staging) {
+       /* any read, non-HV write, or unmappable that reaches this point needs staging */
+       if ((usage & PIPE_MAP_READ) || !res->obj->host_visible || res->base.b.flags & PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY || force_staging) {

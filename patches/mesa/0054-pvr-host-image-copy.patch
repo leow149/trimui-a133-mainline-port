@@ -1,0 +1,865 @@
+diff --git a/src/imagination/vulkan/meson.build b/src/imagination/vulkan/meson.build
+index 2c5cf4c..442093a 100644
+--- a/src/imagination/vulkan/meson.build
++++ b/src/imagination/vulkan/meson.build
+@@ -45,6 +45,7 @@ pvr_files = files(
+   'pvr_dump_bo.c',
+   'pvr_free_list.c',
+   'pvr_formats.c',
++  'pvr_host_image_copy.c',
+   'pvr_image.c',
+   'pvr_instance.c',
+   'pvr_nir_lower_ycbcr.c',
+diff --git a/src/imagination/vulkan/pvr_device.c b/src/imagination/vulkan/pvr_device.c
+index c65c462..2c7273d 100644
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -403,6 +403,9 @@ void pvr_FreeMemory(VkDevice _device,
+    if (mem->bo->map)
+       device->ws->ops->buffer_unmap(mem->bo, false);
+ 
++   if (mem->host_map)
++      device->ws->ops->buffer_unmap_host(mem->bo, mem->host_map);
++
+    device->ws->ops->buffer_destroy(mem->bo);
+ 
+    vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
+diff --git a/src/imagination/vulkan/pvr_device.h b/src/imagination/vulkan/pvr_device.h
+index cb96f10..b7ed585 100644
+--- a/src/imagination/vulkan/pvr_device.h
++++ b/src/imagination/vulkan/pvr_device.h
+@@ -206,6 +206,7 @@ struct pvr_device {
+ struct pvr_device_memory {
+    struct vk_device_memory vk;
+    struct pvr_winsys_bo *bo;
++   void *host_map;
+ };
+ 
+ VK_DEFINE_NONDISP_HANDLE_CASTS(pvr_device_memory,
+diff --git a/src/imagination/vulkan/pvr_formats.c b/src/imagination/vulkan/pvr_formats.c
+index 55997db..b3329bb 100644
+--- a/src/imagination/vulkan/pvr_formats.c
++++ b/src/imagination/vulkan/pvr_formats.c
+@@ -340,6 +340,10 @@ pvr_get_image_format_features2(struct pvr_physical_device *pdevice,
+          flags |= VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT;
+    }
+ 
++   if (pdevice->vk.supported_extensions.EXT_host_image_copy && flags &&
++       vk_format_is_color(vk_format) && !ycbcr_info)
++      flags |= VK_FORMAT_FEATURE_2_HOST_IMAGE_TRANSFER_BIT;
++
+    if (flags & VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT) {
+       flags |= VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
+                VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
+@@ -664,6 +668,13 @@ pvr_get_image_format_properties(struct pvr_physical_device *pdevice,
+       }
+    }
+ 
++   if (usage & VK_IMAGE_USAGE_HOST_TRANSFER_BIT &&
++       (info->type == VK_IMAGE_TYPE_3D ||
++        !(tiling_features2 & VK_FORMAT_FEATURE_2_HOST_IMAGE_TRANSFER_BIT))) {
++      result = vk_error(pdevice, VK_ERROR_FORMAT_NOT_SUPPORTED);
++      goto err_unsupported_format;
++   }
++
+    if (info->type == VK_IMAGE_TYPE_3D) {
+       const VkImageUsageFlags transfer_usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                                VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+@@ -759,6 +770,9 @@ pvr_get_image_format_properties(struct pvr_physical_device *pdevice,
+       goto err_unsupported_format;
+    }
+ 
++   if (usage & VK_IMAGE_USAGE_HOST_TRANSFER_BIT)
++      pImageFormatProperties->sampleCounts = VK_SAMPLE_COUNT_1_BIT;
++
+    /* The spec says maxMipLevels may be 1 when tiling is VK_IMAGE_TILING_LINEAR
+     * or VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT, so for simplicity don't
+     * support miplevels for these tilings.
+@@ -851,6 +865,12 @@ VkResult pvr_GetPhysicalDeviceImageFormatProperties2(
+          ycbcr_props->combinedImageSamplerDescriptorCount = 1;
+          break;
+       }
++      case VK_STRUCTURE_TYPE_HOST_IMAGE_COPY_DEVICE_PERFORMANCE_QUERY: {
++         VkHostImageCopyDevicePerformanceQuery *hic_props = ext;
++         hic_props->optimalDeviceAccess = VK_TRUE;
++         hic_props->identicalMemoryLayout = VK_TRUE;
++         break;
++      }
+       default:
+          vk_debug_ignored_stype(sType);
+          break;
+diff --git a/src/imagination/vulkan/pvr_host_image_copy.c b/src/imagination/vulkan/pvr_host_image_copy.c
+new file mode 100644
+index 0000000..a765848
+--- /dev/null
++++ b/src/imagination/vulkan/pvr_host_image_copy.c
+@@ -0,0 +1,567 @@
++/* SPDX-License-Identifier: MIT */
++
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <vulkan/vulkan_core.h>
++
++#include "pvr_device.h"
++#include "pvr_entrypoints.h"
++#include "pvr_image.h"
++#include "pvr_physical_device.h"
++#include "util/bitscan.h"
++#include "util/cache_ops.h"
++#include "util/detect_arch.h"
++#include "util/macros.h"
++#include "util/u_atomic.h"
++#include "util/u_math.h"
++#include "vk_format.h"
++#include "vk_image.h"
++#include "vk_log.h"
++#include "winsys/pvr_winsys.h"
++
++#if DETECT_ARCH_AARCH64
++#   include <arm_neon.h>
++#endif
++
++#define PVR_HIC_TILE_DIM 8U
++#define PVR_HIC_STRIP_STRIDE 1024U
++
++struct pvr_hic_level {
++   uint8_t *map;
++   uint64_t size;
++   uint32_t cpp;
++   uint32_t pitch;
++   uint32_t common_bits;
++   bool twiddled;
++   bool cached;
++};
++
++static VkResult pvr_hic_map_memory(struct pvr_device *device,
++                                   struct pvr_device_memory *mem,
++                                   uint8_t **const map_out)
++{
++   void *map = p_atomic_read(&mem->host_map);
++
++   if (!map) {
++      VkResult result = device->ws->ops->buffer_map_host(mem->bo, &map);
++      if (result != VK_SUCCESS)
++         return result;
++
++      void *other = p_atomic_cmpxchg_ptr(&mem->host_map, NULL, map);
++      if (other) {
++         device->ws->ops->buffer_unmap_host(mem->bo, map);
++         map = other;
++      }
++   }
++
++   *map_out = map;
++
++   return VK_SUCCESS;
++}
++
++static VkResult pvr_hic_level_init(struct pvr_device *device,
++                                   const struct pvr_image *image,
++                                   VkImageAspectFlags aspect,
++                                   uint32_t level,
++                                   uint32_t layer,
++                                   struct pvr_hic_level *const out)
++{
++   const struct pvr_image_plane *plane =
++      pvr_plane_from_aspect_const(image, aspect);
++   const struct pvr_mip_level *mip_level = &plane->mip_levels[level];
++   const VkMemoryType *type =
++      &device->pdevice->memory.memoryTypes[image->mem->vk.memory_type_index];
++   uint8_t *map;
++   VkResult result;
++
++   assert(image->memlayout != PVR_MEMLAYOUT_3DTWIDDLED);
++
++   result = pvr_hic_map_memory(device, image->mem, &map);
++   if (result != VK_SUCCESS)
++      return result;
++
++   const uint32_t cpp = vk_format_get_blocksize(image->vk.format);
++   const VkExtent3D extent =
++      vk_image_extent_to_elements(&image->vk,
++                                  vk_image_mip_level_extent(&image->vk, level));
++
++   *out = (struct pvr_hic_level){
++      .map = map + image->mem_offset + plane->offset +
++             layer * plane->layer_size + mip_level->offset,
++      .size = mip_level->size,
++      .cpp = cpp,
++      .pitch = mip_level->pitch,
++      .common_bits = util_logbase2_ceil(MIN2(extent.width, extent.height)),
++      .twiddled = image->memlayout == PVR_MEMLAYOUT_TWIDDLED,
++      .cached = type->propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
++   };
++
++   return VK_SUCCESS;
++}
++
++static inline uint32_t pvr_hic_spread(uint32_t v)
++{
++   v &= 0xffff;
++   v = (v | (v << 8)) & 0x00ff00ff;
++   v = (v | (v << 4)) & 0x0f0f0f0f;
++   v = (v | (v << 2)) & 0x33333333;
++   v = (v | (v << 1)) & 0x55555555;
++   return v;
++}
++
++static inline uint64_t pvr_hic_twiddle_y(uint32_t y, uint32_t common_bits)
++{
++   return pvr_hic_spread(y & BITFIELD_MASK(common_bits)) |
++          ((uint64_t)(y >> common_bits) << (2 * common_bits));
++}
++
++static inline uint64_t pvr_hic_twiddle_x(uint32_t x, uint32_t common_bits)
++{
++   return ((uint64_t)pvr_hic_spread(x & BITFIELD_MASK(common_bits)) << 1) |
++          ((uint64_t)(x >> common_bits) << (2 * common_bits));
++}
++
++static ALWAYS_INLINE bool pvr_hic_twiddle_tile(uint8_t *restrict tile,
++                                               const uint8_t *restrict row,
++                                               uint64_t stride,
++                                               const uint32_t cpp)
++{
++#if DETECT_ARCH_AARCH64
++   static const uint8_t quad_x[] = { 0, 2, 8, 10 };
++   static const uint8_t quad_y[] = { 0, 1, 4, 5 };
++
++   if (cpp != 1 && cpp != 2 && cpp != 4 && cpp != 8)
++      return false;
++
++   for (uint32_t qy = 0; qy < 4; qy++, row += 2 * stride) {
++      const uint8_t *row1 = row + stride;
++      uint8_t *out = tile + quad_y[qy] * 4 * cpp;
++
++      if (cpp == 1) {
++         const uint8x16_t v =
++            vcombine_u8(vzip1_u8(vld1_u8(row), vld1_u8(row1)),
++                        vzip2_u8(vld1_u8(row), vld1_u8(row1)));
++         const uint32x4_t q = vreinterpretq_u32_u8(v);
++
++         vst1q_lane_u32((uint32_t *)(out + quad_x[0] * 4), q, 0);
++         vst1q_lane_u32((uint32_t *)(out + quad_x[1] * 4), q, 1);
++         vst1q_lane_u32((uint32_t *)(out + quad_x[2] * 4), q, 2);
++         vst1q_lane_u32((uint32_t *)(out + quad_x[3] * 4), q, 3);
++      } else if (cpp == 2) {
++         const uint16x8_t a = vreinterpretq_u16_u8(vld1q_u8(row));
++         const uint16x8_t b = vreinterpretq_u16_u8(vld1q_u8(row1));
++         const uint8x16_t lo = vreinterpretq_u8_u16(vzip1q_u16(a, b));
++         const uint8x16_t hi = vreinterpretq_u8_u16(vzip2q_u16(a, b));
++
++         vst1_u8(out + quad_x[0] * 8, vget_low_u8(lo));
++         vst1_u8(out + quad_x[1] * 8, vget_high_u8(lo));
++         vst1_u8(out + quad_x[2] * 8, vget_low_u8(hi));
++         vst1_u8(out + quad_x[3] * 8, vget_high_u8(hi));
++      } else if (cpp == 4) {
++         for (uint32_t i = 0; i < 2; i++) {
++            const uint32x4_t a = vreinterpretq_u32_u8(vld1q_u8(row + i * 16));
++            const uint32x4_t b = vreinterpretq_u32_u8(vld1q_u8(row1 + i * 16));
++
++            vst1q_u8(out + quad_x[i * 2] * 16,
++                     vreinterpretq_u8_u32(vzip1q_u32(a, b)));
++            vst1q_u8(out + quad_x[i * 2 + 1] * 16,
++                     vreinterpretq_u8_u32(vzip2q_u32(a, b)));
++         }
++      } else {
++         for (uint32_t i = 0; i < 4; i++) {
++            const uint64x2_t a = vreinterpretq_u64_u8(vld1q_u8(row + i * 16));
++            const uint64x2_t b = vreinterpretq_u64_u8(vld1q_u8(row1 + i * 16));
++
++            vst1q_u8(out + quad_x[i] * 32,
++                     vreinterpretq_u8_u64(vzip1q_u64(a, b)));
++            vst1q_u8(out + quad_x[i] * 32 + 16,
++                     vreinterpretq_u8_u64(vzip2q_u64(a, b)));
++         }
++      }
++   }
++
++   return true;
++#else
++   return false;
++#endif
++}
++
++static ALWAYS_INLINE void pvr_hic_copy_twiddled(const struct pvr_hic_level *lvl,
++                                                uint32_t x0,
++                                                uint32_t y0,
++                                                uint32_t width,
++                                                uint32_t height,
++                                                uint8_t *host,
++                                                uint64_t host_stride,
++                                                bool to_image,
++                                                const uint32_t cpp)
++{
++   const uint32_t dim = PVR_HIC_TILE_DIM;
++   const uint32_t bits = lvl->common_bits;
++   const bool can_tile = bits >= util_logbase2(dim);
++   const uint32_t x1 = x0 + width;
++   const uint32_t y1 = y0 + height;
++   const uint32_t strip_width = ROUND_DOWN_TO(PVR_HIC_STRIP_STRIDE / cpp, dim);
++   uint8_t order[PVR_HIC_TILE_DIM][PVR_HIC_TILE_DIM];
++   uint8_t strip[PVR_HIC_TILE_DIM * PVR_HIC_STRIP_STRIDE];
++
++   for (uint32_t y = 0; y < dim; y++) {
++      for (uint32_t x = 0; x < dim; x++)
++         order[y][x] = pvr_hic_spread(y) | (pvr_hic_spread(x) << 1);
++   }
++
++   for (uint32_t ty = ROUND_DOWN_TO(y0, dim); ty < y1; ty += dim) {
++      const uint32_t ys = MAX2(ty, y0);
++      const uint32_t ye = MIN2(ty + dim, y1);
++      uint32_t strip_x0 = 0;
++      uint32_t strip_x1 = 0;
++
++      for (uint32_t tx = ROUND_DOWN_TO(x0, dim); tx < x1; tx += dim) {
++         const uint32_t xs = MAX2(tx, x0);
++         const uint32_t xe = MIN2(tx + dim, x1);
++
++         if (can_tile && ye - ys == dim && xe - xs == dim) {
++            uint8_t tile[PVR_HIC_TILE_DIM * PVR_HIC_TILE_DIM * 16];
++            uint8_t *img = lvl->map + (pvr_hic_twiddle_x(tx, bits) |
++                                       pvr_hic_twiddle_y(ty, bits)) *
++                                         cpp;
++            uint8_t *row = host + (uint64_t)(ty - y0) * host_stride +
++                           (uint64_t)(tx - x0) * cpp;
++
++            uint64_t row_stride = host_stride;
++
++            if (to_image) {
++               if (tx >= strip_x1) {
++                  strip_x0 = tx;
++                  strip_x1 = MIN2(tx + strip_width, x1);
++
++                  for (uint32_t y = 0; y < dim; y++) {
++                     memcpy(&strip[y * PVR_HIC_STRIP_STRIDE],
++                            row + y * host_stride,
++                            (strip_x1 - strip_x0) * cpp);
++                  }
++               }
++
++               row = &strip[(tx - strip_x0) * cpp];
++               row_stride = PVR_HIC_STRIP_STRIDE;
++
++               if (pvr_hic_twiddle_tile(tile, row, row_stride, cpp)) {
++                  memcpy(img, tile, dim * dim * cpp);
++                  continue;
++               }
++            } else {
++               memcpy(tile, img, dim * dim * cpp);
++            }
++
++            for (uint32_t y = 0; y < dim; y++, row += row_stride) {
++               for (uint32_t x = 0; x < dim; x++) {
++                  if (to_image)
++                     memcpy(&tile[order[y][x] * cpp], &row[x * cpp], cpp);
++                  else
++                     memcpy(&row[x * cpp], &tile[order[y][x] * cpp], cpp);
++               }
++            }
++
++            if (to_image)
++               memcpy(img, tile, dim * dim * cpp);
++
++            continue;
++         }
++
++         for (uint32_t y = ys; y < ye; y++) {
++            const uint64_t y_offset = pvr_hic_twiddle_y(y, bits);
++            uint8_t *row = host + (uint64_t)(y - y0) * host_stride;
++
++            for (uint32_t x = xs; x < xe; x++) {
++               uint8_t *img =
++                  lvl->map + (pvr_hic_twiddle_x(x, bits) | y_offset) * cpp;
++               uint8_t *texel = row + (uint64_t)(x - x0) * cpp;
++
++               if (to_image)
++                  memcpy(img, texel, cpp);
++               else
++                  memcpy(texel, img, cpp);
++            }
++         }
++      }
++   }
++}
++
++static void pvr_hic_copy_twiddled_level(const struct pvr_hic_level *lvl,
++                                        uint32_t x,
++                                        uint32_t y,
++                                        uint32_t width,
++                                        uint32_t height,
++                                        uint8_t *host,
++                                        uint64_t stride,
++                                        bool to_image)
++{
++#define COPY(_to_image, _cpp)       \
++   pvr_hic_copy_twiddled(lvl,       \
++                         x,         \
++                         y,         \
++                         width,     \
++                         height,    \
++                         host,      \
++                         stride,    \
++                         _to_image, \
++                         _cpp)
++#define CASE(_cpp)          \
++   case _cpp:               \
++      if (to_image)         \
++         COPY(true, _cpp);  \
++      else                  \
++         COPY(false, _cpp); \
++      break
++
++   switch (lvl->cpp) {
++      CASE(1);
++      CASE(2);
++      CASE(3);
++      CASE(4);
++      CASE(6);
++      CASE(8);
++      CASE(12);
++      CASE(16);
++   default:
++      UNREACHABLE("Unsupported texel size");
++   }
++#undef CASE
++#undef COPY
++}
++
++static void pvr_hic_copy_level(const struct pvr_hic_level *lvl,
++                               uint32_t x,
++                               uint32_t y,
++                               uint32_t width,
++                               uint32_t height,
++                               uint8_t *host,
++                               uint64_t host_stride,
++                               bool to_image)
++{
++   if (!width || !height)
++      return;
++
++   if (!to_image && lvl->cached)
++      util_flush_inval_range(lvl->map, lvl->size);
++
++   if (!lvl->twiddled) {
++      uint8_t *img = lvl->map + (uint64_t)y * lvl->pitch + x * lvl->cpp;
++
++      for (uint32_t i = 0; i < height; i++) {
++         if (to_image)
++            memcpy(img, host, width * lvl->cpp);
++         else
++            memcpy(host, img, width * lvl->cpp);
++
++         img += lvl->pitch;
++         host += host_stride;
++      }
++   } else {
++      pvr_hic_copy_twiddled_level(lvl,
++                                  x,
++                                  y,
++                                  width,
++                                  height,
++                                  host,
++                                  host_stride,
++                                  to_image);
++   }
++
++   if (to_image && lvl->cached)
++      util_flush_range(lvl->map, lvl->size);
++}
++
++static VkResult pvr_hic_copy_memory(struct pvr_device *device,
++                                    const struct pvr_image *image,
++                                    const VkImageSubresourceLayers *subres,
++                                    VkOffset3D offset,
++                                    VkExtent3D extent,
++                                    uint8_t *host,
++                                    uint32_t row_length,
++                                    uint32_t image_height,
++                                    VkHostImageCopyFlags flags,
++                                    bool to_image)
++{
++   const uint32_t layer_count =
++      vk_image_subresource_layer_count(&image->vk, subres);
++   const uint32_t block_width = vk_format_get_blockwidth(image->vk.format);
++   const uint32_t block_height = vk_format_get_blockheight(image->vk.format);
++
++   for (uint32_t i = 0; i < layer_count; i++) {
++      struct pvr_hic_level lvl;
++      VkResult result = pvr_hic_level_init(device,
++                                           image,
++                                           subres->aspectMask,
++                                           subres->mipLevel,
++                                           subres->baseArrayLayer + i,
++                                           &lvl);
++      if (result != VK_SUCCESS)
++         return result;
++
++      if (flags & VK_HOST_IMAGE_COPY_MEMCPY_BIT) {
++         if (to_image) {
++            memcpy(lvl.map, host, lvl.size);
++            if (lvl.cached)
++               util_flush_range(lvl.map, lvl.size);
++         } else {
++            if (lvl.cached)
++               util_flush_inval_range(lvl.map, lvl.size);
++            memcpy(host, lvl.map, lvl.size);
++         }
++
++         host += lvl.size;
++         continue;
++      }
++
++      const uint64_t stride =
++         (uint64_t)DIV_ROUND_UP(row_length ? row_length : extent.width,
++                                block_width) *
++         lvl.cpp;
++      const uint64_t rows =
++         DIV_ROUND_UP(image_height ? image_height : extent.height,
++                      block_height);
++
++      pvr_hic_copy_level(&lvl,
++                         offset.x / block_width,
++                         offset.y / block_height,
++                         DIV_ROUND_UP(extent.width, block_width),
++                         DIV_ROUND_UP(extent.height, block_height),
++                         host,
++                         stride,
++                         to_image);
++
++      host += stride * rows;
++   }
++
++   return VK_SUCCESS;
++}
++
++VkResult pvr_CopyMemoryToImage(VkDevice _device,
++                               const VkCopyMemoryToImageInfo *pInfo)
++{
++   VK_FROM_HANDLE(pvr_device, device, _device);
++   VK_FROM_HANDLE(pvr_image, image, pInfo->dstImage);
++
++   for (uint32_t i = 0; i < pInfo->regionCount; i++) {
++      const VkMemoryToImageCopy *region = &pInfo->pRegions[i];
++      VkResult result = pvr_hic_copy_memory(device,
++                                            image,
++                                            &region->imageSubresource,
++                                            region->imageOffset,
++                                            region->imageExtent,
++                                            (uint8_t *)region->pHostPointer,
++                                            region->memoryRowLength,
++                                            region->memoryImageHeight,
++                                            pInfo->flags,
++                                            true);
++      if (result != VK_SUCCESS)
++         return vk_error(device, result);
++   }
++
++   return VK_SUCCESS;
++}
++
++VkResult pvr_CopyImageToMemory(VkDevice _device,
++                               const VkCopyImageToMemoryInfo *pInfo)
++{
++   VK_FROM_HANDLE(pvr_device, device, _device);
++   VK_FROM_HANDLE(pvr_image, image, pInfo->srcImage);
++
++   for (uint32_t i = 0; i < pInfo->regionCount; i++) {
++      const VkImageToMemoryCopy *region = &pInfo->pRegions[i];
++      VkResult result = pvr_hic_copy_memory(device,
++                                            image,
++                                            &region->imageSubresource,
++                                            region->imageOffset,
++                                            region->imageExtent,
++                                            region->pHostPointer,
++                                            region->memoryRowLength,
++                                            region->memoryImageHeight,
++                                            pInfo->flags,
++                                            false);
++      if (result != VK_SUCCESS)
++         return vk_error(device, result);
++   }
++
++   return VK_SUCCESS;
++}
++
++VkResult pvr_CopyImageToImage(VkDevice _device,
++                              const VkCopyImageToImageInfo *pInfo)
++{
++   VK_FROM_HANDLE(pvr_device, device, _device);
++   VK_FROM_HANDLE(pvr_image, src, pInfo->srcImage);
++   VK_FROM_HANDLE(pvr_image, dst, pInfo->dstImage);
++
++   for (uint32_t i = 0; i < pInfo->regionCount; i++) {
++      const VkImageCopy2 *region = &pInfo->pRegions[i];
++      const uint32_t layer_count =
++         vk_image_subresource_layer_count(&src->vk, &region->srcSubresource);
++      const uint32_t block_width = vk_format_get_blockwidth(src->vk.format);
++      const uint32_t block_height = vk_format_get_blockheight(src->vk.format);
++      const uint32_t width = DIV_ROUND_UP(region->extent.width, block_width);
++      const uint32_t height = DIV_ROUND_UP(region->extent.height, block_height);
++
++      for (uint32_t layer = 0; layer < layer_count; layer++) {
++         struct pvr_hic_level src_lvl, dst_lvl;
++         VkResult result =
++            pvr_hic_level_init(device,
++                               src,
++                               region->srcSubresource.aspectMask,
++                               region->srcSubresource.mipLevel,
++                               region->srcSubresource.baseArrayLayer + layer,
++                               &src_lvl);
++         if (result != VK_SUCCESS)
++            return vk_error(device, result);
++
++         result =
++            pvr_hic_level_init(device,
++                               dst,
++                               region->dstSubresource.aspectMask,
++                               region->dstSubresource.mipLevel,
++                               region->dstSubresource.baseArrayLayer + layer,
++                               &dst_lvl);
++         if (result != VK_SUCCESS)
++            return vk_error(device, result);
++
++         assert(src_lvl.cpp == dst_lvl.cpp);
++
++         const uint64_t stride = (uint64_t)width * src_lvl.cpp;
++         uint8_t *tmp = malloc(MAX2(stride * height, 1));
++         if (!tmp)
++            return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
++
++         pvr_hic_copy_level(&src_lvl,
++                            region->srcOffset.x / block_width,
++                            region->srcOffset.y / block_height,
++                            width,
++                            height,
++                            tmp,
++                            stride,
++                            false);
++         pvr_hic_copy_level(
++            &dst_lvl,
++            region->dstOffset.x / vk_format_get_blockwidth(dst->vk.format),
++            region->dstOffset.y / vk_format_get_blockheight(dst->vk.format),
++            width,
++            height,
++            tmp,
++            stride,
++            true);
++
++         free(tmp);
++      }
++   }
++
++   return VK_SUCCESS;
++}
++
++VkResult
++pvr_TransitionImageLayout(VkDevice _device,
++                          uint32_t transitionCount,
++                          const VkHostImageLayoutTransitionInfo *pTransitions)
++{
++   return VK_SUCCESS;
++}
+diff --git a/src/imagination/vulkan/pvr_image.c b/src/imagination/vulkan/pvr_image.c
+index c3d9de6..74f435e 100644
+--- a/src/imagination/vulkan/pvr_image.c
++++ b/src/imagination/vulkan/pvr_image.c
+@@ -415,6 +415,9 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
+ 
+          return result;
+       }
++
++      image->mem = mem;
++      image->mem_offset = offset + image->import_offset;
+    }
+ 
+    return VK_SUCCESS;
+@@ -451,6 +454,11 @@ void pvr_GetImageSubresourceLayout2(VkDevice device,
+ 
+    /* The image's device address already includes this offset. */
+    pLayout->subresourceLayout.offset += image->import_offset;
++
++   VkSubresourceHostMemcpySize *host_memcpy_size =
++      vk_find_struct(pLayout->pNext, SUBRESOURCE_HOST_MEMCPY_SIZE);
++   if (host_memcpy_size)
++      host_memcpy_size->size = pLayout->subresourceLayout.size;
+ }
+ 
+ void pvr_GetDeviceImageSubresourceLayout(
+diff --git a/src/imagination/vulkan/pvr_image.h b/src/imagination/vulkan/pvr_image.h
+index 0d8d348..14a6fc0 100644
+--- a/src/imagination/vulkan/pvr_image.h
++++ b/src/imagination/vulkan/pvr_image.h
+@@ -50,9 +50,14 @@ struct pvr_image_plane {
+    struct pvr_mip_level mip_levels[14];
+ };
+ 
++struct pvr_device_memory;
++
+ struct pvr_image {
+    struct vk_image vk;
+ 
++   struct pvr_device_memory *mem;
++   VkDeviceSize mem_offset;
++
+    /* vma this image is bound to */
+    struct pvr_winsys_vma *vma;
+ 
+diff --git a/src/imagination/vulkan/pvr_physical_device.c b/src/imagination/vulkan/pvr_physical_device.c
+index cf6a750..1be86ea 100644
+--- a/src/imagination/vulkan/pvr_physical_device.c
++++ b/src/imagination/vulkan/pvr_physical_device.c
+@@ -206,6 +206,7 @@ static void pvr_physical_device_get_supported_extensions(
+       .EXT_extended_dynamic_state2 = true,
+       .EXT_extended_dynamic_state3 = true,
+       .EXT_external_memory_dma_buf = true,
++      .EXT_host_image_copy = true,
+       .EXT_host_query_reset = true,
+       .EXT_image_2d_view_of_3d = true,
+       .EXT_image_sliced_view_of_3d = true,
+@@ -570,6 +571,9 @@ static void pvr_physical_device_get_supported_features(
+       /* VK_EXT_primitive_topology_list_restart */
+       .primitiveTopologyListRestart = true,
+ 
++      /* Vulkan 1.4 / VK_EXT_host_image_copy */
++      .hostImageCopy = true,
++
+       /* VK_EXT_custom_border_color */
+       .customBorderColors = true,
+ 
+@@ -611,6 +615,17 @@ static uint32_t get_api_version(void)
+ static unsigned
+ get_custom_border_color_samplers(const struct pvr_device_info *dev_info);
+ 
++static const VkImageLayout pvr_hic_layouts[] = {
++   VK_IMAGE_LAYOUT_GENERAL,
++   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
++   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
++   VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
++   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++   VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
++   VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL,
++   VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
++};
++
+ static bool pvr_physical_device_get_properties(
+    const struct pvr_physical_device *const pdevice,
+    struct vk_properties *const properties)
+@@ -997,6 +1012,13 @@ static bool pvr_physical_device_get_properties(
+       .maxVertexAttribDivisor = UINT32_MAX,
+       .supportsNonZeroFirstInstance = true,
+ 
++      /* Vulkan 1.4 / VK_EXT_host_image_copy */
++      .pCopySrcLayouts = (VkImageLayout *)pvr_hic_layouts,
++      .copySrcLayoutCount = ARRAY_SIZE(pvr_hic_layouts),
++      .pCopyDstLayouts = (VkImageLayout *)pvr_hic_layouts,
++      .copyDstLayoutCount = ARRAY_SIZE(pvr_hic_layouts),
++      .identicalMemoryTypeRequirements = true,
++
+       /* VK_EXT_custom_border_color */
+       .maxCustomBorderColorSamplers =
+          get_custom_border_color_samplers(&pdevice->dev_info),
+@@ -1143,6 +1165,10 @@ pvr_physical_device_setup_uuids(struct pvr_physical_device *const pdevice)
+    memcpy(pdevice->vk.properties.shaderBinaryUUID,
+           pdevice->cache_uuid,
+           sizeof(pdevice->vk.properties.shaderBinaryUUID));
++
++   memcpy(pdevice->vk.properties.optimalTilingLayoutUUID,
++          pdevice->cache_uuid,
++          sizeof(pdevice->vk.properties.optimalTilingLayoutUUID));
+ }
+ 
+ static bool pvr_device_is_conformant(const struct pvr_device_info *info)
+@@ -1280,10 +1306,13 @@ VkResult pvr_physical_device_init(struct pvr_physical_device *pdevice,
+    }
+ 
+    pvr_physical_device_get_supported_extensions(&supported_extensions, instance);
++   if (!ws->ops->buffer_map_host)
++      supported_extensions.EXT_host_image_copy = false;
+    if (pvr_cwe_is_slow(&pdevice->dev_info))
+       supported_extensions.EXT_color_write_enable = false;
+    pvr_physical_device_get_supported_features(&pdevice->dev_info,
+                                               &supported_features);
++   supported_features.hostImageCopy = supported_extensions.EXT_host_image_copy;
+    if (!pvr_physical_device_get_properties(pdevice, &supported_properties)) {
+       result = vk_errorf(instance,
+                          VK_ERROR_INITIALIZATION_FAILED,
+diff --git a/src/imagination/vulkan/winsys/powervr/pvr_drm.c b/src/imagination/vulkan/winsys/powervr/pvr_drm.c
+index 271f628..c740ba9 100644
+--- a/src/imagination/vulkan/winsys/powervr/pvr_drm.c
++++ b/src/imagination/vulkan/winsys/powervr/pvr_drm.c
+@@ -399,6 +399,8 @@ static const struct pvr_winsys_ops drm_winsys_ops = {
+    .buffer_get_fd = pvr_drm_winsys_buffer_get_fd,
+    .buffer_map = pvr_drm_winsys_buffer_map,
+    .buffer_unmap = pvr_drm_winsys_buffer_unmap,
++   .buffer_map_host = pvr_drm_winsys_buffer_map_host,
++   .buffer_unmap_host = pvr_drm_winsys_buffer_unmap_host,
+    .heap_alloc = pvr_drm_winsys_heap_alloc,
+    .heap_free = pvr_drm_winsys_heap_free,
+    .vma_map = pvr_drm_winsys_vma_map,
+diff --git a/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.c b/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.c
+index 1fae7c3..aa60075 100644
+--- a/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.c
++++ b/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.c
+@@ -355,6 +355,32 @@ VkResult pvr_drm_winsys_buffer_unmap(struct pvr_winsys_bo *bo, bool reserve)
+    return result;
+ }
+ 
++VkResult pvr_drm_winsys_buffer_map_host(struct pvr_winsys_bo *bo,
++                                        void **const map_out)
++{
++   struct pvr_drm_winsys_bo *drm_bo = to_pvr_drm_winsys_bo(bo);
++   struct pvr_drm_winsys *drm_ws = to_pvr_drm_winsys(bo->ws);
++   uint64_t offset = 0;
++   VkResult result;
++
++   result = pvr_drm_get_bo_mmap_offset(drm_ws, drm_bo->handle, &offset);
++   if (result != VK_SUCCESS)
++      return result;
++
++   return pvr_mmap(NULL,
++                   bo->size,
++                   PROT_READ | PROT_WRITE,
++                   MAP_SHARED,
++                   drm_ws->base.render_fd,
++                   offset,
++                   map_out);
++}
++
++void pvr_drm_winsys_buffer_unmap_host(struct pvr_winsys_bo *bo, void *map)
++{
++   pvr_munmap(map, bo->size, false);
++}
++
+ /* This function must be used to allocate from a heap carveout and must only be
+  * used within the winsys code. This also means whoever is using it, must know
+  * what they are doing.
+diff --git a/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.h b/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.h
+index b7879b1..a6954a7 100644
+--- a/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.h
++++ b/src/imagination/vulkan/winsys/powervr/pvr_drm_bo.h
+@@ -69,6 +69,9 @@ VkResult pvr_drm_winsys_buffer_get_fd(struct pvr_winsys_bo *bo,
+ 
+ VkResult pvr_drm_winsys_buffer_map(struct pvr_winsys_bo *bo, void *addr);
+ VkResult pvr_drm_winsys_buffer_unmap(struct pvr_winsys_bo *bo, bool reserve);
++VkResult pvr_drm_winsys_buffer_map_host(struct pvr_winsys_bo *bo,
++                                        void **const map_out);
++void pvr_drm_winsys_buffer_unmap_host(struct pvr_winsys_bo *bo, void *map);
+ 
+ VkResult pvr_drm_heap_alloc_carveout(struct pvr_winsys_heap *const heap,
+                                      const pvr_dev_addr_t carveout_dev_addr,
+diff --git a/src/imagination/vulkan/winsys/pvr_winsys.h b/src/imagination/vulkan/winsys/pvr_winsys.h
+index 55b57b5..2c244b2 100644
+--- a/src/imagination/vulkan/winsys/pvr_winsys.h
++++ b/src/imagination/vulkan/winsys/pvr_winsys.h
+@@ -380,6 +380,9 @@ struct pvr_winsys_ops {
+    VkResult (*buffer_map)(struct pvr_winsys_bo *bo, void *addr);
+    VkResult (*buffer_unmap)(struct pvr_winsys_bo *bo, bool reserve);
+ 
++   VkResult (*buffer_map_host)(struct pvr_winsys_bo *bo, void **const map_out);
++   void (*buffer_unmap_host)(struct pvr_winsys_bo *bo, void *map);
++
+    VkResult (*heap_alloc)(struct pvr_winsys_heap *heap,
+                           uint64_t size,
+                           uint64_t alignment,

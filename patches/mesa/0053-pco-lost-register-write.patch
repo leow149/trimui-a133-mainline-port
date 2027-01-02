@@ -1,0 +1,14 @@
+diff --git a/src/imagination/pco/pco_opt.c b/src/imagination/pco/pco_opt.c
+index 9baef19..1d7fe81 100644
+--- a/src/imagination/pco/pco_opt.c
++++ b/src/imagination/pco/pco_opt.c
+@@ -324,6 +324,9 @@ static inline bool try_back_prop_instr(struct pco_use *uses, pco_instr *instr)
+    if (pco_ref_is_idx_reg(*pdest_from))
+       return false;
+ 
++   if (instr->op == PCO_OP_COMP && !pco_ref_is_ssa(*pdest_from))
++      return false;
++
+    if (is_pixout(*pdest_from) &&
+        ((instr->op != PCO_OP_PCK && instr->op != PCO_OP_F16SOP) ||
+         !can_move_pixout(instr, use->instr)))

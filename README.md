@@ -36,12 +36,12 @@ Suspend (s2idle) re-tested 2026-11-07 with the GPU, video engine and WiFi active
 
 ```
 patches/
-  linux/         Kernel series (151 patches) and defconfig
+  linux/         Kernel series (156 patches) and defconfig
   u-boot/        Board support, DRAM arbiter priorities, PMIC recovery, memory and idle states from TF-A, Bluetooth address (7 patches)
   tf-a/          Watchdog fix for system reset, restart through the PMIC, CPU idle, deep sleep (4 patches)
 scp/             Firmware of the AR100 coprocessor for deep sleep
-  mesa/          PowerVR Vulkan and Zink fixes (48 patches) and build_mesa.sh
-  sdl2/          Rotation in the driver instead of the compositor (1 patch)
+  mesa/          PowerVR Vulkan, Zink and window system changes (55 patches) and build_mesa.sh
+  sdl2/          Frame queue for fullscreen windows on Wayland (1 patch)
 rootfs/          Files installed on the device
   etc/inittab           busybox init: mounts, watchdog, the scripts below, serial shell
   etc/usb-net.sh        USB network gadget (10.55.0.2) and SSH server at boot
@@ -126,7 +126,7 @@ The PowerVR driver is cross-built for Alpine Linux (musl) in an `alpine:edge` co
 mkdir mesa-build && cd mesa-build
 git clone https://gitlab.freedesktop.org/mesa/mesa.git
 git -C mesa checkout mesa-26.3.3
-git -C mesa am /path/to/repo/patches/mesa/*.patch
+git -C mesa apply /path/to/repo/patches/mesa/*.patch
 cp /path/to/repo/patches/mesa/build_mesa.sh .
 docker run --rm -v "$PWD":/work -w /work alpine:edge sh build_mesa.sh
 ```

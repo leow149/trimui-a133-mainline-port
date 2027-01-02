@@ -1,0 +1,549 @@
+--- a/src/egl/drivers/dri2/egl_dri2.h
++++ b/src/egl/drivers/dri2/egl_dri2.h
+@@ -321,6 +321,7 @@
+    struct wl_display *wl_dpy_wrapper;
+    struct wl_drm *wl_drm_wrapper;
+    struct wl_callback *throttle_callback;
++   int store_transform; /* enum wl_output_transform, buffers are stored with it */
+    struct zwp_linux_dmabuf_feedback_v1 *wl_dmabuf_feedback;
+    struct dmabuf_feedback dmabuf_feedback, pending_dmabuf_feedback;
+    struct loader_wayland_presentation wayland_presentation;
+@@ -352,7 +353,7 @@
+ #endif
+       bool locked;
+       int age;
+-   } color_buffers[4], *back, *current;
++   } color_buffers[5], *back, *current;
+ #endif
+ 
+ #ifdef HAVE_ANDROID_PLATFORM
+--- a/src/egl/drivers/dri2/platform_wayland.c
++++ b/src/egl/drivers/dri2/platform_wayland.c
+@@ -688,6 +688,102 @@
+ /**
+  * Called via eglCreateWindowSurface(), drv->CreateWindowSurface().
+  */
++struct dri2_wl_output_query {
++   struct wl_output *output;
++   unsigned count;
++   int32_t transform;
++};
++
++static void
++output_query_geometry(void *data, struct wl_output *output, int32_t x,
++                      int32_t y, int32_t physical_width,
++                      int32_t physical_height, int32_t subpixel,
++                      const char *make, const char *model, int32_t transform)
++{
++   struct dri2_wl_output_query *query = data;
++
++   query->transform = transform;
++}
++
++static void
++output_query_mode(void *data, struct wl_output *output, uint32_t flags,
++                  int32_t width, int32_t height, int32_t refresh)
++{
++}
++
++static const struct wl_output_listener output_query_listener = {
++   .geometry = output_query_geometry,
++   .mode = output_query_mode,
++};
++
++static void
++output_query_global(void *data, struct wl_registry *registry, uint32_t name,
++                    const char *interface, uint32_t version)
++{
++   struct dri2_wl_output_query *query = data;
++
++   if (strcmp(interface, wl_output_interface.name) || query->count++)
++      return;
++
++   query->output = wl_registry_bind(registry, name, &wl_output_interface, 1);
++   if (query->output)
++      wl_output_add_listener(query->output, &output_query_listener, query);
++}
++
++static void
++output_query_global_remove(void *data, struct wl_registry *registry,
++                           uint32_t name)
++{
++}
++
++static const struct wl_registry_listener output_query_registry_listener = {
++   output_query_global,
++   output_query_global_remove,
++};
++
++/* Returns the transform of the only output. Binding a wl_output on the
++ * application's connection would put it in the wl_surface.enter events the
++ * application gets, so ask on a connection of our own.
++ */
++static enum wl_output_transform
++dri2_wl_query_output_transform(void)
++{
++   struct dri2_wl_output_query query = { .transform = WL_OUTPUT_TRANSFORM_NORMAL };
++   struct wl_registry *registry;
++   struct wl_display *display;
++
++   /* wl_display_connect() would take over the socket. */
++   if (os_get_option("WAYLAND_SOCKET") ||
++       !debug_get_bool_option("MESA_WL_STORE_ROTATION", true))
++      return WL_OUTPUT_TRANSFORM_NORMAL;
++
++   display = wl_display_connect(NULL);
++   if (!display)
++      return WL_OUTPUT_TRANSFORM_NORMAL;
++
++   registry = wl_display_get_registry(display);
++   if (registry) {
++      wl_registry_add_listener(registry, &output_query_registry_listener,
++                               &query);
++      wl_display_roundtrip(display);
++      wl_display_roundtrip(display);
++      if (query.output)
++         wl_output_destroy(query.output);
++      wl_registry_destroy(registry);
++   }
++   wl_display_disconnect(display);
++
++   return query.count == 1 ? query.transform : WL_OUTPUT_TRANSFORM_NORMAL;
++}
++
++static int
++dri2_wl_store_transform(void)
++{
++   int transform = dri2_wl_query_output_transform();
++
++   return transform <= WL_OUTPUT_TRANSFORM_270 ? transform : WL_OUTPUT_TRANSFORM_NORMAL;
++}
++
+ static _EGLSurface *
+ dri2_wl_create_window_surface(_EGLDisplay *disp, _EGLConfig *conf,
+                               void *native_window, const EGLint *attrib_list)
+@@ -835,6 +931,11 @@
+    }
+ 
+    dri2_surf->wl_win = window;
++   if (!dri2_dpy->kopper && !dri2_dpy->swrast &&
++       dri2_dpy->fd_render_gpu == dri2_dpy->fd_display_gpu &&
++       dri2_dpy->dri_screen_render_gpu->base.screen->caps.store_rotation) {
++      dri2_surf->store_transform = dri2_wl_store_transform();
++   }
+    dri2_surf->wl_win->driver_private = dri2_surf;
+    dri2_surf->wl_win->destroy_window_callback = destroy_window_callback;
+    if (!dri2_dpy->swrast_not_kms)
+@@ -1329,7 +1430,8 @@
+    if (dri2_surf->back == NULL)
+       return -1;
+ 
+-   use_flags = __DRI_IMAGE_USE_SHARE | __DRI_IMAGE_USE_BACKBUFFER;
++   use_flags = __DRI_IMAGE_USE_SHARE | __DRI_IMAGE_USE_BACKBUFFER |
++               ((4 - dri2_surf->store_transform) & 3) << __DRI_IMAGE_USE_ROTATION_SHIFT;
+ 
+    if (dri2_surf->base.ProtectedContent) {
+       /* Protected buffers can't be read from another GPU */
+@@ -1644,6 +1746,9 @@
+    if (!query)
+       return NULL;
+ 
++   if (dri2_surf && (dri2_surf->store_transform & 1))
++      SWAP(width, height);
++
+    query = dri2_query_image(image, __DRI_IMAGE_ATTRIB_NUM_PLANES,
+                                        &num_planes);
+    if (!query)
+@@ -1783,7 +1888,7 @@
+        WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION)
+       return EGL_FALSE;
+ 
+-   if (n_rects == 0) {
++   if (n_rects == 0 || dri2_surf->store_transform) {
+       wl_surface_damage_buffer(dri2_surf->wayland_surface.wrapper, 0, 0,
+                                INT32_MAX, INT32_MAX);
+    } else {
+@@ -1902,6 +2007,10 @@
+    dri2_surf->dx = 0;
+    dri2_surf->dy = 0;
+ 
++   if (dri2_surf->store_transform)
++      wl_surface_set_buffer_transform(dri2_surf->wayland_surface.wrapper,
++                                      dri2_surf->store_transform);
++
+    /* If the compositor doesn't support damage_buffer, we deliberately
+     * ignore the damage region and post maximum damage, due to
+     * https://bugs.freedesktop.org/78190 */
+--- a/src/gallium/drivers/zink/zink_blit.c
++++ b/src/gallium/drivers/zink/zink_blit.c
+@@ -437,6 +437,33 @@
+ 
+ 
+ 
++   /* A picture stored turned can't be used as a texture, take an upright copy. */
++   if ((info->src.resource->flags >> 24) & 3) {
++      const struct pipe_box *box = &info->src.box;
++      struct pipe_resource templ = *info->src.resource;
++      struct pipe_blit_info copy_info = *info;
++      struct pipe_box copy_box;
++
++      templ.flags = 0;
++      templ.bind = PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET;
++      templ.next = NULL;
++      pipe_reference_init(&templ.reference, 1);
++
++      struct pipe_resource *copy = pctx->screen->resource_create(pctx->screen, &templ);
++      if (!copy)
++         goto end;
++
++      u_box_2d_zslice(MIN2(box->x, box->x + box->width), MIN2(box->y, box->y + box->height),
++                      box->z, abs(box->width), abs(box->height), &copy_box);
++      pctx->resource_copy_region(pctx, copy, 0, copy_box.x, copy_box.y, copy_box.z,
++                                 info->src.resource, info->src.level, &copy_box);
++      copy_info.src.resource = copy;
++      copy_info.src.level = 0;
++      zink_blit(pctx, &copy_info);
++      pipe_resource_reference(&copy, NULL);
++      goto end;
++   }
++
+    bool stencil_blit = false;
+    if (!util_blitter_is_blit_supported(ctx->blitter, info)) {
+       /* D/S blits could still work when split. stencil only blits are workaroundable. otherwise, nope out. */
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -38,6 +38,7 @@
+ #endif
+ 
+ #include "vk_format.h"
++#include "vk_internal_exts.h"
+ #include "util/u_blitter.h"
+ #include "util/u_debug.h"
+ #include "util/format/u_format.h"
+@@ -1481,6 +1482,7 @@
+ }
+  
+ struct image_pnext_state {
++   struct wsi_image_create_info wici;
+    VkExternalMemoryImageCreateInfo emici;
+    VkImageDrmFormatModifierExplicitCreateInfoEXT idfmeci;
+    VkImageDrmFormatModifierListCreateInfoEXT idfmlci;
+@@ -1510,6 +1512,15 @@
+ 
+    filter_external_image_export_types(screen, ici, mod, alloc_info);
+ 
++   if ((templ->flags >> 24) & 3) {
++      s->wici = (struct wsi_image_create_info) {
++         .sType = VK_STRUCTURE_TYPE_WSI_IMAGE_CREATE_INFO_MESA,
++         .pNext = ici->pNext,
++         .store_rotation = (templ->flags >> 24) & 3,
++      };
++      ici->pNext = &s->wici;
++   }
++
+    if (alloc_info->shared || alloc_info->external) {
+       s->emici.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
+       s->emici.pNext = ici->pNext;
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -28,6 +28,7 @@
+ #include "zink_context.h"
+ #include "zink_descriptors.h"
+ #include "zink_fence.h"
++#include "vk_internal_exts.h"
+ #include "vk_format.h"
+ #include "zink_format.h"
+ #include "zink_program.h"
+@@ -721,6 +722,31 @@
+    caps->max_subgroups = screen->info.props13.maxComputeWorkgroupSubgroups;
+ }
+ 
++static bool
++zink_has_store_rotation(struct zink_screen *screen)
++{
++   if (!VKSCR(GetPhysicalDeviceImageFormatProperties2))
++      return false;
++
++   const VkPhysicalDeviceImageFormatInfo2 info = {
++      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2,
++      .format = VK_FORMAT_B8G8R8A8_UNORM,
++      .type = VK_IMAGE_TYPE_2D,
++      .tiling = VK_IMAGE_TILING_LINEAR,
++      .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
++   };
++   struct wsi_image_format_properties wsi_props = {
++      .sType = VK_STRUCTURE_TYPE_WSI_IMAGE_FORMAT_PROPERTIES_MESA,
++   };
++   VkImageFormatProperties2 props = {
++      .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2,
++      .pNext = &wsi_props,
++   };
++
++   return VKSCR(GetPhysicalDeviceImageFormatProperties2)(screen->pdev, &info, &props) == VK_SUCCESS &&
++          wsi_props.store_rotation;
++}
++
+ static void
+ zink_init_screen_caps(struct zink_screen *screen)
+ {
+@@ -1207,6 +1233,7 @@
+    caps->post_depth_coverage = screen->info.have_EXT_post_depth_coverage;
+ 
+    caps->cl_gl_sharing = caps->dmabuf && screen->info.have_KHR_external_semaphore_fd;
++   caps->store_rotation = caps->dmabuf && zink_has_store_rotation(screen);
+    switch (zink_driverid(screen)) {
+    case VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA:
+       caps->linear_image_pitch_alignment = 1;
+--- a/src/gallium/frontends/dri/dri2.c
++++ b/src/gallium/frontends/dri/dri2.c
+@@ -909,6 +909,7 @@
+    templ.height0 = height;
+    templ.depth0 = 1;
+    templ.array_size = 1;
++   templ.flags = ((use >> __DRI_IMAGE_USE_ROTATION_SHIFT) & 3) << 24;
+ 
+    if (modifiers)
+       img->texture =
+--- a/src/gallium/include/mesa_interface.h
++++ b/src/gallium/include/mesa_interface.h
+@@ -434,6 +434,8 @@
+ #define __DRI_IMAGE_USE_PROTECTED       0x0020
+ #define __DRI_IMAGE_USE_PRIME_BUFFER    0x0040
+ #define __DRI_IMAGE_USE_FRONT_RENDERING 0x0080
++/* Two bits: clockwise quarter turns from the image to its memory */
++#define __DRI_IMAGE_USE_ROTATION_SHIFT  16
+ 
+ 
+ #define __DRI_IMAGE_TRANSFER_READ            0x1
+--- a/src/gallium/include/pipe/p_defines.h
++++ b/src/gallium/include/pipe/p_defines.h
+@@ -1028,6 +1028,7 @@
+    bool image_load_formatted;
+    bool image_store_formatted;
+    bool throttle;
++   bool store_rotation; /* window pictures can be stored turned */
+    bool cl_gl_sharing;
+    bool prefer_compute_for_multimedia;
+    bool fragment_shader_interlock;
+--- a/src/mesa/state_tracker/st_cb_readpixels.c
++++ b/src/mesa/state_tracker/st_cb_readpixels.c
+@@ -121,6 +121,10 @@
+    if (texture->nr_samples > 1)
+       return false;
+ 
++   /* A window picture that is stored turned can't be sampled. */
++   if ((texture->flags >> 24) & 3)
++      return false;
++
+    if (!screen->is_format_supported(screen, dst_format, PIPE_BUFFER, 0, 0,
+                                     PIPE_BIND_SHADER_IMAGE))
+       return false;
+--- a/src/vulkan/wsi/wsi_common_drm.c
++++ b/src/vulkan/wsi/wsi_common_drm.c
+@@ -591,6 +591,7 @@
+       return result;
+ 
+    info->explicit_sync = params->explicit_sync;
++   info->wsi.store_rotation = params->store_rotation;
+ 
+    if (params->num_modifier_lists == 0) {
+       /* If we don't have modifiers, fall back to the legacy "scanout" flag */
+--- a/src/vulkan/wsi/wsi_common.h
++++ b/src/vulkan/wsi/wsi_common.h
+@@ -93,6 +93,7 @@
+    bool supports_protected[VK_ICD_WSI_PLATFORM_MAX];
+ 
+    bool supports_modifiers;
++   bool supports_store_rotation;
+    uint32_t maxImageDimension2D;
+    uint32_t optimalBufferCopyRowPitchAlignment;
+    VkPresentModeKHR override_present_mode;
+--- a/src/vulkan/wsi/wsi_common_private.h
++++ b/src/vulkan/wsi/wsi_common_private.h
+@@ -68,6 +68,8 @@
+    /* See wsi_image_info.explicit_sync. */
+    bool explicit_sync;
+ 
++   unsigned store_rotation;
++
+    uint32_t num_modifier_lists;
+    const uint32_t *num_modifiers;
+    const uint64_t *const *modifiers;
+--- a/src/vulkan/wsi/wsi_common_wayland.c
++++ b/src/vulkan/wsi/wsi_common_wayland.c
+@@ -187,6 +187,9 @@
+    struct zwp_linux_dmabuf_feedback_v1 *wl_dmabuf_feedback;
+    struct dmabuf_feedback dmabuf_feedback, pending_dmabuf_feedback;
+    struct vk_instance *instance;
++
++   /* last wl_surface buffer transform sent */
++   enum wl_output_transform buffer_transform;
+ };
+ 
+ struct wsi_wl_swapchain {
+@@ -203,6 +206,9 @@
+    VkExtent2D extent;
+    VkFormat vk_format;
+    enum wsi_wl_buffer_type buffer_type;
++
++   enum wl_output_transform buffer_transform;
++   unsigned store_rotation;
+    uint32_t drm_format;
+    enum wl_shm_format shm_format;
+ 
+@@ -1497,6 +1503,94 @@
+ #define MESA_WL_FIXES_VERSION 1
+ #endif
+ 
++struct wsi_wl_output_query {
++   struct wl_output *output;
++   unsigned count;
++   int32_t transform;
++};
++
++static void
++output_query_geometry(void *data, struct wl_output *output, int32_t x,
++                      int32_t y, int32_t physical_width,
++                      int32_t physical_height, int32_t subpixel,
++                      const char *make, const char *model, int32_t transform)
++{
++   struct wsi_wl_output_query *query = data;
++
++   query->transform = transform;
++}
++
++static void
++output_query_mode(void *data, struct wl_output *output, uint32_t flags,
++                  int32_t width, int32_t height, int32_t refresh)
++{
++}
++
++static const struct wl_output_listener output_query_listener = {
++   .geometry = output_query_geometry,
++   .mode = output_query_mode,
++};
++
++static void
++output_query_global(void *data, struct wl_registry *registry, uint32_t name,
++                    const char *interface, uint32_t version)
++{
++   struct wsi_wl_output_query *query = data;
++
++   if (strcmp(interface, wl_output_interface.name) || query->count++)
++      return;
++
++   query->output = wl_registry_bind(registry, name, &wl_output_interface, 1);
++   if (query->output)
++      wl_output_add_listener(query->output, &output_query_listener, query);
++}
++
++static void
++output_query_global_remove(void *data, struct wl_registry *registry,
++                           uint32_t name)
++{
++}
++
++static const struct wl_registry_listener output_query_registry_listener = {
++   output_query_global,
++   output_query_global_remove,
++};
++
++/* Returns the transform of the only output. Binding a wl_output on the
++ * application's connection would put it in the wl_surface.enter events the
++ * application gets, so ask on a connection of our own.
++ */
++static enum wl_output_transform
++wsi_wl_query_output_transform(void)
++{
++   struct wsi_wl_output_query query = { .transform = WL_OUTPUT_TRANSFORM_NORMAL };
++   struct wl_registry *registry;
++   struct wl_display *display;
++
++   /* wl_display_connect() would take over the socket. */
++   if (os_get_option("WAYLAND_SOCKET") ||
++       !debug_get_bool_option("MESA_WL_STORE_ROTATION", true))
++      return WL_OUTPUT_TRANSFORM_NORMAL;
++
++   display = wl_display_connect(NULL);
++   if (!display)
++      return WL_OUTPUT_TRANSFORM_NORMAL;
++
++   registry = wl_display_get_registry(display);
++   if (registry) {
++      wl_registry_add_listener(registry, &output_query_registry_listener,
++                               &query);
++      wl_display_roundtrip(display);
++      wl_display_roundtrip(display);
++      if (query.output)
++         wl_output_destroy(query.output);
++      wl_registry_destroy(registry);
++   }
++   wl_display_disconnect(display);
++
++   return query.count == 1 ? query.transform : WL_OUTPUT_TRANSFORM_NORMAL;
++}
++
+ static void
+ registry_handle_global(void *data, struct wl_registry *registry,
+                        uint32_t name, const char *interface, uint32_t version)
+@@ -3415,6 +3509,18 @@
+    }
+ 
+    assert(image_index < chain->base.image_count);
++   /* The app owns the wl_surface and can set its transform too (Qt does), so a
++    * rotated transform goes with every attach.
++    */
++   if (chain->buffer_transform != WL_OUTPUT_TRANSFORM_NORMAL ||
++       wsi_wl_surface->buffer_transform != chain->buffer_transform) {
++      wl_surface_set_buffer_transform(wsi_wl_surface->wayland_surface.wrapper,
++                                      chain->buffer_transform);
++      wsi_wl_surface->buffer_transform = chain->buffer_transform;
++   }
++   /* damage rects are not in the transformed buffer's coordinates */
++   if (chain->buffer_transform != WL_OUTPUT_TRANSFORM_NORMAL)
++      damage = NULL;
+    wl_surface_attach(wsi_wl_surface->wayland_surface.wrapper,
+                      chain->images[image_index].wayland_buffer.buffer, 0, 0);
+ 
+@@ -3687,10 +3793,11 @@
+                                         image->base.drm_modifier & 0xffffffff);
+       }
+ 
++      const bool turned = chain->store_rotation & 1;
+       struct wl_buffer *buffer =
+          zwp_linux_buffer_params_v1_create_immed(params,
+-                                                 chain->extent.width,
+-                                                 chain->extent.height,
++                                                 turned ? chain->extent.height : chain->extent.width,
++                                                 turned ? chain->extent.width : chain->extent.height,
+                                                  chain->drm_format,
+                                                  0);
+       zwp_linux_buffer_params_v1_destroy(params);
+@@ -3988,6 +4095,27 @@
+       }
+       buffer_type = WSI_WL_BUFFER_NATIVE;
+       image_params = &drm_image_params.base;
++
++      /* Let the driver store the images as the display needs them, if it can, so
++       * that the compositor doesn't have to turn them. Turned images can't be
++       * used as textures.
++       */
++      if (wsi_device->supports_store_rotation &&
++          drm_image_params.same_gpu &&
++          !(pCreateInfo->imageUsage & (VK_IMAGE_USAGE_SAMPLED_BIT |
++                                       VK_IMAGE_USAGE_STORAGE_BIT |
++                                       VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT)) &&
++          wl_proxy_get_version((struct wl_proxy *)wsi_wl_surface->wayland_surface.wrapper) >=
++          WL_SURFACE_SET_BUFFER_TRANSFORM_SINCE_VERSION) {
++         enum wl_output_transform transform = wsi_wl_query_output_transform();
++
++         if (transform >= WL_OUTPUT_TRANSFORM_90 &&
++             transform <= WL_OUTPUT_TRANSFORM_270) {
++            chain->buffer_transform = transform;
++            chain->store_rotation = 4 - transform;
++         }
++         drm_image_params.store_rotation = chain->store_rotation;
++      }
+    }
+ 
+    result = wsi_swapchain_init(wsi_device, &chain->base, device,

@@ -1,0 +1,44 @@
+diff --git a/src/imagination/vulkan/pvr_image.c b/src/imagination/vulkan/pvr_image.c
+index 74f435e..693e532 100644
+--- a/src/imagination/vulkan/pvr_image.c
++++ b/src/imagination/vulkan/pvr_image.c
+@@ -46,6 +46,30 @@
+ #include "vk_util.h"
+ #include "wsi_common.h"
+ 
++static bool pvr_image_twiddled_wastes_memory(const struct pvr_image *image)
++{
++   const struct vk_image *vk = &image->vk;
++
++   if (vk->image_type != VK_IMAGE_TYPE_2D || vk->mip_levels > 1 ||
++       vk->array_layers > 1 || vk->samples > 1 ||
++       ((vk->usage | vk->stencil_usage) & VK_IMAGE_USAGE_STORAGE_BIT) ||
++       (vk->create_flags & ~(VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT |
++                             VK_IMAGE_CREATE_EXTENDED_USAGE_BIT)) ||
++       !vk_format_is_color(vk->format) ||
++       vk_format_is_block_compressed(vk->format))
++      return false;
++
++   const uint64_t linear = (uint64_t)align(vk->extent.width, 8) *
++                           vk->extent.height *
++                           vk_format_get_blocksize(vk->format);
++   const uint64_t twiddled =
++      (uint64_t)util_next_power_of_two(vk->extent.width) *
++      util_next_power_of_two(vk->extent.height) *
++      vk_format_get_blocksize(vk->format);
++
++   return twiddled > 64 * 1024 && twiddled > linear * 2;
++}
++
+ static void pvr_image_init_memlayout(struct pvr_image *image)
+ {
+    switch (image->vk.tiling) {
+@@ -57,6 +81,8 @@ static void pvr_image_init_memlayout(struct pvr_image *image)
+          image->memlayout = PVR_MEMLAYOUT_LINEAR;
+       else if (image->vk.image_type == VK_IMAGE_TYPE_3D)
+          image->memlayout = PVR_MEMLAYOUT_3DTWIDDLED;
++      else if (pvr_image_twiddled_wastes_memory(image))
++         image->memlayout = PVR_MEMLAYOUT_LINEAR;
+       else
+          image->memlayout = PVR_MEMLAYOUT_TWIDDLED;
+       break;

@@ -1,0 +1,134 @@
+diff --git a/src/imagination/pco/pco_internal.h b/src/imagination/pco/pco_internal.h
+index 1fa4ec2..f858a06 100644
+--- a/src/imagination/pco/pco_internal.h
++++ b/src/imagination/pco/pco_internal.h
+@@ -1882,7 +1882,7 @@ bool pco_nir_lower_variables(nir_shader *shader, bool inputs, bool outputs);
+ bool pco_nir_lower_vk(nir_shader *shader, pco_data *data);
+ bool pco_nir_pfo(nir_shader *shader, pco_fs_data *fs);
+ bool pco_nir_opt_f16_tex(nir_shader *shader);
+-bool pco_nir_can_use_sop(const pco_fs_data *fs, unsigned rt);
++bool pco_nir_can_use_sop(const pco_ctx *ctx, const pco_fs_data *fs, unsigned rt);
+ bool pco_nir_point_size(nir_shader *shader);
+ bool pco_nir_point_size_xfb(nir_shader *shader);
+ bool pco_nir_prop_access(nir_shader *shader);
+diff --git a/src/imagination/pco/pco_nir.c b/src/imagination/pco/pco_nir.c
+index a5f3147..473918a 100644
+--- a/src/imagination/pco/pco_nir.c
++++ b/src/imagination/pco/pco_nir.c
+@@ -1497,7 +1497,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
+       nir_lower_blend_options blend_opts = data->fs.blend_opts;
+       data->fs.sop_outputs = 0;
+       for (unsigned rt = 0; !internal && rt < ARRAY_SIZE(blend_opts.rt); ++rt) {
+-         if (!pco_nir_can_use_sop(&data->fs, rt))
++         if (!pco_nir_can_use_sop(ctx, &data->fs, rt))
+             continue;
+ 
+          data->fs.sop_outputs |= BITFIELD_BIT(rt);
+diff --git a/src/imagination/pco/pco_nir_alu.c b/src/imagination/pco/pco_nir_alu.c
+index 876479d..5bf7be7 100644
+--- a/src/imagination/pco/pco_nir_alu.c
++++ b/src/imagination/pco/pco_nir_alu.c
+@@ -64,6 +64,10 @@ pco_nir_lower_alu_instr(nir_builder *b, nir_alu_instr *alu, void *cb_data)
+          break;
+ 
+       nir_fp_analysis_state *state = cb_data;
++      /* The state only has room for a limited number of new defs. */
++      if (state->impl->ssa_alloc > state->size)
++         nir_invalidate_fp_analysis_state(state);
++
+       bool src1_is_number = src_is_number(state, alu, 1);
+       bool swap = !src1_is_number && src_is_number(state, alu, 0);
+       if (swap) {
+diff --git a/src/imagination/pco/pco_nir_lower_null_descriptors.c b/src/imagination/pco/pco_nir_lower_null_descriptors.c
+index 8a8229a..b720bc6 100644
+--- a/src/imagination/pco/pco_nir_lower_null_descriptors.c
++++ b/src/imagination/pco/pco_nir_lower_null_descriptors.c
+@@ -87,7 +87,8 @@ static nir_def *get_is_null(nir_builder *b,
+          unsigned offset;
+ 
+          if (pco_nir_ubo_load_const_offset(intr, &offset) &&
+-             offset + bytes <= PVR_MAX_UNIFORM_BUFFER_RANGE) {
++             offset <= PVR_MAX_UNIFORM_BUFFER_RANGE &&
++             bytes <= PVR_MAX_UNIFORM_BUFFER_RANGE - offset) {
+             return NULL;
+          }
+          break;
+diff --git a/src/imagination/pco/pco_nir_pvfio.c b/src/imagination/pco/pco_nir_pvfio.c
+index e9a0e36..f68ef64 100644
+--- a/src/imagination/pco/pco_nir_pvfio.c
++++ b/src/imagination/pco/pco_nir_pvfio.c
+@@ -392,8 +392,15 @@ static bool sop_channel_supported(const nir_lower_blend_channel *chan)
+ }
+ 
+ /** Checks if an output can be blended and packed with F16SOP. */
+-bool pco_nir_can_use_sop(const pco_fs_data *fs, unsigned rt)
++bool pco_nir_can_use_sop(const pco_ctx *ctx, const pco_fs_data *fs, unsigned rt)
+ {
++   if (!PVR_HAS_FEATURE(ctx->dev_info, usc_f16sop_u8))
++      return false;
++
++   /* Disabled color writes are lowered before the outputs are blended. */
++   if (fs->meta_present.color_write_enable)
++      return false;
++
+    if (PCO_DEBUG(NO_SOP) || fs->blend_opts.logicop_enable ||
+        fs->output_formats[FRAG_RESULT_DATA0 + rt] == PIPE_FORMAT_NONE) {
+       return false;
+diff --git a/src/imagination/pco/pco_ra.c b/src/imagination/pco/pco_ra.c
+index 787e269..c112a8b 100644
+--- a/src/imagination/pco/pco_ra.c
++++ b/src/imagination/pco/pco_ra.c
+@@ -158,6 +158,11 @@ static void move_use(struct hash_table_u64 *elem_uses,
+ 
+    struct util_dynarray *uses =
+       _mesa_hash_table_u64_search(elem_uses, old_ref->val);
++
++   /* Sources that were replaced by a copy aren't recorded. */
++   if (!uses)
++      return;
++
+    util_dynarray_foreach (uses, pco_use, use) {
+       if (use->instr == old_instr && use->ref == old_ref) {
+          use->instr = new_instr;
+diff --git a/src/imagination/pco/pco_trans_nir.c b/src/imagination/pco/pco_trans_nir.c
+index 2fc2dd0..c0339fe 100644
+--- a/src/imagination/pco/pco_trans_nir.c
++++ b/src/imagination/pco/pco_trans_nir.c
+@@ -2447,6 +2447,10 @@ static pco_instr *trans_subgroup_first_invocation(trans_ctx *tctx, pco_ref dest)
+ 
+ }
+ 
++/* Buffer descriptor layout, see struct pvr_buffer_descriptor. */
++#define PCO_BUFFER_DESC_DWORDS 4U
++#define PCO_BUFFER_DESC_SIZE_DWORD 2U
++
+ static pco_instr *trans_is_null_desc(trans_ctx *tctx,
+                                      nir_intrinsic_instr *intr,
+                                      pco_ref dest,
+@@ -2477,10 +2481,11 @@ static pco_instr *trans_is_null_desc(trans_ctx *tctx,
+ 
+    unsigned stride;
+    bool is_img_smp;
++   bool is_inline_ubo;
+    unsigned sh_index =
+-      fetch_resource_base_reg_packed(common, packed_desc, elem, &stride, NULL, &is_img_smp, NULL);
++      fetch_resource_base_reg_packed(common, packed_desc, elem, &stride, NULL, &is_img_smp, &is_inline_ubo);
+ 
+-   unsigned num_dwords = is_img_smp ? ROGUE_NUM_TEXSTATE_DWORDS : stride;
++   unsigned num_dwords = stride;
+ 
+    if (is_dynidx) {
+       dynidx_stride = pco_ref_new_ssa32(tctx->func);
+@@ -2518,6 +2523,12 @@ static pco_instr *trans_is_null_desc(trans_ctx *tctx,
+                       .tst_type_main = PCO_TST_TYPE_MAIN_U32);
+    }
+ 
++   /* Null buffers have size 0, but null UBOs have the address of the zero BO. */
++   if (stride == PCO_BUFFER_DESC_DWORDS && !is_inline_ubo) {
++      sh_index += PCO_BUFFER_DESC_SIZE_DWORD;
++      num_dwords = 1;
++   }
++
+    pco_ref all_dwords_zero;
+    for (unsigned u = 0; u < num_dwords; ++u) {
+       pco_ref dword_is_zero =

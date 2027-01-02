@@ -1,0 +1,13 @@
+diff --git a/src/imagination/pco/pco_nir_algebraic.py b/src/imagination/pco/pco_nir_algebraic.py
+index 2643524..b5f9af7 100644
+--- a/src/imagination/pco/pco_nir_algebraic.py
++++ b/src/imagination/pco/pco_nir_algebraic.py
+@@ -20,6 +20,8 @@ def lowered_fround_even(src):
+ 
+    return ('bcsel', ('flt', abs_src, 8388608.0), rounded, src)
+ 
++lower_algebraic.append((('fround_even(nsz)', 'a@32'),
++                        ('bcsel', ('flt', ('fabs', a), 8388608.0), ('i2f32', ('f2i32_rtne', a)), a)))
+ lower_algebraic.append((('fround_even', a), lowered_fround_even(a)))
+ 
+ lower_ftrunc = [
