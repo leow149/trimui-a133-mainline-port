@@ -113,11 +113,11 @@ picture; only tried with fullscreen windows; the angle is read once per window.
   two. Careful: busybox `diff` marks lines with `+`, so a count of `>` is always 0.
 - PPSSPP without its rotation setting: 59.2 / 59.1 fps, 2 / 4 stutters per min, as today (59.0, 4). `start_ppsspp.sh` switches LowLatencyPresent off only
   together with DEVICE_APP_ROTATION; with it on: 43.6 fps.
-- DraStic without its rotation setting: depends on the start, 53 to 59 fps and 6 to 370 stutters per min (8 starts), with OpenGL ES as well as OpenGL. Our SDL2 patch 0010 queues frames
+- DraStic without its rotation setting: depends on the start, 53 to 59 fps and 0 to 370 stutters per min (13 starts), with OpenGL ES as well as OpenGL. Our SDL2 patch 0010 queues frames
   (wp_fifo) only if SDL turns them. With `sdl2-queue-fullscreen.patch` (queue for every fullscreen window): 5 of 5 starts 59.0-59.1 fps, 0 to 2 stutters in 10 s. Brotato (32 fps) and
   the menu are the same with it.
 - DraStic hung at its start in 3 of 5 runs with the new files, the turning off and its own rotation setting: its main thread waits in its own code for one of its own threads (a
-  debugger wakes it up); all graphics threads idle. Not seen in 6 starts with the installed files, nor in 13 with the driver turning. Unexplained why this combination hits it.
+  debugger wakes it up); all graphics threads idle. Not seen in 4 starts with the installed files, nor in 18 with the driver turning. Unexplained why this combination hits it.
 
 Open: a long run in real games; damage is always the whole window; the angle is read once per window; removal of the rotation settings in runemu.sh (RetroArch, PPSSPP,
 DraStic) must come in the same image, or SDL's and EGL's turning collide.
