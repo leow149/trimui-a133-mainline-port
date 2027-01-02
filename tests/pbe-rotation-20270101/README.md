@@ -101,3 +101,23 @@ the image (`wsi_image_create_info::store_rotation`), the PowerVR driver does the
 No GPU faults. Open: no check that the Vulkan driver knows the angle (an older one would show a wrong picture); damage is always the whole window; a program that
 sets a buffer transform itself (DraStic's and PPSSPP's setting) must not get a second one, today the output is unrotated for those; sampling the window
 picture; only tried with fullscreen windows; the angle is read once per window.
+
+## Safety check, missing cases, PPSSPP and DraStic, 2 January
+
+- Zink asks the Vulkan driver (`wsi_image_format_properties::store_rotation`, chained to VkImageFormatProperties2) and EGL only turns if it says yes. New OpenGL
+  files with the installed Vulkan driver: turning stays off, all results as before.
+- Turned window pictures are never used as a texture: `zink_blit` takes an upright copy first, `glReadPixels` into a buffer takes the ordinary path (it returned
+  wrong pixels before).
+- `glops.c`/`glops.sh`: 19 reads, copies, blits and overdraws at 4 angles, window and fullscreen, with and without alpha, after 5 pictures and after a resize. All
+  exact, except `blit, part, smaller` (nearest, with alpha): 1.2 to 2.5 % of the pixels come from the source pixel next door, where the sample point lies exactly between
+  two. Careful: busybox `diff` marks lines with `+`, so a count of `>` is always 0.
+- PPSSPP without its rotation setting: 59.2 / 59.1 fps, 2 / 4 stutters per min, as today (59.0, 4). `start_ppsspp.sh` switches LowLatencyPresent off only
+  together with DEVICE_APP_ROTATION; with it on: 43.6 fps.
+- DraStic without its rotation setting: depends on the start, 53 to 59 fps and 6 to 370 stutters per min (8 starts), with OpenGL ES as well as OpenGL. Our SDL2 patch 0010 queues frames
+  (wp_fifo) only if SDL turns them. With `sdl2-queue-fullscreen.patch` (queue for every fullscreen window): 5 of 5 starts 59.0-59.1 fps, 0 to 2 stutters in 10 s. Brotato (32 fps) and
+  the menu are the same with it.
+- DraStic hung at its start in 3 of 5 runs with the new files, the turning off and its own rotation setting: its main thread waits in its own code for one of its own threads (a
+  debugger wakes it up); all graphics threads idle. Not seen in 6 starts with the installed files, nor in 13 with the driver turning. Unexplained why this combination hits it.
+
+Open: a long run in real games; damage is always the whole window; the angle is read once per window; removal of the rotation settings in runemu.sh (RetroArch, PPSSPP,
+DraStic) must come in the same image, or SDL's and EGL's turning collide.

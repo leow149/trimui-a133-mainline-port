@@ -1,0 +1,16 @@
+--- a/src/video/wayland/SDL_waylandopengles.c	2027-01-02 02:17:15.966809269 +0100
++++ b/src/video/wayland/SDL_waylandopengles.c	2027-01-02 02:17:15.957142594 +0100
+@@ -198,8 +198,11 @@
+         return 0;
+     }
+ 
+-    /* A rotated window is fullscreen and gets shown without compositing, where a
+-     * frame that is slightly late costs a whole refresh. Queue them instead. */
++    /* A fullscreen window usually gets shown without compositing, where a frame
++     * that is slightly late costs a whole refresh. Queue them instead. */
++    if (!data->fifo && data->waylandData->fifo_manager && (window->flags & SDL_WINDOW_FULLSCREEN)) {
++        data->fifo = wp_fifo_manager_v1_get_fifo(data->waylandData->fifo_manager, data->surface);
++    }
+     if (data->fifo) {
+         return QueueFrame(_this, window, swap_interval != 0);
+     }
