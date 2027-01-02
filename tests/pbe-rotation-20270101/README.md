@@ -121,3 +121,28 @@ picture; only tried with fullscreen windows; the angle is read once per window.
 
 Open: a long run in real games; damage is always the whole window; the angle is read once per window; removal of the rotation settings in runemu.sh (RetroArch, PPSSPP,
 DraStic) must come in the same image, or SDL's and EGL's turning collide.
+
+## Image 20270102 with the change (installed on the handheld)
+
+Mesa 0056/0057, SDL2 0010 (queue), no rotation settings in RetroArch, PPSSPP
+and DraStic. governor schedutil, no GPU faults in any run.
+
+| Test | fps | stutters/min |
+|---|---|---|
+| New Super Mario Bros. (DS), short / 5 min | 59.2 / 59.0 | 0 / 15.6 (longest 34 ms) |
+| Need for Speed (PSP), short / 5 min | 58.8 / 59.2 | 4.8 / 0.6 |
+| Rogue Squadron (N64), short / 5 min | 41.8 / 46.2 | 6.0 / 20.4 |
+| Conker, first start / three repeats | 43.9 / 46.8, 46.9, 47.3 | 20.9 / 11, 9, 7 |
+| Perfect Dark, first start / three repeats | 43.4 / 46.1, 46.2, 46.0 | 56.8 / 35, 39, 53 |
+| Super Mario World (SNES) | 50.2 | 0 |
+| Brotato title screen, 7 min | 31-32 | - |
+
+First starts are slower because a new driver means new shader caches. Pictures
+upright in all games, in the menu and after one sleep/wake cycle.
+Brotato ends with SIGABRT when systemd stops it at the time limit; harmless.
+
+## Without our Mesa patch 0010 (core linear-filter bit for linear images)
+
+Installed driver vs the same without 0010: mksc 59.2/59.2 vs 59.1/59.1, smw
+50.2/50.1 vs 50.1/50.2, glmark2 texture 377/373 vs 355/382, desktop 43 vs 43,
+terrain 11 vs 11. Conker once without it: 43.9 (new shader cache, no repeat).
